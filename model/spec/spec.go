@@ -98,6 +98,34 @@ func (s *Spec) Validate() error {
 	return nil
 }
 
+// Clone returns a copy of the spec that shares nothing with it.
+func (s *Spec) Clone() *Spec {
+	c := *s
+	c.World = World{
+		RadiusKM:      clonePtr(s.World.RadiusKM),
+		OceanFraction: clonePtr(s.World.OceanFraction),
+		Plates:        clonePtr(s.World.Plates),
+		AxialTiltDeg:  clonePtr(s.World.AxialTiltDeg),
+		Retrograde:    clonePtr(s.World.Retrograde),
+		TempOffsetC:   clonePtr(s.World.TempOffsetC),
+		Moisture:      clonePtr(s.World.Moisture),
+		MeshLevel: MeshLevel{
+			World:     clonePtr(s.World.MeshLevel.World),
+			Continent: clonePtr(s.World.MeshLevel.Continent),
+			Region:    clonePtr(s.World.MeshLevel.Region),
+		},
+	}
+	c.Nodes = maps.Clone(s.Nodes)
+	return &c
+}
+
+func clonePtr[T any](p *T) *T {
+	if p == nil {
+		return nil
+	}
+	return new(*p)
+}
+
 // Params returns the world parameters generation runs with.
 func (s *Spec) Params() Params {
 	return s.World.resolve(seed.New(s.Seed))

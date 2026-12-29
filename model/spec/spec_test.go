@@ -12,6 +12,7 @@ package spec_test
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 	"testing/fstest"
 
@@ -222,4 +223,47 @@ func TestPath(t *testing.T) {
 			c.Equal(tc.path, tc.path.Parent().Child(tc.id))
 		}
 	}
+}
+
+// TestClone checks that a clone equals the original yet shares none of its pointers or its map, whichever fields the
+// world parameters have.
+func TestClone(t *testing.T) {
+	c := check.New(t)
+	s := spec.New("demo", 1)
+	s.SetNode("c1", spec.Node{Name: "One"})
+	var pointers []reflect.Value
+	var fill func(v reflect.Value)
+	fill = func(v reflect.Value) {
+		for i := range v.NumField() {
+			switch field := v.Field(i); field.Kind() {
+			case reflect.Pointer:
+				field.Set(reflect.New(field.Type().Elem()))
+				pointers = append(pointers, field)
+			case reflect.Struct:
+				fill(field)
+			default:
+				t.Fatalf("Clone and this test need to learn about fields of kind %v", field.Kind())
+			}
+		}
+	}
+	fill(reflect.ValueOf(&s.World).Elem())
+	clone := s.Clone()
+	c.Equal(s, clone)
+	var clonePointers []reflect.Value
+	var collect func(v reflect.Value)
+	collect = func(v reflect.Value) {
+		for i := range v.NumField() {
+			if field := v.Field(i); field.Kind() == reflect.Pointer {
+				clonePointers = append(clonePointers, field)
+			} else {
+				collect(field)
+			}
+		}
+	}
+	collect(reflect.ValueOf(&clone.World).Elem())
+	for i, pointer := range pointers {
+		c.True(pointer.Pointer() != clonePointers[i].Pointer(), "world parameter %d is shared", i)
+	}
+	clone.SetNode("c1", spec.Node{})
+	c.Equal("One", s.Nodes["c1"].Name)
 }

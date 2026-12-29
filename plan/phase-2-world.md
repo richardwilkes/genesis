@@ -1,6 +1,6 @@
 # Phase 2: world generation and rendering
 
-Status: not started
+Status: in progress
 
 Goal: a complete world-level map, written to PNG from the command line.
 
@@ -10,7 +10,7 @@ See [design.md](design.md): "Pipeline and atlas", "World stages", "Rendering", "
 
 Each task is one commit. Rendering comes early in the order so that every later stage can be looked at as it lands.
 
-- [ ] `model/gen`: `Stage`, `StageCtx`, `Map` and its layers, `Version`, and `Atlas.Node` with an in-memory cache,
+- [x] `model/gen`: `Stage`, `StageCtx`, `Map` and its layers, `Version`, and `Atlas.Node` with an in-memory cache,
       progress reporting and cancellation.
 - [ ] Tectonics stage: plates, crust type, Euler poles, boundary classes.
 - [ ] `model/render`: the `Projection` interface, equirectangular and Lambert azimuthal equal-area.

@@ -109,8 +109,8 @@ Per-node overrides to start: `name`, `reroll`, and (regions, from phase 5) settl
 
 ## Pipeline and atlas
 
-- A level is an ordered list of `Stage{Name, Run(*StageCtx) error}`. `StageCtx` supplies the node's resolved parameters,
-  the parent map, a per-stage random stream, progress reporting and a `context.Context` for cancellation.
+- A level is an ordered list of `Stage{Name, Run(*StageCtx) error}`. `StageCtx` supplies the spec, the node's resolved
+  parameters, the parent map, a per-stage random stream, progress reporting and a `context.Context` for cancellation.
 - `Map` = mesh patch + per-cell layers (elevation, plate, temperature, precipitation, flow, biome) + features (rivers,
   lakes, child footprints, settlements, roads).
 - `Atlas.Node(ctx, path)` generates missing ancestors, then the node, and caches results in memory.
@@ -126,11 +126,12 @@ Per-node overrides to start: `name`, `reroll`, and (regions, from phase 5) settl
    - prevailing winds from the three-cell circulation model with seasonally shifting pressure belts;
    - precipitation by carrying moisture downwind over the mesh, with orographic rain and rain shadow.
 4. Hydrology: depression filling, steepest-descent flow, accumulation weighted by rainfall, rivers above a flux
-   threshold, lakes in closed basins.
+   threshold, lakes in closed basins. Shallow basins are leveled, and a deep one holds a lake as large as the runoff it
+   gathers can keep against evaporation, which may leave it without an outlet.
 5. Biomes: table lookup on temperature and precipitation, with elevation zones and ice and wetland rules.
 6. Partition: landmasses by connectivity. Large ones become continents with stable IDs, largest first, and islands
    attach to the nearest.
-7. Names: one generated phonology per continent.
+7. Names: one generated phonology per continent, which names the continent and its lakes and rivers.
 
 "Weather" in this design means climate: seasonal normals. A per-day weather generator built on those normals is in the
 backlog.

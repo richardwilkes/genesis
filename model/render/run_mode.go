@@ -1,0 +1,161 @@
+// Copyright (c) 2026 by Richard A. Wilkes. All rights reserved.
+//
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, version 2.0. If a copy of the MPL was not distributed with
+// this file, You can obtain one at http://mozilla.org/MPL/2.0/.
+//
+// This Source Code Form is "Incompatible With Secondary Licenses", as
+// defined by the Mozilla Public License, version 2.0.
+
+package render
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"image/png"
+	"io"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/richardwilkes/genesis/model/enums/style"
+	"github.com/richardwilkes/genesis/model/gen"
+	"github.com/richardwilkes/genesis/model/spec"
+	"github.com/richardwilkes/genesis/runmode"
+	"github.com/richardwilkes/toolbox/v3/errs"
+	"github.com/richardwilkes/toolbox/v3/i18n"
+	"github.com/richardwilkes/toolbox/v3/xos"
+)
+
+func init() {
+	runmode.Factories = append(runmode.Factories, newRenderRunMode)
+}
+
+// Options says what the render run mode is to draw.
+type Options struct {
+	// Output is the path of the PNG file to write.
+	Output string
+	// Seed is the seed of the world to generate, when no spec file is given.
+	Seed string
+	// Style is the key of the style to draw the map in.
+	Style string
+	// Size is the width of the image, in pixels.
+	Size int
+	// Stats asks for a report on the generation to be written along with the image.
+	Stats bool
+}
+
+// newRenderRunMode registers 'render' and its options on flagSet as a side effect of being called, and returns the
+// runmode.Mode that writes a map to an image file.
+func newRenderRunMode(flagSet *flag.FlagSet) runmode.Mode {
+	if flagSet == nil {
+		flagSet = flag.CommandLine
+	}
+	var opts Options
+	keys := make([]string, len(style.Styles))
+	for i, one := range style.Styles {
+		keys[i] = one.Key()
+	}
+	flagSet.StringVar(&opts.Output, "render", "", i18n.Text("Write a map of a world to the PNG `file` and exit. The world is the one in the %s file named on the command line, or the one -seed generates", spec.Extension))
+	flagSet.StringVar(&opts.Seed, "seed", "", i18n.Text("The seed `text` of the world -render generates when no file is named"))
+	flagSet.StringVar(&opts.Style, "style", style.DefaultStyle.Key(), i18n.Text("The style -render draws the map in. Valid values are: %s", strings.Join(keys, ", ")))
+	flagSet.IntVar(&opts.Size, "size", 2048, i18n.Text("The width in `pixels` of the image -render writes"))
+	flagSet.BoolVar(&opts.Stats, "stats", false, i18n.Text("Have -render report on the world it generated"))
+	return runmode.Mode{
+		Name:      "render",
+		Requested: func() bool { return opts.Output != "" },
+		Start: func(files []string) {
+			if err := Render(&opts, files, os.Stdout); err != nil {
+				xos.ExitWithMsg(plainMessage(err))
+			}
+			xos.Exit(0)
+		},
+	}
+}
+
+// plainMessage returns the message of err and of each error that caused it, one to a line. It leaves out the stack
+// traces an errs.Error carries, which are of no use to someone at a command line.
+func plainMessage(err error) string {
+	var lines []string
+	for err != nil {
+		detailed, ok := errors.AsType[*errs.Error](err)
+		if !ok {
+			lines = append(lines, err.Error())
+			break
+		}
+		lines = append(lines, detailed.Message())
+		err = detailed.Unwrap()
+	}
+	return strings.Join(lines, "\n  ")
+}
+
+// Render generates the world of the spec file named in files, or of the seed in opts when there is none, and writes a
+// map of it to the image file opts names. The report opts may ask for is written to stats.
+func Render(opts *Options, files []string, stats io.Writer) error {
+	look, known := style.ExtractStyle(opts.Style)
+	if !known {
+		return errs.New(i18n.Text("unknown style %q", opts.Style))
+	}
+	if opts.Size < 16 || opts.Size > 16384 {
+		return errs.New(i18n.Text("the size must be from %d to %d", 16, 16384))
+	}
+	var s *spec.Spec
+	switch {
+	case len(files) > 1:
+		return errs.New(i18n.Text("only one file can be rendered at a time"))
+	case len(files) == 1 && opts.Seed != "":
+		return errs.New(i18n.Text("give either a file or a seed, not both"))
+	case len(files) == 1:
+		var err error
+		if s, err = spec.Load(nil, files[0]); err != nil {
+			return err
+		}
+	default:
+		s = spec.New(opts.Seed, gen.Version)
+	}
+
+	type timing struct {
+		stage string
+		took  time.Duration
+	}
+	var timings []timing
+	started := time.Now()
+	stageStarted := started
+	m, err := gen.NewAtlas(s).Node(context.Background(), spec.WorldPath, func(_ spec.Path, stage string, _ float64) {
+		now := time.Now()
+		if len(timings) != 0 && timings[len(timings)-1].stage != stage {
+			timings[len(timings)-1].took = now.Sub(stageStarted)
+			stageStarted = now
+		}
+		if stage != "" && (len(timings) == 0 || timings[len(timings)-1].stage != stage) {
+			timings = append(timings, timing{stage: stage})
+		}
+	})
+	if err != nil {
+		return err
+	}
+	generated := time.Since(started)
+
+	started = time.Now()
+	view := Fit(Equirectangular{}, opts.Size, opts.Size)
+	img := Raster(m, look, &view)
+	drawn := time.Since(started)
+	if err = xos.WriteSafeFile(opts.Output, func(w io.Writer) error { return png.Encode(w, img) }); err != nil {
+		return errs.NewWithCause(opts.Output, err)
+	}
+
+	if opts.Stats {
+		fmt.Fprintf(stats, "seed:        %q\n", s.Seed)
+		fmt.Fprintf(stats, "gen version: %d\n", gen.Version)
+		fmt.Fprintf(stats, "cells:       %d\n", len(m.Mesh.Pos))
+		fmt.Fprintf(stats, "plates:      %d\n", len(m.Plates))
+		fmt.Fprintf(stats, "generated:   %v\n", generated.Round(time.Millisecond))
+		for _, one := range timings {
+			fmt.Fprintf(stats, "  %-10s %v\n", one.stage+":", one.took.Round(time.Millisecond))
+		}
+		fmt.Fprintf(stats, "drawn:       %v (%d x %d)\n", drawn.Round(time.Millisecond), view.Width, view.Height)
+	}
+	return nil
+}

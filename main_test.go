@@ -10,8 +10,11 @@
 package main
 
 import (
+	"flag"
+	"io"
 	"testing"
 
+	"github.com/richardwilkes/genesis/runmode"
 	"github.com/richardwilkes/toolbox/v3/check"
 )
 
@@ -35,4 +38,43 @@ func TestExclusiveModeMsg(t *testing.T) {
 			c.Contains(msg, want, tc.name)
 		}
 	}
+}
+
+// TestRunModeFactories verifies that each registered runmode.Factory registers a flag named after the Mode it returns,
+// along with the Mode's hidden flags, and that the Mode reports being requested only after that flag is parsed. Each
+// factory gets its own flag set, leaving flag.CommandLine undisturbed.
+func TestRunModeFactories(t *testing.T) {
+	c := check.New(t)
+	c.NotEqual(0, len(runmode.Factories))
+	seen := make(map[string]bool, len(runmode.Factories))
+	for _, factory := range runmode.Factories {
+		flagSet := flag.NewFlagSet("genesis", flag.ContinueOnError)
+		flagSet.SetOutput(io.Discard)
+		m := factory(flagSet)
+		c.NotEqual("", m.Name)
+		c.False(seen[m.Name], m.Name)
+		seen[m.Name] = true
+		c.NotNil(m.Requested, m.Name)
+		c.NotNil(m.Start, m.Name)
+		f := flagSet.Lookup(m.Name)
+		c.NotNil(f, m.Name)
+		if f == nil {
+			continue
+		}
+		for _, hidden := range m.HiddenFlagNames {
+			c.NotNil(flagSet.Lookup(hidden), m.Name+": "+hidden)
+		}
+		c.False(m.Requested(), m.Name)
+		c.NoError(flagSet.Parse([]string{"-" + m.Name + "=" + requestValueFor(f)}), m.Name)
+		c.True(m.Requested(), m.Name)
+	}
+}
+
+// requestValueFor returns a value for f that asks for the run mode it belongs to: bool flags are simply turned on,
+// while the rest, which name a file, are considered requested when they are non-empty.
+func requestValueFor(f *flag.Flag) string {
+	if b, ok := f.Value.(interface{ IsBoolFlag() bool }); ok && b.IsBoolFlag() {
+		return "true"
+	}
+	return "requested"
 }

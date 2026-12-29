@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/richardwilkes/genesis/early"
+	_ "github.com/richardwilkes/genesis/model/render" // Registers the render run mode
 	"github.com/richardwilkes/genesis/runmode"
 	"github.com/richardwilkes/genesis/ux"
 	"github.com/richardwilkes/toolbox/v3/i18n"

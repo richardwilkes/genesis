@@ -16,10 +16,11 @@ checklist, and [backlog.md](backlog.md) holds ideas that are not yet scheduled.
 | [1](phase-1-foundations.md) | Enum generator, JSON I/O, seeds, noise, sphere mesh, spec       | done        |
 | [2](phase-2-world.md)       | World generation, rendering, the `-render` run mode             | done        |
 | [3](phase-3-app.md)         | Workspace, navigator, map and inspector dockables               | done        |
-| [4](phase-4-continents.md)  | Continent refinement, regions, major cities                     | in progress |
+| [4](phase-4-continents.md)  | Continent refinement, regions, major cities                     | done        |
 | [5](phase-5-regions.md)     | Region refinement, settlements, roads                           | not started |
 
-Phases 0–3 were built first, and Rich reviewed the world-level output on 2026-12-29. Phases 4–5 follow.
+Phases 0–3 were built first, and Rich reviewed the world-level output on 2026-12-29. Phase 4 followed, and Rich has yet
+to review its continents. Phase 5 is next.
 
 ## Decisions
 

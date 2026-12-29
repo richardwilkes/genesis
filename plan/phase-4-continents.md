@@ -1,6 +1,6 @@
 # Phase 4: continents
 
-Status: in progress
+Status: done
 
 Goal: opening a continent generates its own finer map, split into regions, with its major cities placed.
 
@@ -186,3 +186,16 @@ Each task is one commit. Tests are written with the stage they belong to.
 - While this phase was being built, a draft of the search that gives islands to regions never ended for land that no
   region reaches, and took the machine's memory with it. The search as committed cannot do that, and now also
   returns at once when there is no region.
+
+## Verification
+
+- Step 1: `./build.sh -a` passes.
+- Steps 2 and 3: `-render` with `-node c1` drew the largest continent of the seeds "demo" and "alpha" twice in each of
+  the five styles, and the two files of each pair are the same byte for byte. A world file with only the seed gives the
+  file that `-seed` does. One that generates the continent afresh, and one that changes the world's share of ocean,
+  each give a different one.
+- Step 4: the headless tests in `ux/workspace_test.go` open a continent's tab, wait for its map, read the line below
+  it and open a region from it, in a session without a screen. The application itself was not run for this phase.
+- Step 6: `git status` is clean.
+- The largest continent of the seed "demo", of 1.4 million cells, generates in about a second once its world has:
+  refining it takes 260 ms, its climate 40 ms, its hydrology 200 ms, its regions 400 ms and its cities 70 ms.

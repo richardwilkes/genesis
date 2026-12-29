@@ -12,7 +12,7 @@ Each task is one commit.
 
 - [x] Confirm `go.mod` declares `module github.com/richardwilkes/genesis`, run `git init` on `main`, and commit
       `go.mod` with `plan/`. Save the working agreements from [README.md](README.md) to Claude's project memory.
-- [ ] Add `.gitignore` (built binary, `go.work`, `go.work.sum`, logs, `issues*.md`), `LICENSE` (MPL 2.0, as
+- [x] Add `.gitignore` (built binary, `go.work`, `go.work.sum`, logs, `issues*.md`), `LICENSE` (MPL 2.0, as
       `../gcs/LICENSE`) and a short `README.md`.
 - [ ] Add `AGENTS.md`, adapted from `../gcs/AGENTS.md`: formatting, comments, source conventions and build commands,
       plus a pointer to `plan/`.

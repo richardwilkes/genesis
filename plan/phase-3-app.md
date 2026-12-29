@@ -1,6 +1,6 @@
 # Phase 3: the app
 
-Status: in progress
+Status: built, awaiting review
 
 Goal: the unison app, with a world you can generate, view, edit, save and reopen, and the plumbing for drilling down.
 
@@ -77,7 +77,6 @@ Each task is one commit.
 - Double-clicking opens a continent only from the world's own map, not from the tab of another continent.
 - When its world is generated again, a continent's tab keeps its pan and zoom unless the continent's center or radius
   changed.
-- A continent's radius takes in its islands, so the tab of one with far-flung islands shows much of the world.
 - Tabs for continents are not restored, so if one was active when the app was closed, its world is active the next time.
 - Going back to a continent's tab from another part of the workspace selects the continent in the navigator again.
 - A continent's center and radius, which frame its tab, now describe its mainland alone. With its islands counted, a
@@ -87,3 +86,12 @@ Each task is one commit.
 - The headless tests write screenshots of what they are doing to the directory that `GENESIS_HEADLESS_CAPTURE_DIR`
   names, if it is set. What only the tests need from `ux` is in `ux/export_test.go`.
 - Close acts on the active document, as Save does, so it works while the focus is in the navigator or the inspector.
+- The line below the map is cut short when its tab is too narrow for it, as it is in a window 1200 pixels wide.
+
+## Verification
+
+- Step 1: `./build.sh -a` passes.
+- Step 4: the headless tests in `ux/workspace_test.go` do each thing the step lists, in a session without a screen. The
+  application itself was run only to see that it starts, shows a world and quits cleanly, so how it feels in use,
+  and how fast the map is drawn on the GPU, are for the review to say.
+- Step 6: `git status` is clean.

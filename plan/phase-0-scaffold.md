@@ -1,6 +1,6 @@
 # Phase 0: scaffold
 
-Status: in progress
+Status: done
 
 Goal: a repository with the build tooling and conventions in place, and an app that opens an empty workspace window.
 
@@ -20,7 +20,7 @@ Each task is one commit.
       options; leave out packaging and translation extraction.
 - [x] Add `early` (`Configure` sets the names in the README's naming table), `runmode` (`Mode`, `Factories`) and a
       `main.go` that dispatches run modes and otherwise opens an empty workspace window with the standard menus.
-- [ ] Get `./build.sh -a` clean.
+- [x] Get `./build.sh -a` clean.
 
 ## Done when
 

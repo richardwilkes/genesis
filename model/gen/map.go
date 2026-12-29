@@ -36,7 +36,7 @@ type Map struct {
 	Seed seed.Seed
 	// Mesh holds the cells. Every layer has one entry per cell, at the cell's index.
 	Mesh *sphere.Mesh
-	// Plates holds the tectonic plates.
+	// Plates holds the tectonic plates. Only the world's map has them and the four layers that follow.
 	Plates []Plate
 	// Plate holds the index in Plates of the plate each cell rides on.
 	Plate []int32
@@ -55,7 +55,7 @@ type Map struct {
 	// MeanTemperature holds each cell's average air temperature over the year, in degrees Celsius.
 	MeanTemperature []float64
 	// Wind holds the prevailing wind over each cell in each season, as a vector along the surface that points the way
-	// the air moves. Its length is the wind's strength, where 1 is a steady trade wind.
+	// the air moves. Its length is the wind's strength, where 1 is a steady trade wind. Only the world's map has it.
 	Wind [SeasonCount][]sphere.Vec3
 	// Precipitation holds the rain and snow that falls on each cell in each season, in millimeters of water.
 	Precipitation [SeasonCount][]float64

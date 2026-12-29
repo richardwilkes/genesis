@@ -10,6 +10,7 @@
 package gen
 
 import (
+	"math"
 	"testing"
 
 	"github.com/richardwilkes/genesis/model/spec"
@@ -99,4 +100,58 @@ func TestRerollLeavesSiblings(t *testing.T) {
 	rerolledFirst, rerolledSecond := digests()
 	c.NotEqual(first, rerolledFirst)
 	c.Equal(second, rerolledSecond)
+}
+
+func TestDownscale(t *testing.T) {
+	c := check.New(t)
+	m := generateNodeThrough(t, smallWorld("refine"), "c1", "climate")
+	world := m.Parent
+	mesh := m.Mesh
+
+	// The world's cells keep their climate.
+	for i, source := range mesh.Source {
+		for season := range SeasonCount {
+			if m.Temperature[season][i] != world.Temperature[season][source] ||
+				m.Precipitation[season][i] != world.Precipitation[season][source] {
+				t.Fatalf("cell %d does not have the world's climate in season %d", i, season)
+			}
+		}
+		if m.MeanTemperature[i] != world.MeanTemperature[source] ||
+			m.AnnualPrecipitation[i] != world.AnnualPrecipitation[source] {
+			t.Fatalf("cell %d does not have the world's climate over the year", i)
+		}
+	}
+
+	// Of two neighbors on the land, the one that stands well above the other is the colder, and more often than not
+	// the wetter.
+	var steps, wetter int
+	for i := range int32(len(mesh.Pos)) {
+		var warmth, rain float64
+		for season := range SeasonCount {
+			if m.Precipitation[season][i] < 0 {
+				t.Fatalf("cell %d has less than no precipitation", i)
+			}
+			warmth += m.Temperature[season][i]
+			rain += m.Precipitation[season][i]
+		}
+		c.True(math.Abs(warmth/SeasonCount-m.MeanTemperature[i]) < 1e-9 && math.Abs(rain-m.AnnualPrecipitation[i]) < 1e-9,
+			"the year of cell %d is not the sum of its seasons", i)
+		if m.Elevation[i] < 0 {
+			continue
+		}
+		for _, neighbor := range mesh.Neighbors(i) {
+			if m.Elevation[neighbor] < 0 || m.Elevation[i]-m.Elevation[neighbor] < 300 {
+				continue
+			}
+			steps++
+			if m.MeanTemperature[i] >= m.MeanTemperature[neighbor] {
+				t.Fatalf("cell %d stands above cell %d and is not colder", i, neighbor)
+			}
+			if m.AnnualPrecipitation[i] > m.AnnualPrecipitation[neighbor] {
+				wetter++
+			}
+		}
+	}
+	c.True(steps > 100, "only %d steps between neighbors are steep", steps)
+	c.True(float64(wetter) > 0.7*float64(steps), "the higher of two neighbors is the wetter for %d of %d", wetter, steps)
 }

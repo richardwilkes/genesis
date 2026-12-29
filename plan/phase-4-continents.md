@@ -43,7 +43,7 @@ Each task is one commit. Tests are written with the stage they belong to.
       Parent values are preserved at shared vertices.
 - [x] `model/render`: draw a node from its own map, falling back to its parent's map outside the patch and for a style
       whose layers the node's map lacks. `-render -node` draws a continent from its own map.
-- [ ] Climate stage: temperature and precipitation downscaled onto the fine elevation.
+- [x] Climate stage: temperature and precipitation downscaled onto the fine elevation.
 - [ ] Hydrology stage: the world's stage with the world's lakes and rivers pinned in place.
 - [ ] Biomes stage at the fine resolution.
 - [ ] Regions stage: regions bounded by ridges, large rivers and coasts, with stable IDs.
@@ -84,3 +84,5 @@ Each task is one commit. Tests are written with the stage they belong to.
 - The overlays fall back as the base layer does: the coastline of each part of the world comes from the map that part
   is drawn from, and so do the rivers once a continent has its own.
 - `-render -stats` adds the continent and its stages to its report of the world.
+- A continent's map has no winds, since nothing below the world's map moves air about. Ground that stands 300 m above
+  the ground around it gets a fifth more rain and snow, and ground that lies as far below it a fifth less.

@@ -34,10 +34,10 @@ var golden = map[string][]string{
 		"b7cd51c66dcd948c", // temperature
 		"0987396364051945", // winds
 		"cb6d6e0ac568f580", // precipitation
-		"aaace623f1ad9eb4", // hydrology
-		"e2e81467b667a7b1", // biomes
-		"1a12444f88a262df", // partition
-		"40f35daecbb25dcc", // names
+		"21d9ef2e96eb8ced", // hydrology
+		"560da1876fca80f8", // biomes
+		"a64184d514b224e0", // partition
+		"3adb023c83a0f3fe", // names
 	},
 }
 

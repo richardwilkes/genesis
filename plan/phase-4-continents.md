@@ -25,8 +25,8 @@ Detailed on 2026-12-29, when the phase started.
   elevation. Precipitation is brought down and then shifted toward the ground that stands above its surroundings.
 - Hydrology is the world's stage run on the patch with the world's lakes and rivers pinned. A world lake covers the
   fine cells nearest its world cells, at its level. Each step of a world river from one world cell to the next becomes
-  a path of fine cells that the water must follow, cut down to an even grade. Everything else drains as the fine
-  terrain says, which is where the smaller rivers come from.
+  a course of fine cells that the water must follow, cut down wherever the land along it would rise. Everything else
+  drains as the fine terrain says, which is where the smaller rivers come from.
 - Regions grow outward from seeds placed across the continent, over a cost that is high up slopes and across large
   rivers, so that their borders settle on ridges and rivers. Cities go to the best sites by fresh water, harbor,
   climate and level ground, kept apart from one another.
@@ -44,7 +44,7 @@ Each task is one commit. Tests are written with the stage they belong to.
 - [x] `model/render`: draw a node from its own map, falling back to its parent's map outside the patch and for a style
       whose layers the node's map lacks. `-render -node` draws a continent from its own map.
 - [x] Climate stage: temperature and precipitation downscaled onto the fine elevation.
-- [ ] Hydrology stage: the world's stage with the world's lakes and rivers pinned in place.
+- [x] Hydrology stage: the world's stage with the world's lakes and rivers pinned in place.
 - [ ] Biomes stage at the fine resolution.
 - [ ] Regions stage: regions bounded by ridges, large rivers and coasts, with stable IDs.
 - [ ] Cities stage: the major cities, each in a region, with a population.
@@ -84,5 +84,20 @@ Each task is one commit. Tests are written with the stage they belong to.
 - The overlays fall back as the base layer does: the coastline of each part of the world comes from the map that part
   is drawn from, and so do the rivers once a continent has its own.
 - `-render -stats` adds the continent and its stages to its report of the world.
+- The world's hydrology stage became a function that both levels call, and a continent's passes it what is pinned. The
+  world's output is the same, but `River` and `Lake` gained a `Parent`, which the golden digests take in, so those
+  were recorded again. `gen.Version` stays as it is.
+- Pinning the way down from every world cell, which was tried first, kept every world cell's height and brought each
+  river's flow to within 4% of the world's, but drew the world's mesh on the continent: every stream ran along the
+  edges between world cells. Only the rivers, what the lakes spill and flows of 150 m³/s or more are pinned now. The
+  rest find their own way, the large rivers of the seed "demo" still carry within 6% of what the world has, and a
+  world cell that is on no course may be raised a little where the detail leaves it in a hollow.
+- A short river can carry much more or less than the world has it carry, since at the world's scale all of a cell's
+  runoff goes one way. Rivers of a dozen cells or more agree closely.
+- A course wanders by taking the cheapest way over ground that is made to seem easier or harder going in patches about
+  four cells wide. It still passes through each world cell, so the larger turns of a river are the world's.
+- A stream is a river on a continent's map from 60 m³/s and 3,000 km² of basin, against 400 m³/s and 25,000 km² on
+  the world's.
+- Working out the water of the largest continent of the seed "demo" takes a fifth of a second.
 - A continent's map has no winds, since nothing below the world's map moves air about. Ground that stands 300 m above
   the ground around it gets a fifth more rain and snow, and ground that lies as far below it a fifth less.

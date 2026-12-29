@@ -11,6 +11,7 @@ package gen
 
 import (
 	"math"
+	"slices"
 	"testing"
 
 	"github.com/richardwilkes/genesis/model/spec"
@@ -154,4 +155,96 @@ func TestDownscale(t *testing.T) {
 	}
 	c.True(steps > 100, "only %d steps between neighbors are steep", steps)
 	c.True(float64(wetter) > 0.7*float64(steps), "the higher of two neighbors is the wetter for %d of %d", wetter, steps)
+}
+
+func TestContinentHydrology(t *testing.T) {
+	c := check.New(t)
+	m := generateNodeThrough(t, smallWorld("hydrology"), "c1", "hydrology")
+	world := m.Parent
+	mesh := m.Mesh
+	// A course that the world settles runs whatever it carries, so no flow is too small for a river here.
+	checkDrainage(t, m, 0)
+
+	// within reports whether all of the given cells of the world are whole in the continent's map.
+	within := func(cells []int32) bool {
+		for _, cell := range cells {
+			if i := mesh.Carried(cell); i == sphere.NoVertex || !mesh.Complete(i) {
+				return false
+			}
+		}
+		return true
+	}
+
+	// Each of the world's lakes is where the world has it, at the same level, and spills if it does there.
+	lakes := 0
+	for k := range world.Lakes {
+		from := &world.Lakes[k]
+		if !within(from.Cells) {
+			continue
+		}
+		lakes++
+		i := slices.IndexFunc(m.Lakes, func(lake Lake) bool { return lake.Parent == int32(k) })
+		if i < 0 {
+			t.Fatalf("lake %d of the world is missing", k)
+		}
+		lake := &m.Lakes[i]
+		c.Equal(from.Level, lake.Level)
+		c.Equal(from.Outlet == None, lake.Outlet == None, "lake %d", k)
+		c.True(len(lake.Cells) > len(from.Cells), "lake %d has %d cells", k, len(lake.Cells))
+		for _, cell := range from.Cells {
+			c.Equal(int32(i), m.Lake[mesh.Carried(cell)], "cell %d of lake %d", cell, k)
+		}
+	}
+	c.True(lakes > 0, "none of the world's lakes is on the continent")
+
+	// Each of the world's rivers is one river here, which runs through the same cells of the world at the heights
+	// they have there. A river that drains a lake starts where the lake's finer shore puts its outlet.
+	rivers := 0
+	var carried, carriedThere float64
+	for r := range world.Rivers {
+		from := &world.Rivers[r]
+		if !within(from.Cells) {
+			continue
+		}
+		rivers++
+		var found *River
+		for i := range m.Rivers {
+			if m.Rivers[i].Parent == int32(r) {
+				if found != nil {
+					t.Fatalf("river %d of the world is two rivers", r)
+				}
+				found = &m.Rivers[i]
+			}
+		}
+		if found == nil {
+			t.Fatalf("river %d of the world is missing", r)
+		}
+		for _, cell := range from.Cells[:len(from.Cells)-1] {
+			if world.Lake[cell] != None {
+				continue
+			}
+			i := mesh.Carried(cell)
+			if !slices.Contains(found.Cells, i) {
+				t.Fatalf("river %d does not run through cell %d of the world", r, cell)
+			}
+			if m.Elevation[i] != world.Elevation[cell] {
+				t.Fatalf("cell %d of river %d has a height of %v, where the world has %v", cell, r, m.Elevation[i],
+					world.Elevation[cell])
+			}
+		}
+		carried += found.Flow
+		carriedThere += from.Flow
+	}
+	c.True(rivers > 0, "none of the world's rivers is on the continent")
+	// Some of the water that the world sends down a river finds its own way to the sea over the finer land, so between
+	// them the rivers carry less than they do there, but not much less.
+	c.True(carried > 0.5*carriedThere && carried < 1.1*carriedThere, "the rivers carry %v, where the world has %v",
+		carried, carriedThere)
+	// The finer relief has rivers of its own, which the world's map is too coarse to show.
+	c.True(len(m.Rivers) > 3*rivers, "the continent has %d rivers where the world has %d", len(m.Rivers), rivers)
+	for i := range m.Rivers {
+		if river := &m.Rivers[i]; river.Parent == None && river.Flow < continentRivers.flow {
+			t.Fatalf("river %d carries only %v", i, river.Flow)
+		}
+	}
 }

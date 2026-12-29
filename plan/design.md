@@ -144,6 +144,12 @@ backlog.
 
 - Continent: refine the patch, downscale climate onto fine elevation, recompute hydrology with the world's rivers pinned
   in place, recompute biomes, split into regions bounded by ridges, large rivers and coasts, and place major cities.
+- Pinned water: a world lake covers the fine cells nearest its world cells, at its level. The way the world's water runs
+  from one world cell to the next is kept for its rivers, for what its lakes spill and for any flow of 150 m³/s or
+  more, as a course of fine cells between the two. A course finds its own way within the two world triangles beside the
+  edge that joins its ends, is cut down wherever the land along it would rise, and is the only way that water may
+  reach its cells. The world's rivers therefore keep their cells, their heights there, where they meet, and about what
+  they carry. Smaller flows are left to the fine relief, and each river and lake records the parent's that it is.
 - Region: refine again, then score cells for habitability (fertility, fresh water, harbors, river crossings, slope),
   derive a population from carrying capacity, place settlements by tier with minimum spacing and a rank-size population
   curve, honor the continent's cities and any pinned settlements, and route roads by least-cost path.

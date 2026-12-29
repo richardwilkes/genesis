@@ -1,0 +1,420 @@
+// Copyright (c) 2026 by Richard A. Wilkes. All rights reserved.
+//
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, version 2.0. If a copy of the MPL was not distributed with
+// this file, You can obtain one at http://mozilla.org/MPL/2.0/.
+//
+// This Source Code Form is "Incompatible With Secondary Licenses", as
+// defined by the Mozilla Public License, version 2.0.
+
+package gen
+
+import (
+	"math"
+	"slices"
+
+	"github.com/richardwilkes/genesis/model/noise"
+	"github.com/richardwilkes/genesis/model/sphere"
+)
+
+const (
+	// shoreReach is how far the detail of a lake's shore moves it, as a share of the way from the parent's cell on one
+	// side of the shore to the one on the other, and shoreFeature the width of that detail, in cells.
+	shoreReach   = 0.2
+	shoreFeature = 3
+	// courseWander is how much harder or easier the going seems from place to place than it is, as a power of e, which
+	// is what makes a course wander, and courseFeature the width of those places, in cells.
+	courseWander  = 2.2
+	courseFeature = 4
+	// courseCut is the height, in meters, that a course will go as far again to avoid cutting through or filling in.
+	courseCut = 25
+	// courseFlow is the least flow, in cubic meters a second, that the parent's map must have in a cell for the way
+	// its water runs on from there to be kept. Smaller flows find their own way over the finer relief.
+	courseFlow = 150
+)
+
+// pins holds the water of a map whose place the parent's map has settled: the parent's lakes, and the course from one
+// of the parent's cells to the next of each of its rivers, of what its lakes spill and of its larger streams. The
+// map's own relief decides the rest.
+type pins struct {
+	// gate holds where water may reach each cell from, which is where the cell's own water runs to: None for anywhere,
+	// a cell for only that cell, which is the next one down a course, and what lakeGate returns for only the cells of
+	// a lake.
+	gate []int32
+	// lakes holds the parent's lakes that reach into the map. They are the map's first lakes, in this order.
+	lakes []pinnedLake
+	// sinks holds the cells of the land that water does not leave: the bottoms of the parent's dry hollows, and the
+	// cells at the edge of the map whose way down lies beyond it.
+	sinks []int32
+	// trunk holds, for each cell of the course of one of the parent's rivers, the cell above it on that course, or
+	// None.
+	trunk []int32
+	// river holds the index in the parent's Rivers of the river whose course each cell is on, or None.
+	river []int32
+}
+
+// pinnedLake is one of the parent's lakes as it lies on the map.
+type pinnedLake struct {
+	// cells holds the cells the lake covers, in ascending order once pin is done.
+	cells []int32
+	// level is the height of the lake's surface.
+	level float64
+	// outlet is the cell the lake spills from, or None if it does not spill within the map.
+	outlet int32
+	// parent is the lake's index in the parent's Lakes.
+	parent int32
+}
+
+// lakeGate returns what the gate of a cell holds when water may only reach the cell from the numbered lake.
+func lakeGate(lake int32) int32 {
+	return -2 - lake
+}
+
+// pin works out what the parent's map settles about a map's water, and shapes the land to suit: a lake's cells are
+// leveled at its surface, and a course is cut down wherever the land along it would otherwise rise.
+func pin(ctx *StageCtx) *pins {
+	m := ctx.Map
+	parent := ctx.Parent
+	mesh := m.Mesh
+	count := len(mesh.Pos)
+	lineage := mesh.Lineage()
+	p := &pins{
+		gate:  make([]int32, count),
+		trunk: make([]int32, count),
+		river: make([]int32, count),
+	}
+	lakeOf := make([]int32, count)
+	for i := range count {
+		p.gate[i] = None
+		p.trunk[i] = None
+		p.river[i] = None
+		lakeOf[i] = None
+	}
+	// One cell is this far across, in the units that noise is measured in.
+	cellWidth := icosahedronEdge / math.Pow(2, float64(mesh.Level))
+
+	// A lake covers the cells that are nearer to its cells in the parent's map than to the cells around them, give or
+	// take some detail along the shore.
+	for k := range parent.Lakes {
+		lake := pinnedLake{level: parent.Lakes[k].Level, outlet: None, parent: int32(k)}
+		for _, cell := range parent.Lakes[k].Cells {
+			if i := mesh.Carried(cell); i != sphere.NoVertex {
+				lake.cells = append(lake.cells, i)
+				lakeOf[i] = int32(len(p.lakes))
+			}
+		}
+		if len(lake.cells) != 0 {
+			p.lakes = append(p.lakes, lake)
+		}
+	}
+	shore := noise.New(ctx.Seed.Derive("shore"))
+	for k := range p.lakes {
+		lake := &p.lakes[k]
+		pending := slices.Clone(lake.cells)
+		for len(pending) > 0 {
+			last := len(pending) - 1
+			cell := pending[last]
+			pending = pending[:last]
+			for _, neighbor := range mesh.Neighbors(cell) {
+				if lakeOf[neighbor] != None {
+					continue
+				}
+				var share float64
+				for c, corner := range lineage.Corners[neighbor] {
+					if corner != sphere.NoVertex && lakeOf[corner] == int32(k) {
+						share += lineage.Weights[neighbor][c]
+					}
+				}
+				at := mesh.Pos[neighbor].Scale(1 / (cellWidth * shoreFeature))
+				if share > 0 && share+shoreReach*shore.At(at.X, at.Y, at.Z) > 0.5 {
+					lakeOf[neighbor] = int32(k)
+					lake.cells = append(lake.cells, neighbor)
+					pending = append(pending, neighbor)
+				}
+			}
+		}
+		for _, cell := range lake.cells {
+			m.Elevation[cell] = lake.level
+		}
+	}
+
+	// The water of each of the parent's cells runs to the cell that it runs to in the parent's map, along a course
+	// that finds its own way there. The rivers come first, since a course cannot cross one that has already been laid.
+	router := &courseRouter{
+		m:       m,
+		corners: lineage.Corners,
+		gate:    p.gate,
+		lakeOf:  lakeOf,
+		wander:  noise.New(ctx.Seed.Derive("course")),
+		feature: 1 / (cellWidth * courseFeature),
+		cost:    make([]float64, count),
+		from:    make([]int32, count),
+	}
+	for i := range router.cost {
+		router.cost[i] = math.Inf(1)
+	}
+	laid := make([]bool, len(mesh.Source))
+	lay := func(a, river int32, carriesOn bool) {
+		source := mesh.Source[a]
+		down := parent.Downhill[source]
+		if laid[a] || down == None || parent.Elevation[source] < 0 {
+			return
+		}
+		b := mesh.Carried(down)
+		if b == sphere.NoVertex || (!mesh.Complete(a) && !mesh.Complete(b)) {
+			return
+		}
+		bottom := parent.Elevation[down]
+		path := router.route(a, b, m.Elevation[a], max(bottom, 0))
+		if path == nil {
+			return
+		}
+		laid[a] = true
+
+		// What leaves a lake starts at the last of the lake's cells along the way, and the way there is lake too.
+		start := 0
+		if own := lakeOf[a]; own != None {
+			for i, cell := range path {
+				if lakeOf[cell] == own {
+					start = i
+				}
+			}
+			for _, cell := range path[1:start] {
+				if lakeOf[cell] != own {
+					lakeOf[cell] = own
+					m.Elevation[cell] = p.lakes[own].level
+					p.lakes[own].cells = append(p.lakes[own].cells, cell)
+				}
+			}
+			p.lakes[own].outlet = path[start]
+		}
+		// The course ends at the first cell of a lake, or of the sea if that is where it is bound.
+		end := len(path) - 1
+		for i := start + 1; i < end; i++ {
+			if lake := lakeOf[path[i]]; lake != None {
+				end = i
+				bottom = p.lakes[lake].level
+				break
+			}
+			if bottom < 0 && m.Elevation[path[i]] < 0 {
+				end = i
+				break
+			}
+		}
+		bottom = max(bottom, 0)
+		height := m.Elevation[path[start]]
+		for i := start; i < end; i++ {
+			cell := path[i]
+			if i > start {
+				height = min(max(m.Elevation[cell], bottom), height)
+				m.Elevation[cell] = height
+			}
+			p.gate[cell] = path[i+1]
+			p.river[cell] = river
+			if river != None && (i+1 < end || (carriesOn && end == len(path)-1)) {
+				p.trunk[path[i+1]] = cell
+			}
+		}
+	}
+	for r := range parent.Rivers {
+		cells := parent.Rivers[r].Cells
+		for k := range len(cells) - 1 {
+			if a := mesh.Carried(cells[k]); a != sphere.NoVertex {
+				lay(a, int32(r), k+2 < len(cells))
+			}
+		}
+	}
+	for a, source := range mesh.Source {
+		if parent.Flow[source] >= courseFlow {
+			lay(int32(a), None, false)
+		}
+	}
+	// What a lake spills is followed down until it meets a course, so that the lake has somewhere to spill to.
+	for k := range parent.Lakes {
+		for cell := parent.Lakes[k].Outlet; cell != None; cell = parent.Downhill[cell] {
+			a := mesh.Carried(cell)
+			if a == sphere.NoVertex || laid[a] {
+				break
+			}
+			lay(a, None, false)
+			if !laid[a] {
+				break
+			}
+		}
+	}
+
+	for k := range p.lakes {
+		lake := &p.lakes[k]
+		slices.Sort(lake.cells)
+		if lake.outlet == None {
+			continue
+		}
+		for _, cell := range lake.cells {
+			if cell != lake.outlet {
+				p.gate[cell] = lakeGate(int32(k))
+			}
+		}
+	}
+	for i := range int32(count) {
+		if m.Elevation[i] < 0 || lakeOf[i] != None || p.gate[i] != None {
+			continue
+		}
+		if !mesh.Complete(i) || (int(i) < len(mesh.Source) && parent.Downhill[mesh.Source[i]] == None) {
+			p.sinks = append(p.sinks, i)
+		}
+	}
+	return p
+}
+
+// place tells a flood about the lakes and the sinks: it makes each lake a basin, returning the cells they spill from,
+// and adds to the sources those cells that water does not run on from.
+func (p *pins) place(m *Map, reached []bool, level []float64, sources []int32) (exits, all []int32) {
+	exits = make([]int32, len(p.lakes))
+	for k := range p.lakes {
+		lake := &p.lakes[k]
+		exits[k] = lake.outlet
+		for _, cell := range lake.cells {
+			m.Lake[cell] = int32(k)
+			if lake.outlet == None {
+				reached[cell] = true
+				level[cell] = lake.level
+				sources = append(sources, cell)
+			}
+		}
+	}
+	for _, cell := range p.sinks {
+		reached[cell] = true
+		level[cell] = m.Elevation[cell]
+		sources = append(sources, cell)
+	}
+	return exits, sources
+}
+
+// open returns the function that tells a flood whether water may go from one cell to another.
+func (p *pins) open(m *Map) func(from, to int32) bool {
+	return func(from, to int32) bool {
+		switch gate := p.gate[to]; {
+		case gate == None:
+			return true
+		case gate >= 0:
+			return gate == from
+		default:
+			return lakeGate(m.Lake[from]) == gate
+		}
+	}
+}
+
+// fill makes the lake one of the map's, given what it spills and the area that drains through it.
+func (l *pinnedLake) fill(m *Map, spilled, reach float64, drained []float64) {
+	for _, cell := range l.cells {
+		m.Lake[cell] = int32(len(m.Lakes))
+		m.Elevation[cell] = l.level
+		if cell != l.outlet {
+			m.Downhill[cell] = None
+			m.Flow[cell] = 0
+		}
+	}
+	if l.outlet != None {
+		m.Flow[l.outlet] = spilled
+		drained[l.outlet] = reach
+	}
+	m.Lakes = append(m.Lakes, Lake{Cells: l.cells, Level: l.level, Outlet: l.outlet, Parent: l.parent})
+}
+
+// courseRouter finds the courses that water takes between neighboring cells of the parent's map.
+type courseRouter struct {
+	m       *Map
+	corners [][3]int32
+	gate    []int32
+	lakeOf  []int32
+	wander  noise.Noise
+	feature float64
+	// cost holds the cost of the cheapest way found to each cell, which is infinite between searches, and from the
+	// cell before it on that way.
+	cost    []float64
+	from    []int32
+	touched []int32
+	queue   cellQueue
+}
+
+// route returns the cells of the course from cell a to cell b, both of which are cells of the parent, or nil if there
+// is none. The course stays between the two: on the edge of the parent's mesh that joins them, or within the
+// triangles on either side of it. It keeps clear of the courses already laid and of lakes that neither cell is in,
+// prefers ground that lies between the heights top and bottom, and otherwise wanders.
+func (r *courseRouter) route(a, b int32, top, bottom float64) []int32 {
+	mesh := r.m.Mesh
+	r.cost[a] = 0
+	r.touched = append(r.touched[:0], a)
+	r.queue.items = r.queue.items[:0]
+	r.queue.push(0, a, 0)
+	for r.queue.len() > 0 {
+		item := r.queue.pop()
+		if item.cell == b {
+			break
+		}
+		if item.key > r.cost[item.cell] {
+			continue
+		}
+		for _, next := range mesh.Neighbors(item.cell) {
+			if next != b {
+				corners := r.corners[next]
+				if !slices.Contains(corners[:], a) || !slices.Contains(corners[:], b) || r.gate[next] != None {
+					continue
+				}
+				if lake := r.lakeOf[next]; lake != None && lake != r.lakeOf[a] && lake != r.lakeOf[b] {
+					continue
+				}
+			}
+			at := mesh.Pos[next].Scale(r.feature)
+			height := r.m.Elevation[next]
+			weight := math.Exp(courseWander*r.wander.At(at.X, at.Y, at.Z)) +
+				(max(height-top, 0)+max(bottom-height, 0))/courseCut
+			cost := item.key + weight*mesh.Pos[next].Sub(mesh.Pos[item.cell]).Length()
+			if cost < r.cost[next] {
+				if math.IsInf(r.cost[next], 1) {
+					r.touched = append(r.touched, next)
+				}
+				r.cost[next] = cost
+				r.from[next] = item.cell
+				r.queue.push(cost, next, 0)
+			}
+		}
+	}
+	var path []int32
+	if !math.IsInf(r.cost[b], 1) {
+		for cell := b; cell != a; cell = r.from[cell] {
+			path = append(path, cell)
+		}
+		path = append(path, a)
+		slices.Reverse(path)
+	}
+	for _, cell := range r.touched {
+		r.cost[cell] = math.Inf(1)
+	}
+	return path
+}
+
+// continentRivers is what counts as a river on a continent's map, which shows smaller ones than the world's does.
+var continentRivers = riverLimits{flow: 60, basin: 3000}
+
+// drainContinent works out where the rain that falls on a continent goes. The world's lakes are where the world's map
+// has them, and the water of each of the world's cells runs to the cell that it runs to there, so that the world's
+// rivers keep their courses and what they carry. Between the world's cells the water goes where the continent's own
+// relief sends it, which is where the smaller rivers come from.
+func drainContinent(ctx *StageCtx) error {
+	fixed := pin(ctx)
+	if err := ctx.Canceled(); err != nil {
+		return err
+	}
+	if err := drain(ctx, fixed, continentRivers); err != nil {
+		return err
+	}
+	m := ctx.Map
+	for i := range m.Rivers {
+		river := &m.Rivers[i]
+		for k := len(river.Cells) - 2; k >= 0 && river.Parent == None; k-- {
+			river.Parent = fixed.river[river.Cells[k]]
+		}
+	}
+	return nil
+}

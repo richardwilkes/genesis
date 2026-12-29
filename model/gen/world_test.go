@@ -71,8 +71,8 @@ func averageOver(t *testing.T, m *Map, value func(cell int) float64, match func(
 }
 
 // checkDrainage fails the test unless the map's water runs downhill to the sea or a lake without any of it going
-// missing, and its lakes and rivers agree with that.
-func checkDrainage(t *testing.T, m *Map) {
+// missing, and its lakes and rivers agree with that. No river may carry less than leastFlow.
+func checkDrainage(t *testing.T, m *Map, leastFlow float64) {
 	t.Helper()
 	mesh := m.Mesh
 	count := int32(len(mesh.Pos))
@@ -144,7 +144,7 @@ func checkDrainage(t *testing.T, m *Map) {
 		}
 		last := len(river.Cells) - 1
 		for k, cell := range river.Cells[:last] {
-			if m.Downhill[cell] != river.Cells[k+1] || m.Flow[cell] < riverFlow {
+			if m.Downhill[cell] != river.Cells[k+1] || m.Flow[cell] < leastFlow {
 				t.Fatalf("river %d does not follow the water at cell %d", i, cell)
 			}
 		}
@@ -447,7 +447,7 @@ func TestPrecipitation(t *testing.T) {
 
 func TestHydrology(t *testing.T) {
 	m := generateThrough(t, smallWorld("hydrology"), "hydrology")
-	checkDrainage(t, m)
+	checkDrainage(t, m, riverFlow)
 	if len(m.Rivers) == 0 {
 		t.Error("the world has no rivers")
 	}
@@ -495,7 +495,7 @@ func TestLakes(t *testing.T) {
 				}
 			}
 			c.NoError(hydrology(&StageCtx{Context: t.Context(), Map: m}))
-			checkDrainage(t, m)
+			checkDrainage(t, m, riverFlow)
 			if tc.lake == 0 {
 				c.Equal(0, len(m.Lakes))
 				return

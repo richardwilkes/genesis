@@ -75,6 +75,7 @@ var pipelines = map[level.Level][]Stage{
 	level.Continent: {
 		{Name: "refine", Run: refineContinent},
 		{Name: "climate", Run: downscale},
+		{Name: "hydrology", Run: drainContinent},
 	},
 }
 

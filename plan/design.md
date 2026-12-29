@@ -98,7 +98,7 @@ Per-node overrides to start: `name`, `reroll`, and (regions) settlements to add,
   has 10·4^L + 2 cells. This was chosen over Voronoi/Delaunay because levels nest exactly, cells have near-equal area,
   and there is no floating-point triangulation to go wrong.
 - A vertex ID is a 64-bit hash of its two parent vertex IDs, and the 12 base vertices are 0–11. An ID and its position
-  are therefore the same no matter which patch produced them.
+  are therefore the same no matter which patch produced them, and so are a whole cell's neighbor order and area.
 - The icosahedron has a vertex at each pole. A cell's area is a third of each triangle around its vertex.
 - A child node's map is a patch: its parent cells plus a halo ring, subdivided three more levels. Parent vertices keep
   their parent values exactly. New vertices get interpolated parent values plus detail noise evaluated at their 3D

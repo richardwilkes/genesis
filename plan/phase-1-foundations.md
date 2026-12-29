@@ -19,7 +19,7 @@ Each task is one commit and includes the tests named for its package in the desi
       cannot change results.
 - [x] `model/sphere`: `Vec3`, lat/long conversion and great-circle distance.
 - [x] `model/sphere`: the icosphere at a given level, with vertex IDs, neighbor lists, triangles and cell areas.
-- [ ] `model/sphere`: patch refinement. A set of parent cells plus a halo ring is subdivided further, and each new
+- [x] `model/sphere`: patch refinement. A set of parent cells plus a halo ring is subdivided further, and each new
       vertex records the parent edge it came from.
 - [ ] `model/spec`: `Spec`, world parameters with defaults and resolution from the seed, node overrides by path,
       validation, and load and save through `model/jio`.
@@ -50,3 +50,7 @@ Each task is one commit and includes the tests named for its package in the desi
 - The icosahedron is oriented with a vertex at each pole, which puts two of the twelve pentagons under the ice caps. A
   finer sphere starts with the vertices of a coarser one, so a cell's index survives a change of level as well as its
   ID.
+- A cell's neighbors are listed counter-clockwise from the one with the lowest ID, and its area is summed in that
+  order, so both are identical in a patch and in the whole sphere, not just IDs and positions.
+- `Mesh.Refine` does not yet say which parent cell each fine cell belongs to. Phase 4 needs that to tell a node's own
+  cells from its halo; the nearest carried-over vertex can be handed down from the two ends of each new vertex's edge.

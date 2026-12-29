@@ -1,0 +1,95 @@
+// Copyright (c) 2026 by Richard A. Wilkes. All rights reserved.
+//
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, version 2.0. If a copy of the MPL was not distributed with
+// this file, You can obtain one at http://mozilla.org/MPL/2.0/.
+//
+// This Source Code Form is "Incompatible With Secondary Licenses", as
+// defined by the Mozilla Public License, version 2.0.
+
+package sphere_test
+
+import (
+	"slices"
+	"testing"
+
+	"github.com/richardwilkes/genesis/model/sphere"
+	"github.com/richardwilkes/toolbox/v3/check"
+)
+
+// requireMatchesWhole fails the test unless every vertex of the patch has the position its ID has in the whole sphere
+// and, where its cell is complete, the same neighbors in the same order and the same area. It returns the number of
+// complete cells.
+func requireMatchesWhole(t *testing.T, patch, whole *sphere.Mesh) int {
+	t.Helper()
+	c := check.New(t)
+	c.Equal(whole.Level, patch.Level)
+	indexes := make(map[uint64]int32, len(whole.IDs))
+	for i, id := range whole.IDs {
+		indexes[id] = int32(i)
+	}
+	ids := func(m *sphere.Mesh, cells []int32) []uint64 {
+		list := make([]uint64, len(cells))
+		for i, cell := range cells {
+			list[i] = m.IDs[cell]
+		}
+		return list
+	}
+	complete := 0
+	for i, id := range patch.IDs {
+		in, ok := indexes[id]
+		if !ok {
+			t.Fatalf("vertex %d of the patch is not in the whole sphere", i)
+		}
+		c.Equal(whole.Pos[in], patch.Pos[i], "position of vertex %d", i)
+		if !patch.Complete(int32(i)) {
+			continue
+		}
+		complete++
+		c.Equal(ids(whole, whole.Neighbors(in)), ids(patch, patch.Neighbors(int32(i))), "neighbors of vertex %d", i)
+		c.Equal(whole.Area[in], patch.Area[i], "area of vertex %d", i)
+	}
+	return complete
+}
+
+func TestRefine(t *testing.T) {
+	c := check.New(t)
+	whole := sphere.NewIcosphere(2)
+	// A pole, which is a pentagon, two cells elsewhere and a repeat.
+	cells := []int32{0, 57, 58, 57}
+	patch := whole.Refine(cells, 1, 2)
+	complete := requireMatchesWhole(t, patch, sphere.NewIcosphere(4))
+	c.True(complete > 0 && complete < len(patch.Pos))
+
+	// The carried-over vertices come first, in order, and are whole exactly when they are a given cell or in its halo.
+	start, end := patch.Added(2)
+	c.Equal(int32(0), start)
+	c.Equal(int32(len(patch.Source)), end)
+	c.True(slices.IsSorted(patch.Source))
+	wanted := make(map[int32]bool)
+	for _, cell := range cells {
+		wanted[cell] = true
+		for _, neighbor := range whole.Neighbors(cell) {
+			wanted[neighbor] = true
+		}
+	}
+	for i, source := range patch.Source {
+		c.Equal(whole.IDs[source], patch.IDs[i])
+		c.Equal(wanted[source], patch.Complete(int32(i)), "cell %d", source)
+		delete(wanted, source)
+	}
+	c.Equal(0, len(wanted))
+	start, end = patch.Added(4)
+	c.Equal(int32(len(patch.Pos)), end)
+	c.True(start > int32(len(patch.Source)) && start < end)
+
+	// A patch of a patch still matches the whole sphere.
+	var inner []int32
+	for i := range int32(len(patch.Pos)) {
+		if patch.Complete(i) && len(inner) < 40 {
+			inner = append(inner, i)
+		}
+	}
+	finer := patch.Refine(inner, 0, 1)
+	c.True(requireMatchesWhole(t, finer, sphere.NewIcosphere(5)) >= len(inner))
+}

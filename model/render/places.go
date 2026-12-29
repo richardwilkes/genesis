@@ -31,6 +31,8 @@ const (
 	borderWidth = 1.4
 	borderDash  = 5
 	borderGap   = 3
+	// borderPasses is how many times each point of a border is moved toward the two beside it.
+	borderPasses = 4
 	// cityRadius is the radius of the mark of a city of fewer than cityLarger people. The mark of one with that many
 	// is cityRadiusStep larger, and so again for each cityGrowth times as many, as far as cityRadiusLimit.
 	cityRadius      = 2.2
@@ -122,6 +124,7 @@ func drawRegions(canvas *unison.Canvas, m *gen.Map, view *View) {
 // traceBorders returns the lines along which the regions of a continent's map meet, each as the points of the unit
 // sphere it passes through. A line runs between the cells of the land that are in different regions, from the middle
 // of one edge that joins two such cells to the middle of the next, and ends where three regions meet or at the coast.
+// Its turns are then evened out.
 func traceBorders(m *gen.Map) [][]sphere.Vec3 {
 	mesh := m.Mesh
 	// A node is a point that lines pass through or end at. No more than three other nodes are joined to it.
@@ -191,7 +194,7 @@ func traceBorders(m *gen.Map) [][]sphere.Vec3 {
 			}
 			from, way = to, 1-back
 		}
-		lines = append(lines, line)
+		lines = append(lines, soften(line))
 	}
 	for _, loops := range []bool{false, true} {
 		// Once every line with an end has been followed, what is left goes around and meets itself.
@@ -207,6 +210,26 @@ func traceBorders(m *gen.Map) [][]sphere.Vec3 {
 		}
 	}
 	return lines
+}
+
+// soften returns a line with the turns it makes from one cell to the next evened out. The ends of a line stay where
+// they are, so that the lines that meet there still do, unless it is a loop.
+func soften(line []sphere.Vec3) []sphere.Vec3 {
+	last := len(line) - 1
+	loop := line[0] == line[last]
+	next := make([]sphere.Vec3, len(line))
+	for range borderPasses {
+		next[0], next[last] = line[0], line[last]
+		if loop && last > 2 {
+			next[0] = line[last-1].Add(line[0].Scale(2)).Add(line[1]).Normalize()
+			next[last] = next[0]
+		}
+		for i := 1; i < last; i++ {
+			next[i] = line[i-1].Add(line[i].Scale(2)).Add(line[i+1]).Normalize()
+		}
+		line, next = next, line
+	}
+	return line
 }
 
 // drawCities marks a continent's cities, larger the more people they have, and names them, the largest first. A city

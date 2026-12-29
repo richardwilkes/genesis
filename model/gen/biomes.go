@@ -22,6 +22,9 @@ const (
 	// wetlandDryness is how dry, as the water the air would take over the rain that falls, level ground can be and
 	// still be waterlogged.
 	wetlandDryness = 1.4
+	// wetlandArea is the least area, in square kilometers, that a stretch of waterlogged ground covers to count as
+	// wetland. A map of fine cells has a great many hollows of a cell or two, which would otherwise speckle it.
+	wetlandArea = 1000
 )
 
 // warmthZones holds the warmth, as growingWarmth gives it, below which land is in each of the zones that biomeTable
@@ -52,20 +55,48 @@ var biomeTable = [len(warmthZones) + 1][len(drynessBands) + 1]biome.Biome{
 }
 
 // biomes works out what grows on each cell from how warm and how wet it is. Land that never thaws is under ice, land
-// that is cold only because it is high is alpine, and level ground that is wet enough is wetland.
+// that is cold only because it is high is alpine, and a wide enough stretch of level ground that is wet enough is
+// wetland.
 func biomes(ctx *StageCtx) error {
 	m := ctx.Map
-	count := len(m.Mesh.Pos)
+	mesh := m.Mesh
+	count := len(mesh.Pos)
 	m.Biome = make([]biome.Biome, count)
 	parallel(count, func(start, end int) {
 		for i := start; i < end; i++ {
-			m.Biome[i] = biomeOf(m, i)
+			m.Biome[i] = biomeOf(m, i, true)
 		}
 	})
+	// A stretch of wetland that is too small is whatever it would be on a slope.
+	seen := make([]bool, count)
+	var stretch []int32
+	for i := range int32(count) {
+		if seen[i] || m.Biome[i] != biome.Wetland {
+			continue
+		}
+		seen[i] = true
+		stretch = append(stretch[:0], i)
+		var area float64
+		for at := 0; at < len(stretch); at++ {
+			area += mesh.Area[stretch[at]]
+			for _, neighbor := range mesh.Neighbors(stretch[at]) {
+				if !seen[neighbor] && m.Biome[neighbor] == biome.Wetland {
+					seen[neighbor] = true
+					stretch = append(stretch, neighbor)
+				}
+			}
+		}
+		if area*kmPerRadian*kmPerRadian < wetlandArea {
+			for _, cell := range stretch {
+				m.Biome[cell] = biomeOf(m, int(cell), false)
+			}
+		}
+	}
 	return nil
 }
 
-func biomeOf(m *Map, cell int) biome.Biome {
+// biomeOf returns the biome of a cell, which is wetland only if soaks says that level ground may be.
+func biomeOf(m *Map, cell int, soaks bool) biome.Biome {
 	height := m.Elevation[cell]
 	if height < 0 {
 		if m.MeanTemperature[cell] < seaIceTemperature {
@@ -91,7 +122,8 @@ func biomeOf(m *Map, cell int) biome.Biome {
 	dryness := len(drynessBands)
 	if rain := m.AnnualPrecipitation[cell]; rain > 0 {
 		ratio := evaporationDemand(m, cell) / rain
-		if down := m.Downhill[cell]; zone > 0 && ratio < wetlandDryness && down != None && m.Elevation[down] == height {
+		down := m.Downhill[cell]
+		if soaks && zone > 0 && ratio < wetlandDryness && down != None && m.Elevation[down] == height {
 			return biome.Wetland
 		}
 		dryness = band(drynessBands[:], ratio)

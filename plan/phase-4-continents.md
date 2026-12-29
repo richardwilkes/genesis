@@ -55,7 +55,7 @@ Each task is one commit. Tests are written with the stage they belong to.
       region and the city under the mouse.
 - [x] `ux`: regions and cities in the navigator and the inspector, and a region opened in a tab of its own, which until
       phase 5 shows the continent's map framed on it.
-- [ ] Visual review: render every style for the continents of several seeds, tune the stages, and record what was
+- [x] Visual review: render every style for the continents of several seeds, tune the stages, and record what was
       changed below.
 
 ## Done when
@@ -163,3 +163,26 @@ Each task is one commit. Tests are written with the stage they belong to.
   Generate Afresh is only on for a continent, since nothing about a region or a city comes from its own seed yet.
 - A region's cities start out folded away in the navigator, as the largest continent of the seed "demo" has 54
   regions and 109 cities.
+- The visual review rendered the two largest continents of the seeds "demo", "alpha" and "tern" in the biome,
+  elevation, temperature and precipitation styles, whole and close up. What it changed:
+  - A stretch of wetland now has to cover 1,000 square kilometers. The finer relief is full of hollows of a cell or
+    two that the water levels, which speckled the forests with wetland: nine in ten of the stretches on the largest
+    continent of "demo" were smaller than that. No cell of a world's map at the default level is that small, so the
+    world's maps are as they were.
+  - Each point of a region's border is moved toward the two beside it four times before it is drawn, which takes out
+    the steps that following the cells gave it. The ends of a border stay put, so borders still meet.
+  - A region or a city that the spec names still takes up the name it would have had, so that naming one cannot
+    change the name of anything else.
+- What the review found and left alone:
+  - The streams of an even slope run side by side for a long way before they meet. The world's hydrology sends the
+    water of each cell to its lowest neighbor, which on such a slope is the same way for every cell, and a
+    continent's map follows the world's for every stream of 150 cubic meters a second or more. Drawn with only the
+    world's rivers held to their courses, a continent's own streams wander as they should. Letting the water of a
+    continent's cells stray toward any lower neighbor was tried and changed little, since the courses held are the
+    ones that show. Holding fewer of them was tried too: with a limit of 400 or more, or a least basin, a continent's
+    rivers carry as little as a third of the world's flow, against no less than half now. The cure is in the world's
+    hydrology, which changes every world and so needs a new generator version. It is in the backlog.
+  - The relief shading is grainy when a continent's map is drawn at many times the scale that fills a window.
+- While this phase was being built, a draft of the search that gives islands to regions never ended for land that no
+  region reaches, and took the machine's memory with it. The search as committed cannot do that, and now also
+  returns at once when there is no region.

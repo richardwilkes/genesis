@@ -264,6 +264,35 @@ func TestContinentBiomes(t *testing.T) {
 			t.Fatalf("cell %d of the land, in lake %d, is %v", i, m.Lake[i], kind)
 		}
 	}
+
+	// The hollows of a cell or two that the finer relief is full of are not wetland, and the wide ones still are.
+	mesh := m.Mesh
+	seen := make([]bool, len(mesh.Pos))
+	stretches := 0
+	for i := range int32(len(mesh.Pos)) {
+		if seen[i] || m.Biome[i] != biome.Wetland {
+			continue
+		}
+		seen[i] = true
+		stretch := []int32{i}
+		var area float64
+		for at := 0; at < len(stretch); at++ {
+			area += mesh.Area[stretch[at]] * kmPerRadian * kmPerRadian
+			for _, neighbor := range mesh.Neighbors(stretch[at]) {
+				if !seen[neighbor] && m.Biome[neighbor] == biome.Wetland {
+					seen[neighbor] = true
+					stretch = append(stretch, neighbor)
+				}
+			}
+		}
+		if area < wetlandArea {
+			t.Fatalf("the wetland at cell %d covers only %.0f square kilometers", i, area)
+		}
+		stretches++
+	}
+	if stretches == 0 {
+		t.Fatal("the continent has no wetland")
+	}
 }
 
 func TestRegions(t *testing.T) {

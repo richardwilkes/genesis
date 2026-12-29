@@ -263,6 +263,18 @@ func TestContinentOverlays(t *testing.T) {
 		}
 	}
 
+	// A border does not turn at every cell, as the edges between the cells that it follows do.
+	var turned float64
+	points := 0
+	for _, line := range render.TraceBorders(m) {
+		for i := 1; i+1 < len(line); i++ {
+			turned += line[i].Sub(line[i-1]).AngleTo(line[i+1].Sub(line[i]))
+			points++
+		}
+	}
+	turned *= 180 / math.Pi / float64(points)
+	c.True(turned < 10, "the borders turn by %v degrees a point", turned)
+
 	// Each city is marked where it is, and nothing is drawn further from a city than its name reaches. On a map of so
 	// small a scale that the marks would crowd one another, a city too near a larger one is left out.
 	far := view

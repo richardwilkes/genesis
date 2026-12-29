@@ -115,11 +115,14 @@ func nameContinent(ctx *StageCtx) error {
 		}
 	}
 
+	// A region or a city that the spec names still takes up the name it would have had, so that naming one leaves
+	// every other name as it was.
 	regions := ctx.Seed.Derive("region")
 	for i := range m.Regions {
 		region := &m.Regions[i]
-		if region.Name = given(region, nil); region.Name == "" {
-			region.Name = name(regions.Derive(region.ID))
+		region.Name = name(regions.Derive(region.ID))
+		if replaced := given(region, nil); replaced != "" {
+			region.Name = replaced
 		}
 	}
 	// A city, a lake or a river is known by the ID of the cell it stands in or starts at, so that its name does not
@@ -127,8 +130,9 @@ func nameContinent(ctx *StageCtx) error {
 	towns := ctx.Seed.Derive("city")
 	for i := range m.Cities {
 		city := &m.Cities[i]
-		if city.Name = given(&m.Regions[city.Region], city); city.Name == "" {
-			city.Name = name(towns.DeriveN(mesh.IDs[city.Cell]))
+		city.Name = name(towns.DeriveN(mesh.IDs[city.Cell]))
+		if replaced := given(&m.Regions[city.Region], city); replaced != "" {
+			city.Name = replaced
 		}
 	}
 	if err := ctx.Canceled(); err != nil {

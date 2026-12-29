@@ -383,6 +383,10 @@ func reach(mesh *sphere.Mesh, from []int32, within func(cell int32) bool, cost f
 // attachIslands gives each stretch of the continent's land that no region grew over to the region nearest to it,
 // counting in cells, land and sea alike.
 func attachIslands(m *Map, own []bool) {
+	if len(m.Regions) == 0 {
+		// With no region to give the land to, the search below would never end.
+		return
+	}
 	mesh := m.Mesh
 	// Let every region spread over whatever lies around it, a cell at a time.
 	nearest := slices.Clone(m.Region)

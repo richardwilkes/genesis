@@ -1,6 +1,6 @@
 # Phase 1: foundations
 
-Status: not started
+Status: in progress
 
 Goal: the UI-free building blocks every generation stage depends on.
 
@@ -10,7 +10,7 @@ See [design.md](design.md): "Determinism", "Spec and overrides", "Sphere mesh an
 
 Each task is one commit and includes the tests named for its package in the design.
 
-- [ ] `cmd/enumgen`: a table and template that write `*_gen.go` files, run by `./build.sh -G`. First enum: level
+- [x] `cmd/enumgen`: a table and template that write `*_gen.go` files, run by `./build.sh -G`. First enum: level
       (world, continent, region, settlement).
 - [ ] `model/jio`: `Header`, `NewHeader`, `CheckHeader`, `LoadFromFile`, `SaveToFile`, following `../gcs/model/jio`.
 - [ ] `model/seed`: a seed from any text, `Derive(parts...)`, an own PRNG, and the distributions the stages need
@@ -32,4 +32,6 @@ Each task is one commit and includes the tests named for its package in the desi
 
 ## Notes and deviations
 
-None yet.
+- Generated enums each get a package of their own under `model/enums`, as GCS does, so the first is
+  `model/enums/level`. Unlike GCS's, `UnmarshalText` refuses a key it does not know, so that a typo in a hand-edited
+  spec is reported rather than read as the default.

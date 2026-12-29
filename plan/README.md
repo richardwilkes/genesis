@@ -13,7 +13,7 @@ checklist, and [backlog.md](backlog.md) holds ideas that are not yet scheduled.
 | Phase                       | Deliverable                                                     | Status      |
 |-----------------------------|-----------------------------------------------------------------|-------------|
 | [0](phase-0-scaffold.md)    | Repository, build tooling, an app that opens an empty workspace | done        |
-| [1](phase-1-foundations.md) | Enum generator, JSON I/O, seeds, noise, sphere mesh, spec       | not started |
+| [1](phase-1-foundations.md) | Enum generator, JSON I/O, seeds, noise, sphere mesh, spec       | in progress |
 | [2](phase-2-world.md)       | World generation, rendering, the `-render` run mode             | not started |
 | [3](phase-3-app.md)         | Workspace, navigator, map and inspector dockables               | not started |
 | [4](phase-4-continents.md)  | Continent refinement, regions, major cities                     | not started |

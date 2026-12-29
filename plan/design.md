@@ -11,6 +11,7 @@ main.go                 entry: early.Configure, run-mode dispatch, unison.Start 
 early/                  app identity (pattern: ../gcs/early)
 runmode/                Mode + Factories registry (pattern: ../gcs/runmode)
 cmd/enumgen/            generates *_gen.go enums from a table (pattern: ../gcs/cmd/enumgen)
+model/enums/...         the generated enums, one package each
 model/jio               JSON load/save, file header and version check (pattern: ../gcs/model/jio)
 model/seed              Seed, Derive, own PRNG and distributions
 model/noise             seeded 3D simplex, fBm, ridged, domain warp

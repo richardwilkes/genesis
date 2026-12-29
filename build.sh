@@ -111,8 +111,7 @@ esac
 
 LDFLAGS_ALL="-X github.com/richardwilkes/toolbox/v3/xos.AppVersion=$RELEASE $EXTRA_LD_FLAGS"
 
-# Nothing is generated until cmd/enumgen exists.
-if [ "$BUILD_GEN"x == "1x" ] && [ -d cmd/enumgen ]; then
+if [ "$BUILD_GEN"x == "1x" ]; then
 	echo -e "\033[33mGenerating...\033[0m"
 	# The generator needs no cgo and always runs on this machine.
 	CGO_ENABLED=0 go run ./cmd/enumgen -root "$ROOT"

@@ -1,0 +1,102 @@
+// Copyright (c) 2026 by Richard A. Wilkes. All rights reserved.
+//
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, version 2.0. If a copy of the MPL was not distributed with
+// this file, You can obtain one at http://mozilla.org/MPL/2.0/.
+//
+// This Source Code Form is "Incompatible With Secondary Licenses", as
+// defined by the Mozilla Public License, version 2.0.
+
+{{$info := . -}}
+{{$name := toIdentifier .Name -}}
+package {{fileLeaf .Pkg}}
+
+import (
+	"strings"
+
+	"github.com/richardwilkes/toolbox/v3/errs"
+	"github.com/richardwilkes/toolbox/v3/i18n"
+)
+
+// Possible values.
+const (
+	{{- range $i, $one := .Values}}
+	{{$info.IDFor $one}}{{if eq $i 0}} {{$name}} = iota{{end}}
+	{{- end}}
+)
+
+// Default{{$name}} is the default value.
+const Default{{$name}} {{$name}} = {{$info.IDFor .First}}
+
+// First{{$name}} is the first valid value.
+const First{{$name}} {{$name}} = {{$info.IDFor .First}}
+
+// Last{{$name}} is the last valid value.
+const Last{{$name}} {{$name}} = {{$info.IDFor .Last}}
+
+{{wrapComment (printf "%ss holds all possible values." $name) 120}}
+var {{$name}}s = []{{$name}}{
+    {{- range .Values}}
+    {{$info.IDFor .}},
+    {{- end}}
+}
+
+{{wrapComment (printf "%s %s." $name .Desc) 120}}
+type {{$name}} byte
+
+// EnsureValid returns this value if it is valid and Default{{$name}} otherwise.
+func (enum {{$name}}) EnsureValid() {{$name}} {
+	if enum <= Last{{$name}} {
+		return enum
+	}
+	return Default{{$name}}
+}
+
+// Key returns the key used in serialization.
+func (enum {{$name}}) Key() string {
+    switch enum {
+    {{- range .Values}}
+    case {{$info.IDFor .}}:
+        return "{{.Key}}"
+    {{- end}}
+    default:
+        return Default{{$name}}.Key()
+    }
+}
+
+// String implements fmt.Stringer.
+func (enum {{$name}}) String() string {
+    switch enum {
+    {{- range .Values}}
+    case {{$info.IDFor .}}:
+        return i18n.Text({{printf "%#q" .StringValue}})
+    {{- end}}
+    default:
+        return Default{{$name}}.String()
+    }
+}
+
+// MarshalText implements encoding.TextMarshaler.
+func (enum {{$name}}) MarshalText() (text []byte, err error) {
+    return []byte(enum.Key()), nil
+}
+
+// UnmarshalText implements encoding.TextUnmarshaler. A key that matches no value is an error.
+func (enum *{{$name}}) UnmarshalText(text []byte) error {
+    value, known := Extract{{$name}}(string(text))
+    if !known {
+        return errs.New(i18n.Text("unknown {{.Label}} %q", string(text)))
+    }
+    *enum = value
+    return nil
+}
+
+{{wrapComment (printf "Extract%s returns the value whose key matches str, ignoring case, and whether one did. Default%s is returned when none does." $name $name) 120}}
+func Extract{{$name}}(str string) (value {{$name}}, known bool) {
+    for _, enum := range {{$name}}s {
+        if strings.EqualFold(enum.Key(), str) {
+            return enum, true
+        }
+    }
+    return Default{{$name}}, false
+}

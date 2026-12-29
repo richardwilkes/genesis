@@ -14,6 +14,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"hash"
+	"maps"
 	"math"
 	"reflect"
 	"runtime"
@@ -85,19 +86,21 @@ func digestValue(h hash.Hash, v reflect.Value) {
 	}
 }
 
-// stageDigests generates the world of the spec and returns the digest of its map after each stage.
-func stageDigests(t *testing.T, s *spec.Spec) []string {
+// stageDigests generates a node of the spec's world and returns the digest of its map after each stage.
+func stageDigests(t *testing.T, s *spec.Spec, path spec.Path) []string {
 	t.Helper()
 	var digests []string
-	stages := make([]Stage, len(pipelines[level.World]))
-	for i, stage := range pipelines[level.World] {
+	watched := maps.Clone(pipelines)
+	stages := make([]Stage, len(pipelines[path.Level()]))
+	for i, stage := range pipelines[path.Level()] {
 		stages[i] = Stage{Name: stage.Name, Run: func(ctx *StageCtx) error {
 			err := stage.Run(ctx)
 			digests = append(digests, digest(ctx.Map))
 			return err
 		}}
 	}
-	if _, err := newAtlas(s, map[level.Level][]Stage{level.World: stages}).Node(t.Context(), spec.WorldPath, nil); err != nil {
+	watched[path.Level()] = stages
+	if _, err := newAtlas(s, watched).Node(t.Context(), path, nil); err != nil {
 		t.Fatal(err)
 	}
 	return digests
@@ -106,14 +109,16 @@ func stageDigests(t *testing.T, s *spec.Spec) []string {
 func TestGenerationRepeats(t *testing.T) {
 	c := check.New(t)
 	s := smallWorld("golden")
-	first := stageDigests(t, s)
-	c.Equal(first, stageDigests(t, s))
+	for _, path := range []spec.Path{spec.WorldPath, "c1"} {
+		first := stageDigests(t, s, path)
+		c.Equal(first, stageDigests(t, s, path))
 
-	// How the work is shared out between goroutines makes no difference.
-	previous := runtime.GOMAXPROCS(1)
-	alone := stageDigests(t, s)
-	runtime.GOMAXPROCS(previous)
-	c.Equal(first, alone)
+		// How the work is shared out between goroutines makes no difference.
+		previous := runtime.GOMAXPROCS(1)
+		alone := stageDigests(t, s, path)
+		runtime.GOMAXPROCS(previous)
+		c.Equal(first, alone)
+	}
 }
 
 // TestGoldenWorld fails when a change to generation alters the world a spec gives. If the change is meant, record the
@@ -123,7 +128,7 @@ func TestGoldenWorld(t *testing.T) {
 	if !ok {
 		t.Skipf("no digests are recorded for %s", runtime.GOARCH)
 	}
-	got := stageDigests(t, smallWorld("golden"))
+	got := stageDigests(t, smallWorld("golden"), spec.WorldPath)
 	for i, stage := range pipelines[level.World] {
 		if i >= len(want) || got[i] != want[i] {
 			t.Errorf("after the %s stage the digest is %q", stage.Name, got[i])

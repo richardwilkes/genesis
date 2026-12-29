@@ -72,6 +72,9 @@ var pipelines = map[level.Level][]Stage{
 		{Name: "partition", Run: partition},
 		{Name: "names", Run: names},
 	},
+	level.Continent: {
+		{Name: "refine", Run: refineContinent},
+	},
 }
 
 // parallel splits the indexes [0, n) into contiguous ranges and calls fn with each range on a goroutine of its own,

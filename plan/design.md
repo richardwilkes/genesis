@@ -102,17 +102,21 @@ Per-node overrides to start: `name`, `reroll`, and (regions, from phase 5) settl
 - A vertex ID is a 64-bit hash of its two parent vertex IDs, and the 12 base vertices are 0–11. An ID and its position
   are therefore the same no matter which patch produced them, and so are a whole cell's neighbor order and area.
 - The icosahedron has a vertex at each pole. A cell's area is a third of each triangle around its vertex.
-- A child node's map is a patch: its parent cells plus a halo ring, subdivided three more levels. Parent vertices keep
-  their parent values exactly. New vertices get interpolated parent values plus detail noise evaluated at their 3D
-  position and band-limited to that level. Neighboring patches therefore agree on shared borders before local
-  simulation, and the halo keeps them close after it.
+- A child node's map is a patch: the parent cells it covers plus a halo of three rings of the cells around them,
+  subdivided three more levels. Parent vertices keep their parent values exactly. A layer is brought down to the new
+  vertices by blending the planes that best fit it around the parent vertices near each one, which leaves no crease
+  along the parent's edges. Elevation then gets detail noise from the node's own seed, evaluated at each vertex's 3D
+  position, less what the parent's mesh could already show of it. The detail fades out across the halo, so that a patch
+  meets its parent's map at its edge.
+- Every vertex of a patch knows its lineage: the parent triangle that holds it and its weights there, which follow
+  from the subdivision alone.
 
 ## Pipeline and atlas
 
 - A level is an ordered list of `Stage{Name, Run(*StageCtx) error}`. `StageCtx` supplies the spec, the node's resolved
   parameters, the parent map, a per-stage random stream, progress reporting and a `context.Context` for cancellation.
 - `Map` = mesh patch + per-cell layers (elevation, plate, temperature, precipitation, flow, biome) + features (rivers,
-  lakes, child footprints, settlements, roads).
+  lakes, child footprints, settlements, roads) + the parent's map.
 - `Atlas.Node(ctx, path)` generates missing ancestors, then the node, and caches results in memory.
 
 ## World stages (phase 2)

@@ -39,7 +39,7 @@ Each task is one commit. Tests are written with the stage they belong to.
 - [x] `model/sphere`: the lineage of a refined mesh, which is the triangle of the mesh it was refined from that holds
       each vertex and the vertex's weights there, and the lookup from a vertex of that mesh to where it was carried
       over.
-- [ ] `model/gen`: the continent pipeline, `Map.Parent`, and the refine stage, which makes the patch and its elevation.
+- [x] `model/gen`: the continent pipeline, `Map.Parent`, and the refine stage, which makes the patch and its elevation.
       Parent values are preserved at shared vertices.
 - [ ] `model/render`: draw a node from its own map, falling back to its parent's map outside the patch and for a style
       whose layers the node's map lacks. `-render -node` draws a continent from its own map.
@@ -67,4 +67,12 @@ Each task is one commit. Tests are written with the stage they belong to.
 
 ## Notes and deviations
 
-None yet.
+- The detail comes from the continent's own seed, so that generating a continent afresh changes its terrain. The design
+  had neighboring patches agree along shared borders, which continents do not have. Regions do, so phase 5 has to
+  settle where their detail comes from.
+- A layer is not brought down by averaging along the edge a vertex was created on, as the design had it, since that
+  leaves the world's triangles showing as facets. Each parent vertex has a say that falls to nothing at its nearest
+  neighbor, and a new vertex blends the planes of those with a say in it.
+- Detail that puts a cell below sea level without joining it to the sea is taken back to sea level, so that the sea is
+  one body, as it is on the world's map.
+- Refining the largest continent of the seed "demo" to 1.4 million cells takes a quarter of a second.

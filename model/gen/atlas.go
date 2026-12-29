@@ -113,6 +113,7 @@ func (a *Atlas) generate(ctx context.Context, path spec.Path, progress Progress)
 		if parent, err = a.Node(ctx, path.Parent(), progress); err != nil {
 			return nil, err
 		}
+		m.Parent = parent
 	}
 	for i, stage := range stages {
 		if err := ctx.Err(); err != nil {

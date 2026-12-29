@@ -20,8 +20,12 @@ import (
 )
 
 // Map is the generated data for one node: a mesh and, for each of its cells, a value in each layer. A layer is nil
-// until the stage that fills it in has run. Treat a map obtained from an Atlas as read-only.
+// until the stage that fills it in has run, and stays nil if no stage of the node's level does. Treat a map obtained
+// from an Atlas as read-only.
 type Map struct {
+	// Parent is the map of the node that holds this one, which this map's mesh was refined from. It is nil for the
+	// world.
+	Parent *Map
 	// Path is the node the map belongs to.
 	Path spec.Path
 	// Name is the node's name.

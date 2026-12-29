@@ -45,7 +45,7 @@ Each task is one commit. Tests are written with the stage they belong to.
       whose layers the node's map lacks. `-render -node` draws a continent from its own map.
 - [x] Climate stage: temperature and precipitation downscaled onto the fine elevation.
 - [x] Hydrology stage: the world's stage with the world's lakes and rivers pinned in place.
-- [ ] Biomes stage at the fine resolution.
+- [x] Biomes stage at the fine resolution.
 - [ ] Regions stage: regions bounded by ridges, large rivers and coasts, with stable IDs.
 - [ ] Cities stage: the major cities, each in a region, with a population.
 - [ ] Names stage: the regions, the cities and the lakes and rivers the world does not have, with the spec's name
@@ -99,5 +99,7 @@ Each task is one commit. Tests are written with the stage they belong to.
 - A stream is a river on a continent's map from 60 m³/s and 3,000 km² of basin, against 400 m³/s and 25,000 km² on
   the world's.
 - Working out the water of the largest continent of the seed "demo" takes a fifth of a second.
+- The biomes are the world's stage, run on the continent's own layers. The hollows that the detail leaves, once
+  leveled, are wetland where the climate is wet enough, which speckles the forests with it.
 - A continent's map has no winds, since nothing below the world's map moves air about. Ground that stands 300 m above
   the ground around it gets a fifth more rain and snow, and ground that lies as far below it a fifth less.

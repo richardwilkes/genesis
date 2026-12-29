@@ -14,6 +14,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/richardwilkes/genesis/model/enums/biome"
 	"github.com/richardwilkes/genesis/model/spec"
 	"github.com/richardwilkes/genesis/model/sphere"
 	"github.com/richardwilkes/toolbox/v3/check"
@@ -245,6 +246,21 @@ func TestContinentHydrology(t *testing.T) {
 	for i := range m.Rivers {
 		if river := &m.Rivers[i]; river.Parent == None && river.Flow < continentRivers.flow {
 			t.Fatalf("river %d carries only %v", i, river.Flow)
+		}
+	}
+}
+
+func TestContinentBiomes(t *testing.T) {
+	m := generateNodeThrough(t, smallWorld("hydrology"), "c1", "biomes")
+	for i, kind := range m.Biome {
+		water := kind == biome.Ocean || kind == biome.SeaIce
+		switch {
+		case m.Elevation[i] < 0:
+			if !water {
+				t.Fatalf("cell %d of the sea is %v", i, kind)
+			}
+		case (m.Lake[i] != None) != (kind == biome.Lake) || water:
+			t.Fatalf("cell %d of the land, in lake %d, is %v", i, m.Lake[i], kind)
 		}
 	}
 }

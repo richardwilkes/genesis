@@ -33,8 +33,7 @@ const (
 	wheelZoomRate = 0.003
 	// maxWheelZoom is the largest factor a single turn of the mouse wheel can zoom by.
 	maxWheelZoom = 2.0
-	// hoverReach is how near to a city the mouse has to be for the line that describes what is under it to name the
-	// city, in points.
+	// hoverReach is how near to a place the mouse has to be for the place to be taken as what is under it, in points.
 	hoverReach = 6
 	// turningPixels is the most pixels a picture of a globe has while the globe is being turned, when it matters more
 	// that the picture is soon ready than that it is sharp.
@@ -58,6 +57,10 @@ type MapView struct {
 	// OpenCallback is called with the path of a continent of a world's map, or of a region of a continent's, when it is
 	// double-clicked.
 	OpenCallback func(path spec.Path)
+	// menuCallback is called for the contextual menu for a point of the unit sphere that the map shows, given what
+	// describes the map and how near to a place the point has to be to be taken for it, in radians. It returns nil if
+	// there is nothing to offer there.
+	menuCallback func(readout *mapReadout, p sphere.Vec3, reach float64) unison.Menu
 	readout      *mapReadout
 	picture      *unison.Image // The last picture drawn, or nil if there is none or it could not be drawn
 	pictured     picturing     // What picture shows
@@ -124,6 +127,12 @@ func NewMapView(frames *MapFrames, globe bool, look style.Style, overlays render
 		return true
 	}
 	v.MouseWheelCallback = v.mouseWheel
+	v.ContextMenuCallback = func(where geom.Point) unison.Menu {
+		if p, ok := v.pointAt(where); ok && v.menuCallback != nil && v.readout != nil {
+			return v.menuCallback(v.readout, p, v.reach())
+		}
+		return nil
+	}
 	return v
 }
 
@@ -313,6 +322,11 @@ func (v *MapView) mouseWheel(where, delta geom.Point, _ mod.Modifiers) bool {
 	return true
 }
 
+// reach returns how near to a place a point has to be to be taken for it, in radians.
+func (v *MapView) reach() float64 {
+	return hoverReach * v.port.density / v.port.view.Scale
+}
+
 func (v *MapView) updateHover() {
 	if v.HoverCallback == nil {
 		return
@@ -320,7 +334,7 @@ func (v *MapView) updateHover() {
 	var text string
 	if v.hovering && v.readout != nil {
 		if p, ok := v.pointAt(v.mouse); ok {
-			text = v.readout.text(p, hoverReach*v.port.density/v.port.view.Scale)
+			text = v.readout.text(p, v.reach())
 		}
 	}
 	v.HoverCallback(text)

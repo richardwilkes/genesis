@@ -692,6 +692,14 @@ func TestSettlementOverrides(t *testing.T) {
 		got[one.ID] = one
 	}
 	c.Equal(want, got)
+
+	// The towns and villages that were left out are kept aside, those that the spec removes told from those that
+	// something was put in the way of.
+	dropped := make(map[string]bool)
+	for i := range after.Dropped {
+		dropped[after.Dropped[i].ID] = after.Dropped[i].Removed
+	}
+	c.Equal(map[string]bool{gone[1]: true, gone[2]: true, under.ID: false, beside.ID: false}, dropped)
 }
 
 func TestContinentNames(t *testing.T) {

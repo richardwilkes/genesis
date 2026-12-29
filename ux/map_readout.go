@@ -170,15 +170,21 @@ func (r *mapReadout) owner(p sphere.Vec3, m *gen.Map, cell int32) (whose *gen.Ma
 	if len(owned) == 0 {
 		owned = above.Continent
 	}
-	land = cells[0]
+	return above, heaviest(owned, cells, weights)
+}
+
+// heaviest returns the cell with the most say in a point among those of the three around it that are part of
+// something, given what each cell of the map is part of, or the first of the three if none is.
+func heaviest(owned []int32, cells [3]int32, weights [3]float64) int32 {
+	best := cells[0]
 	var most float64
-	for i, one := range cells {
-		if len(owned) != 0 && owned[one] != gen.None && weights[i] > most {
+	for i, cell := range cells {
+		if len(owned) != 0 && owned[cell] != gen.None && weights[i] >= most {
 			most = weights[i]
-			land = one
+			best = cell
 		}
 	}
-	return above, land
+	return best
 }
 
 // continentName returns the name of the continent that a cell of the land of one of the maps is part of, given a
@@ -339,26 +345,41 @@ func wrapParts(line string, limit float32, width func(text string) float32) []st
 // childAt returns the path of the node that the point of the unit sphere is in, among those that the node the map is
 // of is made up of: the continents of a world and the regions of a continent. ok is false if it is in none.
 func (r *mapReadout) childAt(p sphere.Vec3) (path spec.Path, ok bool) {
-	if r.m == r.world {
+	switch {
+	case r.m == r.world:
 		if continent := r.continentAt(p); continent != nil {
 			return r.m.Path.Child(continent.ID), true
 		}
-		return "", false
+	case len(r.m.Region) != 0:
+		return r.regionAt(p)
 	}
+	return "", false
+}
+
+// regionAt returns the path of the region whose land the point of the unit sphere is on, which the map of the
+// region's continent says. ok is false if it is on none, or if the map is the world's.
+func (r *mapReadout) regionAt(p sphere.Vec3) (path spec.Path, ok bool) {
 	m, cells, weights, found := r.find.Find(p)
-	if !found || m != r.m || len(m.Region) == 0 {
+	if !found {
 		return "", false
 	}
-	var height, most float64
-	region := int32(gen.None)
+	var height float64
 	for i, cell := range cells {
 		height += weights[i] * m.Elevation[cell]
-		if m.Region[cell] != gen.None && weights[i] >= most {
-			most = weights[i]
-			region = m.Region[cell]
+	}
+	if height < 0 {
+		return "", false
+	}
+	if m == r.m && r.above != nil {
+		if m, cells, weights, found = r.above.Find(p); !found {
+			return "", false
 		}
 	}
-	if height < 0 || region == gen.None {
+	if len(m.Region) == 0 {
+		return "", false
+	}
+	region := m.Region[heaviest(m.Region, cells, weights)]
+	if region == gen.None {
 		return "", false
 	}
 	return m.Path.Child(m.Regions[region].ID), true

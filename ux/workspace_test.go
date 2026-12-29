@@ -17,10 +17,12 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/richardwilkes/genesis/model/enums/overlay"
+	"github.com/richardwilkes/genesis/model/enums/settlement"
 	"github.com/richardwilkes/genesis/model/enums/style"
 	"github.com/richardwilkes/genesis/model/gen"
 	"github.com/richardwilkes/genesis/model/render"
@@ -419,8 +421,9 @@ func TestNavigatorOpensContinents(t *testing.T) {
 
 // TestDoubleClickingTheMapOpensWhatIsThere pins that double-clicking a world's map opens the continent under the
 // mouse, if any, and that double-clicking a continent's opens the region, in a tab that shows the region's own map
-// framed on the region, which names its villages under the mouse, and that the navigator and the inspector follow. The
-// world keeps the region's map up to date for as long as the tab is open, and no longer.
+// framed on the region, which names its villages under the mouse, and that the navigator and the inspector follow,
+// where the region can be renamed and generated afresh. The world keeps the region's map up to date for as long as the
+// tab is open, and no longer.
 func TestDoubleClickingTheMapOpensWhatIsThere(t *testing.T) {
 	s := start(t, writeWorld(t, "world"))
 	d, m := s.waitForMap()
@@ -466,6 +469,9 @@ func TestDoubleClickingTheMapOpensWhatIsThere(t *testing.T) {
 	s.Equal(regionPath, renamed.Path)
 	s.True(renamed != shown)
 	s.Equal([]string{"world", own.Name, "Westmarch"}, s.titles())
+	s.click(panel(s, ux.Workspace.Inspector, func(b *unison.Button) bool { return b.Text.String() == "Generate Afresh" }))
+	s.Equal(1, onUI(s, d.World().Spec).Nodes[regionPath].Reroll)
+	_, renamed = s.waitForMap()
 	s.activate(d)
 	s.True(s.Do(func() { d.World().OpenNode(regionPath.Child("s1")) }))
 	s.Equal("Westmarch", s.activeTitle())
@@ -481,6 +487,108 @@ func TestDoubleClickingTheMapOpensWhatIsThere(t *testing.T) {
 	_, again := s.waitForMap()
 	s.Equal(regionPath, again.Path)
 	s.True(again != renamed, "the map of the region outlived its tab")
+}
+
+// TestSettlementsAreAddedRemovedAndRenamed pins that the menu of a region's map removes the settlement under the mouse
+// and adds one there, which the navigator then selects, and that the inspector puts back one that was removed, changes
+// one that was added, takes it out again and adds one to the region that is selected.
+func TestSettlementsAreAddedRemovedAndRenamed(t *testing.T) {
+	s := start(t, writeWorld(t, "world"))
+	d, m := s.waitForMap()
+	world := d.World()
+	continentPath := spec.WorldPath.Child(m.Continents[1].ID)
+	s.True(s.Do(func() { world.OpenNode(continentPath) }))
+	_, own := s.waitForMap()
+	regionPath := continentPath.Child(own.Regions[own.Cities[0].Region].ID)
+	s.True(s.Do(func() { world.OpenNode(regionPath) }))
+	tab, shown := s.waitForMap()
+	if len(shown.Settlements) < 4 {
+		t.Fatalf("the region has %d settlements", len(shown.Settlements))
+	}
+	here := shown.Settlements[len(shown.Settlements)-1]
+	there := shown.Settlements[len(shown.Settlements)-2]
+	find := func(id string) *gen.Settlement {
+		for i := range shown.Settlements {
+			if shown.Settlements[i].ID == id {
+				return &shown.Settlements[i]
+			}
+		}
+		return nil
+	}
+	selected := func() []spec.Path {
+		return onUI(s, func() []spec.Path {
+			rows := ux.Workspace.Navigator.Table().SelectedRows(false)
+			paths := make([]spec.Path, len(rows))
+			for i, row := range rows {
+				paths[i] = row.Path()
+			}
+			return paths
+		})
+	}
+	inspector := ux.Workspace.Inspector
+	button := func(name string) *unison.Button {
+		return panel(s, inspector, func(b *unison.Button) bool { return b.Accessibility.Name == name })
+	}
+	// The menu has an item for each kind of settlement to add, then a separator, then the one to remove what is there.
+	const village, removal = 0, 4
+	choose := func(cell int32, item int) {
+		uxtest.ChooseContextItem(t, s.HeadlessScreen, ux.Workspace.Window, s.cellPoint(tab.MapView(), int(cell)), item)
+		_, shown = s.waitForMap()
+	}
+
+	// A village that is removed stays in the navigator, where the inspector puts it back.
+	choose(there.Cell, removal)
+	s.Nil(find(there.ID))
+	s.Equal(map[spec.Path]spec.Node{regionPath.Child(there.ID): {Removed: true}}, onUI(s, world.Spec).Nodes)
+	s.True(s.Do(func() { ux.Workspace.Navigator.SelectNode(world, regionPath.Child(there.ID)) }))
+	s.Equal([]spec.Path{regionPath.Child(there.ID)}, selected())
+	s.click(panel(s, inspector, func(b *unison.CheckBox) bool { return b.Accessibility.Name == "Removed" }))
+	_, shown = s.waitForMap()
+	s.NotNil(find(there.ID))
+	s.Equal(0, len(onUI(s, world.Spec).Nodes))
+
+	// A village that is added is where the mouse was, and is what the inspector then changes.
+	choose(here.Cell, village)
+	added := regionPath.Child("p1")
+	s.Equal([]spec.Path{added}, selected())
+	s.Equal(gen.Settlement{
+		ID:         "p1",
+		Name:       find("p1").Name,
+		Cell:       here.Cell,
+		City:       gen.None,
+		Population: find("p1").Population,
+		Traits:     here.Traits,
+	}, *find("p1"))
+	s.enter("Name", "Newtown")
+	_, shown = s.waitForMap()
+	s.Equal("Newtown", find("p1").Name)
+	uxtest.ChoosePopupItem(t, s.HeadlessScreen,
+		panel(s, inspector, func(*unison.PopupMenu[settlement.Kind]) bool { return true }), int(settlement.Town))
+	_, shown = s.waitForMap()
+	s.Equal(settlement.Town, find("p1").Kind)
+	s.enter("Population", "12,345")
+	_, shown = s.waitForMap()
+	s.Equal(12345, find("p1").Population)
+	lat, lon := shown.Mesh.Pos[there.Cell].LatLon()
+	s.enter("Latitude (°)", strconv.FormatFloat(lat, 'f', 4, 64))
+	s.enter("Longitude (°)", strconv.FormatFloat(lon, 'f', 4, 64))
+	_, shown = s.waitForMap()
+	s.Equal(there.Cell, find("p1").Cell)
+	uxtest.Capture(t, s.HeadlessScreen, "settlement")
+	s.click(button("Remove Settlement"))
+	_, shown = s.waitForMap()
+	s.Nil(find("p1"))
+	s.Equal(0, len(onUI(s, world.Spec).Nodes))
+
+	// The inspector adds a village to the region that is selected, which undoing takes away again.
+	s.True(s.Do(func() { ux.Workspace.Navigator.SelectNode(world, regionPath) }))
+	s.click(button("Add Settlement"))
+	_, shown = s.waitForMap()
+	s.Equal([]spec.Path{added}, selected())
+	s.Equal(settlement.Village, find("p1").Kind)
+	s.press(unison.KeyZ)
+	_, shown = s.waitForMap()
+	s.Nil(find("p1"))
 }
 
 // TestContinentTabsFollowTheirWorld pins that the tab of a continent comes to show the continent's own map, which

@@ -36,3 +36,8 @@ func (r *navigatorRow) Path() spec.Path {
 func (d *WorldDockable) NodeMap(path spec.Path) *gen.Map {
 	return d.nodeMap(path)
 }
+
+// SelectNode selects the row for a node of a world, if there is one.
+func (n *Navigator) SelectNode(world *WorldDockable, path spec.Path) {
+	n.selectNode(world, path)
+}

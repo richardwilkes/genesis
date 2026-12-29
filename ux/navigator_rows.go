@@ -57,7 +57,7 @@ type navigatorRows struct {
 
 // update returns the rows for the worlds, in order of their titles, each holding those for its continents, if it has
 // been generated. A continent whose own map has been generated holds the rows for its regions, and each of those the
-// rows for its cities.
+// rows for its settlements.
 func (n *navigatorRows) update(worlds []*WorldDockable) []*navigatorRow {
 	previous := n.rows
 	n.rows = make(map[navigatorKey]*navigatorRow)
@@ -68,7 +68,7 @@ func (n *navigatorRows) update(worlds []*WorldDockable) []*navigatorRow {
 			r = &navigatorRow{
 				navigatorKey: key,
 				id:           tid.MustNewTID(navigatorRowKind),
-				// A continent has too many cities to show them all before any have been asked for.
+				// A continent has too many settlements to show them all before any have been asked for.
 				open: path.Level() < level.Region,
 			}
 		}
@@ -96,9 +96,8 @@ func (n *navigatorRows) update(worlds []*WorldDockable) []*navigatorRow {
 					region := &own.Regions[k]
 					part := row(world, path.Child(region.ID), region.Name, node)
 					node.children = append(node.children, part)
-					for _, at := range region.Cities {
-						city := &own.Cities[at]
-						part.children = append(part.children, row(world, part.path.Child(city.ID), city.Name, part))
+					for _, one := range world.settlements(part.path) {
+						part.children = append(part.children, row(world, part.path.Child(one.id), one.title(), part))
 					}
 				}
 			}

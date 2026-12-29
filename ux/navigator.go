@@ -92,7 +92,12 @@ func (n *Navigator) follow(d MapDockable) {
 	if n.rows.rows[key] == nil {
 		n.sync() // The document has only just been opened
 	}
-	row := n.rows.rows[key]
+	n.selectNode(key.world, key.path)
+}
+
+// selectNode selects the row for a node of a world, if there is one.
+func (n *Navigator) selectNode(world *WorldDockable, path spec.Path) {
+	row := n.rows.rows[navigatorKey{world: world, path: path}]
 	if row == nil {
 		return
 	}

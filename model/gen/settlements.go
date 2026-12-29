@@ -82,6 +82,8 @@ type Settlement struct {
 	Kind settlement.Kind
 	// Traits says what its site has.
 	Traits Traits
+	// Removed is true for one that the spec removes, which is then among its map's Dropped.
+	Removed bool
 }
 
 // settlements places the towns and villages of a region around its continent's cities, which keep their names and their
@@ -317,7 +319,8 @@ func settlements(ctx *StageCtx) error {
 	m.Settlements = cities
 	rest := placed
 	for i := range towns {
-		if ctx.Spec.Nodes[m.Path.Child(towns[i].ID)].Removed || crowded(towns[i].Cell) {
+		towns[i].Removed = ctx.Spec.Nodes[m.Path.Child(towns[i].ID)].Removed
+		if towns[i].Removed || crowded(towns[i].Cell) {
 			m.Dropped = append(m.Dropped, towns[i])
 		} else {
 			rest = append(rest, towns[i])

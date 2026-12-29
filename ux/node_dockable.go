@@ -63,6 +63,7 @@ func newNodeDockable(world *WorldDockable, path spec.Path) *NodeDockable {
 	}
 	d.Self = d
 	d.mapView.OpenCallback = world.OpenNode
+	d.mapView.menuCallback = world.placeMenu
 	d.SetLayout(&unison.FlexLayout{Columns: 1})
 	d.AddChild(newMapToolbar(d.mapView))
 	d.AddChild(d.mapView)
@@ -182,16 +183,6 @@ func findRegion(m *gen.Map, id string) *gen.Region {
 	for i := range m.Regions {
 		if m.Regions[i].ID == id {
 			return &m.Regions[i]
-		}
-	}
-	return nil
-}
-
-// findCity returns the city of a region of a continent's map with the given ID, or nil if there is none.
-func findCity(m *gen.Map, region *gen.Region, id string) *gen.City {
-	for _, at := range region.Cities {
-		if m.Cities[at].ID == id {
-			return &m.Cities[at]
 		}
 	}
 	return nil

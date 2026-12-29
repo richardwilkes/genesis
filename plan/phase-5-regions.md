@@ -37,7 +37,7 @@ See [design.md](design.md): "Continent and region stages" and "Spec and override
 - [x] `model/render`: overlays for the roads and for the settlements and their names.
 - [x] `ux`: a region's tab generates its own map, with progress and cancel, and shows it. The readout names the
       settlement under the mouse. Only the regions that are open keep their maps.
-- [ ] `ux`: settlements in the navigator and the inspector, where one can be added, removed and renamed.
+- [x] `ux`: settlements in the navigator and the inspector, where one can be added, removed and renamed.
 - [ ] Visual review: render every style for the regions of several seeds, tune the stages, and record what was changed
       below.
 
@@ -115,3 +115,16 @@ one region afresh leaves the others as they were.
   continent's map for the region and the continent under the mouse.
 - No test cancels the map of a region or of a continent in the app: the worlds that the tests use are generated too
   quickly to cancel. The generator that both use has a test of its own for it.
+- A region's row in the navigator holds the settlements on the region's own map while its tab is open, and the cities
+  that the continent's map has in it otherwise. The settlements that the spec adds are listed whether or not a map has
+  them yet, so that one added to a region whose tab is closed can still be found, and so are those that the spec
+  removes, marked as removed, so that they can be put back.
+- A settlement is also added and removed from a menu on the map, which the plan did not ask for: typing a latitude
+  and a longitude is a poor way to say where a village goes. The menu of a region's own map offers a village, a town
+  or a city where the mouse is, and the menu of the rest only a city, since no other map would show less. The
+  inspector's button for a region adds a village at the middle of the region.
+- The inspector shows different rows for a continent, a region, a settlement that was generated and one that the spec
+  adds. Only the last has a type, a population and a place to edit, since the spec says nothing else of the others.
+- A region's map now says which of the towns and villages it keeps aside the spec removes, as opposed to those that
+  an added place stands in the way of. Without it the navigator lost one for a moment when it was put back.
+- A region can now be generated afresh from the inspector, which was held back until it had a map of its own.

@@ -122,6 +122,7 @@ func (d *WorldDockable) addContent() {
 		Globe: render.Globe(sphere.Vec3{X: 1}, math.Pi/2, 1024),
 	}, global.MapGlobe, global.MapStyle, render.NewOverlays(global.MapOverlays...))
 	d.mapView.OpenCallback = d.OpenNode
+	d.mapView.menuCallback = d.placeMenu
 	d.AddChild(newMapToolbar(d.mapView))
 	if d.spec.GenVersion != gen.Version {
 		d.notice = d.newVersionNotice()
@@ -413,32 +414,25 @@ func (d *WorldDockable) nodeGenerating(path spec.Path) bool {
 }
 
 // place returns what the maps generated so far say of the node at path, which is other than the world. ok is false if
-// they have no such node, which is so of a region or a city until the map of its continent has been asked for and
-// generated.
+// they have no such node, which is so of a region or a settlement until the map of its continent has been asked for
+// and generated.
 func (d *WorldDockable) place(path spec.Path) (place nodePlace, ok bool) {
-	if path.Level() == level.Continent {
+	switch path.Level() {
+	case level.Continent:
 		if continent := findContinent(d.mapView.Map(), path); continent != nil {
 			return nodePlace{name: continent.Name, center: continent.Center, radius: continent.Radius}, true
 		}
-		return place, false
-	}
-	m := d.nodeMap(continentPath(path))
-	if m == nil || path.Level() > level.Settlement {
-		return place, false
-	}
-	regionPath := path
-	if path.Level() == level.Settlement {
-		regionPath = path.Parent()
-	}
-	region := findRegion(m, regionPath.ID())
-	if region == nil {
-		return place, false
-	}
-	if path == regionPath {
-		return nodePlace{name: region.Name, center: region.Center, radius: region.Radius}, true
-	}
-	if city := findCity(m, region, path.ID()); city != nil {
-		return nodePlace{name: city.Name, center: m.Mesh.Pos[city.Cell]}, true
+	case level.Region:
+		if m := d.nodeMap(path.Parent()); m != nil {
+			if region := findRegion(m, path.ID()); region != nil {
+				return nodePlace{name: region.Name, center: region.Center, radius: region.Radius}, true
+			}
+		}
+	case level.Settlement:
+		if one, found := d.settlement(path); found {
+			return nodePlace{name: one.name, center: one.at}, true
+		}
+	default:
 	}
 	return place, false
 }
@@ -470,25 +464,26 @@ func (d *WorldDockable) MapView() *MapView {
 
 // populationText returns how many people live in the node at path, or says that this is not known yet.
 func (d *WorldDockable) populationText(path spec.Path) string {
-	if m := d.nodeMap(continentPath(path)); m != nil {
-		switch path.Level() {
-		case level.Continent:
+	switch path.Level() {
+	case level.Continent:
+		if m := d.nodeMap(path); m != nil {
 			var people int
 			for i := range m.Regions {
 				people += m.Regions[i].Population
 			}
 			return xstrings.CommaInt(people)
-		case level.Region:
+		}
+	case level.Region:
+		if m := d.nodeMap(path.Parent()); m != nil {
 			if region := findRegion(m, path.ID()); region != nil {
 				return xstrings.CommaInt(region.Population)
 			}
-		default:
-			if region := findRegion(m, path.Parent().ID()); region != nil {
-				if city := findCity(m, region, path.ID()); city != nil {
-					return xstrings.CommaInt(city.Population)
-				}
-			}
 		}
+	case level.Settlement:
+		if one, ok := d.settlement(path); ok && one.people != 0 {
+			return xstrings.CommaInt(one.people)
+		}
+	default:
 	}
 	return i18n.Text("Not generated yet")
 }

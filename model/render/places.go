@@ -17,6 +17,7 @@ import (
 	"github.com/richardwilkes/genesis/model/enums/road"
 	"github.com/richardwilkes/genesis/model/enums/settlement"
 	"github.com/richardwilkes/genesis/model/gen"
+	"github.com/richardwilkes/genesis/model/spec"
 	"github.com/richardwilkes/genesis/model/sphere"
 	"github.com/richardwilkes/toolbox/v3/geom"
 	"github.com/richardwilkes/unison"
@@ -278,6 +279,8 @@ func drawRoads(canvas *unison.Canvas, m *gen.Map, view *View) {
 
 // Place is somewhere that people live, as the cities overlay shows it.
 type Place struct {
+	// Path is the path of the place's node.
+	Path spec.Path
 	// Name is the place's name.
 	Name string
 	// At is the point of the unit sphere that the place is at.
@@ -294,7 +297,13 @@ func Places(m *gen.Map) []Place {
 	var places []Place
 	for i := range m.Settlements {
 		one := &m.Settlements[i]
-		places = append(places, Place{Name: one.Name, At: m.Mesh.Pos[one.Cell], People: one.Population, Kind: one.Kind})
+		places = append(places, Place{
+			Path:   m.Path.Child(one.ID),
+			Name:   one.Name,
+			At:     m.Mesh.Pos[one.Cell],
+			People: one.Population,
+			Kind:   one.Kind,
+		})
 	}
 	if continent := placed(m); continent != nil {
 		// The cities of a region that has its own map drawn are among its settlements.
@@ -305,6 +314,7 @@ func Places(m *gen.Map) []Place {
 		for i := range continent.Cities {
 			if city := &continent.Cities[i]; int(city.Region) != within {
 				places = append(places, Place{
+					Path:   continent.Path.Child(continent.Regions[city.Region].ID).Child(city.ID),
 					Name:   city.Name,
 					At:     continent.Mesh.Pos[city.Cell],
 					People: city.Population,

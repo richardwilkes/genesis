@@ -15,6 +15,7 @@ import (
 	"maps"
 	"math"
 	"slices"
+	"strconv"
 
 	"github.com/richardwilkes/genesis/model/enums/level"
 	"github.com/richardwilkes/genesis/model/enums/settlement"
@@ -194,6 +195,76 @@ func (s *Spec) SetNode(path Path, node Node) {
 		s.Nodes = make(map[Path]Node)
 	}
 	s.Nodes[path] = node
+}
+
+// Name returns the name that the spec gives the node at path in place of the one generated for it, which is empty if
+// it gives none.
+func (s *Spec) Name(path Path) string {
+	if path.Placed() {
+		if placed := s.PlacedAt(path); placed != nil {
+			return placed.Name
+		}
+		return ""
+	}
+	return s.Nodes[path].Name
+}
+
+// SetName gives the node at path a name in place of the one generated for it, or leaves it with that one if the name
+// is empty. It does nothing for a settlement that the spec no longer adds.
+func (s *Spec) SetName(path Path, name string) {
+	if path.Placed() {
+		if placed := s.PlacedAt(path); placed != nil {
+			placed.Name = name
+		}
+		return
+	}
+	node := s.Nodes[path]
+	node.Name = name
+	s.SetNode(path, node)
+}
+
+// AddSettlement adds a settlement to the region at path and returns the settlement's path. Its ID is one that no
+// settlement added to the region has.
+func (s *Spec) AddSettlement(region Path, placed Placed) Path {
+	node := s.Nodes[region]
+	number := 1
+	for i := range node.Settlements {
+		if n, err := strconv.Atoi(node.Settlements[i].ID[1:]); err == nil {
+			number = max(number, n+1)
+		}
+	}
+	placed.ID = string(placedPrefix) + strconv.Itoa(number)
+	node.Settlements = append(slices.Clone(node.Settlements), placed)
+	s.SetNode(region, node)
+	return region.Child(placed.ID)
+}
+
+// PlacedAt returns the settlement that the spec adds at path, or nil if it adds none there. A change made to it is a
+// change to the spec.
+func (s *Spec) PlacedAt(path Path) *Placed {
+	if !path.Placed() {
+		return nil
+	}
+	added := s.Nodes[path.Parent()].Settlements
+	if i := slices.IndexFunc(added, func(one Placed) bool { return one.ID == path.ID() }); i >= 0 {
+		return &added[i]
+	}
+	return nil
+}
+
+// RemoveSettlement leaves the settlement at path out of the world. One that the spec adds is no longer added, and one
+// that is generated is marked as removed.
+func (s *Spec) RemoveSettlement(path Path) {
+	if !path.Placed() {
+		node := s.Nodes[path]
+		node.Removed = true
+		s.SetNode(path, node)
+		return
+	}
+	region := s.Nodes[path.Parent()]
+	region.Settlements = slices.DeleteFunc(slices.Clone(region.Settlements),
+		func(one Placed) bool { return one.ID == path.ID() })
+	s.SetNode(path.Parent(), region)
 }
 
 // NodeSeed returns the seed everything random in the node at path is derived from. A node's seed depends on its own ID

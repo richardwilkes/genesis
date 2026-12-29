@@ -236,11 +236,13 @@ One workspace window, as in `../gcs/ux/workspace.go`: a navigator, a document do
   the same for a region, but only while the region's tab is open, since a region's map can take a gigabyte.
 - Map dockable: one tab per opened node, so drilling into a continent opens a tab beside the world. Drag to pan, wheel
   to zoom, hover readout (lat/long, elevation, temperature, rainfall, biome, river or lake, city, town or village,
-  region, continent), double-click to open a child. Pan and zoom handling borrows from `../maptics/internal/battlemap`.
+  region, continent), double-click to open a child, and a menu that adds a settlement where the mouse is or removes the
+  one there. Pan and zoom handling borrows from `../maptics/internal/battlemap`.
 - Toolbar on the dockable: style popup, a toggle between the flat map and a globe that dragging turns, overlay toggles,
   zoom.
-- Inspector dockable: seed with a randomize button, world parameters, the selected node's overrides. Edits go through
-  undo, as GCS settings dockables do.
+- Inspector dockable: seed with a randomize button, world parameters, the selected node's overrides. A region can have a
+  settlement added, a settlement that was generated can be removed, and one that was added can be given a type, a
+  population and a place. Edits go through undo, as GCS settings dockables do.
 - File menu: New World, Open, Save, Save As (`.genesis`, registered in `ux/file_types.go`), Export Image.
 - Generation runs on a goroutine with progress and cancel; results return through `unison.InvokeTask`.
 - A continent's tab generates the continent's own map, with its own progress and cancel, and shows the world's map

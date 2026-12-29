@@ -14,12 +14,15 @@ import (
 
 	"github.com/richardwilkes/genesis/model/gen"
 	"github.com/richardwilkes/genesis/model/spec"
+	"github.com/richardwilkes/genesis/model/sphere"
 	"github.com/richardwilkes/toolbox/v3/check"
 )
 
 func TestNavigatorRows(t *testing.T) {
 	c := check.New(t)
-	newWorld := func(path string) *WorldDockable { return &WorldDockable{path: path, mapView: &MapView{}} }
+	newWorld := func(path string) *WorldDockable {
+		return &WorldDockable{path: path, spec: spec.New("rows", gen.Version), mapView: &MapView{}}
+	}
 	var describe func(rows []*navigatorRow) []string
 	describe = func(rows []*navigatorRow) []string {
 		var got []string
@@ -48,19 +51,41 @@ func TestNavigatorRows(t *testing.T) {
 	c.Equal([]string{"World 2", "World 10", "  Ard c1", "  Bel c2"}, describe(before))
 
 	// A continent whose own map has been generated holds its regions, and each of those its cities, which are not
-	// shown until asked for.
+	// shown until asked for. The cities that the spec removes follow the rest, as do the settlements that it adds,
+	// whether or not a map has them yet.
+	mesh := sphere.NewIcosphere(0)
 	ten.nodes = map[spec.Path]*nodeMap{"c2": {m: &gen.Map{
+		Mesh:    mesh,
 		Regions: []gen.Region{{ID: "r1", Name: "Dun", Cities: []int32{1, 0}}, {ID: "r2", Name: "Eth"}},
 		Cities:  []gen.City{{ID: "s2", Name: "Fen"}, {ID: "s1", Name: "Gar"}},
+		Removed: []gen.City{{ID: "s3", Name: "Hob"}},
 	}}}
+	ten.spec.SetNode("c2/r1/s3", spec.Node{Removed: true})
+	ten.spec.SetNode("c2/r2", spec.Node{Settlements: []spec.Placed{{ID: "p1", Name: "Ilk"}, {ID: "p2"}}})
 	listed := n.update([]*WorldDockable{ten, two})
-	c.Equal([]string{"World 2", "World 10", "  Ard c1", "  Bel c2", "    Dun r1", "      Gar s1", "      Fen s2", "    Eth r2"},
-		describe(listed))
+	c.Equal([]string{
+		"World 2", "World 10", "  Ard c1", "  Bel c2",
+		"    Dun r1", "      Gar s1", "      Fen s2", "      Hob (removed) s3",
+		"    Eth r2", "      Ilk p1", "      p2 p2",
+	}, describe(listed))
 	bel := listed[1].children[1]
 	c.True(bel.IsOpen())
 	c.False(bel.children[0].IsOpen())
 	c.Equal(spec.Path("c2/r1/s1"), bel.children[0].children[0].path)
+
+	// A region whose own map is kept holds that map's settlements instead. One that the spec has just removed is still
+	// there, as is one that it no longer removes, but neither one that it no longer adds nor one that another stands
+	// in the way of.
+	ten.nodes["c2/r1"] = &nodeMap{m: &gen.Map{
+		Mesh:        mesh,
+		Settlements: []gen.Settlement{{ID: "s2", Name: "Fen"}, {ID: "s9", Name: "Jot"}, {ID: "p7", Name: "Old"}},
+		Dropped:     []gen.Settlement{{ID: "s10", Name: "Kip", Removed: true}, {ID: "s11", Name: "Lum"}},
+	}}
+	ten.spec.SetNode("c2/r1/s9", spec.Node{Removed: true})
+	c.Equal([]string{"Fen s2", "Jot (removed) s9", "Hob (removed) s3", "Kip s10"},
+		describe(n.update([]*WorldDockable{ten, two})[1].children[1].children[0].children))
 	ten.nodes = nil
+	ten.spec.Nodes = nil
 
 	// A node that is still there keeps its row, even though its name, and its world's, have changed.
 	before[1].SetOpen(false)

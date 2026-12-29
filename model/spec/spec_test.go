@@ -284,6 +284,50 @@ func TestPath(t *testing.T) {
 
 // TestClone checks that a clone equals the original yet shares none of its pointers, its map or its lists, whichever
 // fields the world parameters have.
+// TestSettlementEdits pins how settlements are added to a region and taken out of it again.
+func TestSettlementEdits(t *testing.T) {
+	c := check.New(t)
+	s := spec.New("demo", 1)
+	first := s.AddSettlement("c1/r2", spec.Placed{Name: "First", Lat: 10})
+	second := s.AddSettlement("c1/r2", spec.Placed{Name: "Second", Kind: settlement.Town})
+	c.Equal(spec.Path("c1/r2/p1"), first)
+	c.Equal(spec.Path("c1/r2/p2"), second)
+	c.Equal(spec.Path("c1/r3/p1"), s.AddSettlement("c1/r3", spec.Placed{}), "each region numbers its own")
+	c.NoError(s.Validate())
+	c.Equal(spec.Placed{ID: "p2", Name: "Second", Kind: settlement.Town}, *s.PlacedAt(second))
+	s.PlacedAt(first).Lat = 20
+	c.Equal(20.0, s.Nodes["c1/r2"].Settlements[0].Lat)
+	c.Nil(s.PlacedAt("c1/r2/p3"))
+	c.Nil(s.PlacedAt("c1/r2/s1"))
+
+	// A name is kept where the spec has the rest of what it says of the place.
+	s.SetName(first, "Renamed")
+	s.SetName("c1/r2/p9", "Nowhere")
+	s.SetName("c1/r2/s1", "Generated")
+	c.Equal("Renamed", s.Nodes["c1/r2"].Settlements[0].Name)
+	c.Equal(spec.Node{Name: "Generated"}, s.Nodes["c1/r2/s1"])
+	c.Equal("Renamed", s.Name(first))
+	c.Equal("", s.Name("c1/r2/p9"))
+	c.Equal("Generated", s.Name("c1/r2/s1"))
+	s.SetName("c1/r2/s1", "")
+	c.NoError(s.Validate())
+	c.Equal(2, len(s.Nodes), "a node with no name left has an entry")
+
+	// One that is taken out leaves the others with their IDs, and none that is added later takes the ID of another.
+	s.RemoveSettlement(first)
+	c.Equal([]spec.Placed{{ID: "p2", Name: "Second", Kind: settlement.Town}}, s.Nodes["c1/r2"].Settlements)
+	c.Equal(spec.Path("c1/r2/p3"), s.AddSettlement("c1/r2", spec.Placed{}))
+	s.RemoveSettlement("c1/r3/p1")
+	_, exists := s.Nodes["c1/r3"]
+	c.False(exists, "a region with nothing left to say has an entry")
+
+	// One that is generated stays in the spec, as removed.
+	s.SetNode("c1/r2/s4", spec.Node{Name: "Kept"})
+	s.RemoveSettlement("c1/r2/s4")
+	c.Equal(spec.Node{Name: "Kept", Removed: true}, s.Nodes["c1/r2/s4"])
+	c.NoError(s.Validate())
+}
+
 func TestClone(t *testing.T) {
 	c := check.New(t)
 	s := spec.New("demo", 1)

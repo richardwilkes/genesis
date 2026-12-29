@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/richardwilkes/toolbox/v3/geom"
 	"github.com/richardwilkes/unison"
 	"github.com/richardwilkes/unison/enums/mod"
 )
@@ -51,6 +52,14 @@ func ChoosePopupItem(t testing.TB, screen *unison.HeadlessScreen, popup unison.P
 	var wnd *unison.Window
 	screen.Do(func() { wnd = popup.AsPanel().Window() })
 	screen.Click(screen.PanelCenter(popup))
+	clickOpenMenuItem(t, screen, wnd, index)
+}
+
+// ChooseContextItem right-clicks the point of the screen and then clicks the item at the index in the contextual menu
+// that opens for the window.
+func ChooseContextItem(t testing.TB, screen *unison.HeadlessScreen, wnd *unison.Window, pt geom.Point, index int) {
+	t.Helper()
+	screen.ClickWith(pt, unison.ButtonRight, mod.None)
 	clickOpenMenuItem(t, screen, wnd, index)
 }
 

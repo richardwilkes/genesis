@@ -10,14 +10,18 @@
 package ux
 
 import (
+	"math"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/richardwilkes/genesis/model/enums/level"
+	"github.com/richardwilkes/genesis/model/enums/settlement"
 	"github.com/richardwilkes/genesis/model/seed"
 	"github.com/richardwilkes/genesis/model/spec"
 	"github.com/richardwilkes/toolbox/v3/geom"
 	"github.com/richardwilkes/toolbox/v3/i18n"
+	"github.com/richardwilkes/toolbox/v3/xstrings"
 	"github.com/richardwilkes/unison"
 	"github.com/richardwilkes/unison/enums/align"
 	"github.com/richardwilkes/unison/enums/behavior"
@@ -31,6 +35,25 @@ const InspectorDockKey = "inspector"
 
 const inspectorColumns = 3
 
+// nodeKind says what the node being edited is, which decides what there is to edit.
+type nodeKind int
+
+const (
+	noNode nodeKind = iota
+	continentNode
+	regionNode
+	// generatedNode is a settlement that was generated, and placedNode one that the spec adds.
+	generatedNode
+	placedNode
+)
+
+// inspectorRow holds the panels of a row of the inspector: its title, its control and what follows that.
+type inspectorRow struct {
+	title   *unison.Label
+	control unison.Paneler
+	extra   unison.Paneler
+}
+
 // Inspector is the part of the workspace that edits the seed and parameters of the active world, and the overrides of
 // the node of it that is selected in the navigator. It is empty when there is no such world.
 type Inspector struct {
@@ -43,15 +66,24 @@ type Inspector struct {
 	seedField *inspectorField
 	fields    []*inspectorField
 	// syncers bring each of the controls for the world up to date.
-	syncers     []func(s *spec.Spec, params *spec.Params, force bool)
-	nodePanel   *unison.Panel // Only part of the content while a node is being edited
-	nodeTitle   *unison.Label
+	syncers   []func(s *spec.Spec, params *spec.Params, force bool)
+	nodeTitle *unison.Label
+	nodeKind  nodeKind // What kind of node the content has rows for
+	// nodeRows holds the rows for each kind of node, in the order they are shown.
+	nodeRows map[nodeKind][]inspectorRow
+	// nodeShown holds the panels that are only part of the content while a node of the kind they are for is edited.
+	nodeShown   []unison.Paneler
 	nameField   *inspectorField
 	nameReset   *unison.Button
 	population  *unison.Label
 	variation   *unison.Label
-	afresh      *unison.Button
 	rerollReset *unison.Button
+	removed     *unison.CheckBox
+	kind        *unison.PopupMenu[settlement.Kind]
+	peopleField *inspectorField
+	peopleReset *unison.Button
+	latField    *inspectorField
+	lonField    *inspectorField
 }
 
 // NewInspector creates a new Inspector.
@@ -154,31 +186,28 @@ func (i *Inspector) addWorldControls() {
 }
 
 func (i *Inspector) addNodeControls() {
-	i.nodePanel = newInspectorPanel()
-	i.nodePanel.SetLayoutData(&unison.FlexLayoutData{
-		HSpan:  inspectorColumns,
-		HAlign: align.Fill,
-		HGrab:  true,
-	})
-	i.nodeTitle = addInspectorHeading(i.nodePanel)
+	i.nodeTitle = newInspectorHeading()
 
 	nameTitle := i18n.Text("Name")
-	i.nameField = i.newField(nameTitle, i18n.Text("Replaces the generated name"), nil, func(text string) {
-		i.editNode(nameTitle, func(node *spec.Node) { node.Name = strings.TrimSpace(text) })
-	})
+	rename := func(name string) {
+		path := i.path
+		i.edit(nameTitle, func(s *spec.Spec) { s.SetName(path, name) })
+	}
+	i.nameField = i.newField(nameTitle, i18n.Text("Replaces the generated name"), nil,
+		func(text string) { rename(strings.TrimSpace(text)) })
 	i.nameReset = newInspectorResetButton(nameTitle, func() {
 		i.commit()
-		i.editNode(nameTitle, func(node *spec.Node) { node.Name = "" })
+		rename("")
 	})
-	addInspectorRow(i.nodePanel, nameTitle, i.nameField.Field, i.nameReset)
+	name := newInspectorRow(nameTitle, i.nameField.Field, i.nameReset)
 
 	i.population = unison.NewLabel()
 	i.population.SetLayoutData(&unison.FlexLayoutData{VAlign: align.Middle})
-	addInspectorRow(i.nodePanel, i18n.Text("Population"), i.population, unison.NewPanel())
+	populationTitle := i18n.Text("Population")
+	population := newInspectorRow(populationTitle, i.population, unison.NewPanel())
 
 	afreshTitle := i18n.Text("Generate Afresh")
-	i.afresh = unison.NewButton()
-	afresh := i.afresh
+	afresh := unison.NewButton()
 	afresh.SetTitle(afreshTitle)
 	setUpInspectorButton(afresh, afreshTitle, i18n.Text("Generate another variation of this, leaving the rest of the world as it is"), func() {
 		i.commit()
@@ -189,7 +218,103 @@ func (i *Inspector) addNodeControls() {
 		i.commit()
 		i.editNode(variationTitle, func(node *spec.Node) { node.Reroll = 0 })
 	})
-	i.variation = addInspectorRow(i.nodePanel, variationTitle, afresh, i.rerollReset)
+	variation := newInspectorRow(variationTitle, afresh, i.rerollReset)
+	i.variation = variation.title
+
+	add := unison.NewButton()
+	addTitle := i18n.Text("Add Settlement")
+	add.SetTitle(addTitle)
+	setUpInspectorButton(add, addTitle,
+		i18n.Text("Add a village at the middle of the region, which can then be moved and made a town or a city"),
+		func() {
+			if place, ok := i.world.place(i.path); ok {
+				i.world.addSettlement(i.path, settlement.Village, place.center)
+			}
+		})
+
+	removedTitle := i18n.Text("Removed")
+	i.removed = unison.NewCheckBox()
+	i.removed.Accessibility.Name = removedTitle
+	i.removed.Tooltip = unison.NewTooltipWithText(i18n.Text("Whether the settlement is left out of the world"))
+	i.removed.ClickCallback = func() {
+		on := i.removed.State == check.On
+		i.commit()
+		i.editNode(removedTitle, func(node *spec.Node) { node.Removed = on })
+	}
+
+	kindTitle := i18n.Text("Type")
+	i.kind = unison.NewPopupMenu[settlement.Kind]()
+	i.kind.Accessibility.Name = kindTitle
+	i.kind.Tooltip = unison.NewTooltipWithText(
+		i18n.Text("How large a place it is. A city is on the map of its continent too."),
+	)
+	i.kind.AddItem(settlement.Kinds...)
+	i.kind.ChoiceMadeCallback = func(_ *unison.PopupMenu[settlement.Kind], _ int, kind settlement.Kind) {
+		i.commit()
+		i.editPlaced(kindTitle, func(placed *spec.Placed) { placed.Kind = kind })
+	}
+
+	i.peopleField = i.newField(populationTitle,
+		i18n.Text("How many people live there, which is a usual number for a place of its type unless given"),
+		func(text string) string {
+			if _, ok := parsePeople(text); !ok {
+				return i18n.Text("Must be a whole number that is not negative")
+			}
+			return ""
+		}, func(text string) {
+			if people, ok := parsePeople(text); ok {
+				i.editPlaced(populationTitle, func(placed *spec.Placed) { placed.Population = people })
+			}
+		})
+	i.peopleReset = newInspectorResetButton(populationTitle, func() {
+		i.commit()
+		i.editPlaced(populationTitle, func(placed *spec.Placed) { placed.Population = 0 })
+	})
+
+	degrees := func(title, tip string, limit float64, field func(placed *spec.Placed) *float64) *inspectorField {
+		return i.newField(title, tip, func(text string) string {
+			switch value, ok := parseDegrees(text); {
+			case !ok:
+				return i18n.Text("Must be a number")
+			case math.Abs(value) > limit:
+				return i18n.Text("Must be from %s to %s", formatDegrees(-limit), formatDegrees(limit))
+			default:
+				return ""
+			}
+		}, func(text string) {
+			if value, ok := parseDegrees(text); ok {
+				value = min(max(value, -limit), limit)
+				i.editPlaced(title, func(placed *spec.Placed) { *field(placed) = value })
+			}
+		})
+	}
+	latTitle := i18n.Text("Latitude (°)")
+	i.latField = degrees(latTitle,
+		i18n.Text("How far north it is, or south when negative. It stands on the land of its region nearest to there."),
+		maxLatitude, func(placed *spec.Placed) *float64 { return &placed.Lat })
+	lonTitle := i18n.Text("Longitude (°)")
+	i.lonField = degrees(lonTitle, i18n.Text("How far east it is, or west when negative"), maxLongitude,
+		func(placed *spec.Placed) *float64 { return &placed.Lon })
+
+	remove := unison.NewButton()
+	removeTitle := i18n.Text("Remove Settlement")
+	remove.SetTitle(i18n.Text("Remove"))
+	setUpInspectorButton(remove, removeTitle, i18n.Text("Take the settlement out of the world"),
+		func() { i.world.removeSettlement(i.path) })
+
+	i.nodeRows = map[nodeKind][]inspectorRow{
+		continentNode: {name, population, variation},
+		regionNode:    {name, population, variation, newInspectorRow("", add, unison.NewPanel())},
+		generatedNode: {name, population, newInspectorRow(removedTitle, i.removed, unison.NewPanel())},
+		placedNode: {
+			name,
+			newInspectorRow(kindTitle, i.kind, unison.NewPanel()),
+			newInspectorRow(populationTitle, i.peopleField.Field, i.peopleReset),
+			newInspectorRow(latTitle, i.latField.Field, unison.NewPanel()),
+			newInspectorRow(lonTitle, i.lonField.Field, unison.NewPanel()),
+			newInspectorRow("", remove, unison.NewPanel()),
+		},
+	}
 }
 
 func (i *Inspector) newField(title, tip string, problem func(text string) string, apply func(text string)) *inspectorField {
@@ -209,24 +334,37 @@ func (i *Inspector) addParam(title string, control unison.Paneler, isSet func(w 
 }
 
 func addInspectorHeading(parent *unison.Panel) *unison.Label {
-	label := unison.NewLabel()
-	label.Font = unison.EmphasizedSystemFont
-	label.SetLayoutData(&unison.FlexLayoutData{HSpan: inspectorColumns})
+	label := newInspectorHeading()
 	parent.AddChild(label)
 	return label
 }
 
-func addInspectorRow(parent *unison.Panel, title string, control, extra unison.Paneler) *unison.Label {
+func newInspectorHeading() *unison.Label {
+	label := unison.NewLabel()
+	label.Font = unison.EmphasizedSystemFont
+	label.SetLayoutData(&unison.FlexLayoutData{HSpan: inspectorColumns})
+	return label
+}
+
+func addInspectorRow(parent *unison.Panel, title string, control, extra unison.Paneler) {
+	row := newInspectorRow(title, control, extra)
+	for _, one := range row.panels() {
+		parent.AddChild(one)
+	}
+}
+
+func newInspectorRow(title string, control, extra unison.Paneler) inspectorRow {
 	label := unison.NewLabel()
 	label.SetTitle(title)
 	label.SetLayoutData(&unison.FlexLayoutData{
 		HAlign: align.End,
 		VAlign: align.Middle,
 	})
-	parent.AddChild(label)
-	parent.AddChild(control)
-	parent.AddChild(extra)
-	return label
+	return inspectorRow{title: label, control: control, extra: extra}
+}
+
+func (r *inspectorRow) panels() []unison.Paneler {
+	return []unison.Paneler{r.title, r.control, r.extra}
 }
 
 func newInspectorResetButton(title string, click func()) *unison.Button {
@@ -256,13 +394,23 @@ func (i *Inspector) edit(title string, change func(s *spec.Spec)) {
 // editNode makes an undoable change to the overrides of the node being edited.
 func (i *Inspector) editNode(title string, change func(node *spec.Node)) {
 	path := i.path
-	if path == spec.WorldPath {
+	if path == spec.WorldPath || path.Placed() {
 		return
 	}
 	i.edit(title, func(s *spec.Spec) {
 		node := s.Nodes[path]
 		change(&node)
 		s.SetNode(path, node)
+	})
+}
+
+// editPlaced makes an undoable change to the settlement being edited, which is one that the spec adds.
+func (i *Inspector) editPlaced(title string, change func(placed *spec.Placed)) {
+	path := i.path
+	i.edit(title, func(s *spec.Spec) {
+		if placed := s.PlacedAt(path); placed != nil {
+			change(placed)
+		}
 	})
 }
 
@@ -324,32 +472,123 @@ func (i *Inspector) sync() {
 }
 
 func (i *Inspector) syncNode(force bool) {
-	if i.path == spec.WorldPath {
-		if i.nodePanel.Parent() != nil {
-			i.nameField.revert()
-			if holdsFocus(i.nodePanel) {
-				i.seedField.RequestFocus()
-			}
-			i.nodePanel.RemoveFromParent()
-		}
+	placed := i.world.spec.PlacedAt(i.path)
+	kind := noNode
+	switch {
+	case i.path.Level() == level.Continent:
+		kind = continentNode
+	case i.path.Level() == level.Region:
+		kind = regionNode
+	case placed != nil:
+		kind = placedNode
+	case i.path.Level() == level.Settlement && !i.path.Placed():
+		kind = generatedNode
+	}
+	i.showNodeRows(kind)
+	if kind == noNode {
 		return
 	}
-	node := i.world.spec.Nodes[i.path]
-	i.nodeTitle.SetTitle(i18n.Text("%s %s", i.path.Level().String(), i.path.ID()))
+	place, known := i.world.place(i.path)
+	one, _ := i.world.settlement(i.path)
+	what := i.path.Level().String()
+	if kind == placedNode || kind == generatedNode && known {
+		what = one.kind.String()
+	}
+	i.nodeTitle.SetTitle(i18n.Text("%s %s", what, i.path.ID()))
+	given := i.world.spec.Name(i.path)
 	i.nameField.Watermark = ""
-	if place, ok := i.world.place(i.path); ok && node.Name == "" {
+	if known && given == "" {
 		i.nameField.Watermark = place.name
 	}
-	i.nameField.show(node.Name, force)
-	i.nameReset.SetEnabled(node.Name != "")
-	i.population.SetTitle(i.world.populationText(i.path))
-	i.variation.SetTitle(i18n.Text("Variation %d", node.Reroll+1))
-	// Until a region has a map of its own, only a continent has anything that another variation would change.
-	i.afresh.SetEnabled(i.path.Level() == level.Continent)
-	i.rerollReset.SetEnabled(node.Reroll != 0)
-	if i.nodePanel.Parent() == nil {
-		i.content.AddChild(i.nodePanel)
+	i.nameField.show(given, force)
+	i.nameReset.SetEnabled(given != "")
+	switch kind {
+	case placedNode:
+		i.kind.Select(placed.Kind)
+		i.peopleField.Watermark = ""
+		if one.people != 0 {
+			i.peopleField.Watermark = xstrings.CommaInt(one.people)
+		}
+		var people string
+		if placed.Population != 0 {
+			people = strconv.Itoa(placed.Population)
+		}
+		i.peopleField.show(people, force)
+		i.peopleReset.SetEnabled(placed.Population != 0)
+		i.latField.show(formatDegrees(placed.Lat), force)
+		i.lonField.show(formatDegrees(placed.Lon), force)
+	case generatedNode:
+		i.population.SetTitle(i.world.populationText(i.path))
+		i.removed.State = check.FromBool(i.world.spec.Nodes[i.path].Removed)
+		i.removed.MarkForRedraw()
+	default:
+		node := i.world.spec.Nodes[i.path]
+		i.population.SetTitle(i.world.populationText(i.path))
+		i.variation.SetTitle(i18n.Text("Variation %d", node.Reroll+1))
+		i.rerollReset.SetEnabled(node.Reroll != 0)
 	}
+}
+
+// showNodeRows has the content hold the rows for a kind of node, in place of those for another.
+func (i *Inspector) showNodeRows(kind nodeKind) {
+	if kind == i.nodeKind {
+		return
+	}
+	i.nodeKind = kind
+	focused := func() bool {
+		return slices.ContainsFunc(i.nodeShown, func(one unison.Paneler) bool { return holdsFocus(one.AsPanel()) })
+	}
+	hadFocus := focused()
+	// What was typed into a field that goes away is dropped.
+	for _, field := range []*inspectorField{i.nameField, i.peopleField, i.latField, i.lonField} {
+		field.revert()
+	}
+	for _, one := range i.nodeShown {
+		one.AsPanel().RemoveFromParent()
+	}
+	i.nodeShown = nil
+	if kind != noNode {
+		i.nodeShown = append(i.nodeShown, i.nodeTitle)
+		for _, row := range i.nodeRows[kind] {
+			i.nodeShown = append(i.nodeShown, row.panels()...)
+		}
+		for _, one := range i.nodeShown {
+			i.content.AddChild(one)
+		}
+	}
+	switch {
+	case !hadFocus || focused():
+	case kind == noNode:
+		i.seedField.RequestFocus()
+	default:
+		i.nameField.RequestFocus()
+	}
+}
+
+// maxLatitude and maxLongitude are how far from the equator and from longitude 0 a place can be, in degrees.
+const (
+	maxLatitude  = 90
+	maxLongitude = 180
+)
+
+// parsePeople returns the number of people that a text stands for, which is none if it is empty. ok is false if it
+// stands for no such number.
+func parsePeople(text string) (people int, ok bool) {
+	text = strings.ReplaceAll(strings.TrimSpace(text), ",", "")
+	if text == "" {
+		return 0, true
+	}
+	people, err := strconv.Atoi(text)
+	return people, err == nil && people >= 0
+}
+
+func parseDegrees(text string) (value float64, ok bool) {
+	value, err := strconv.ParseFloat(strings.TrimSpace(text), 64)
+	return value, err == nil && !math.IsNaN(value)
+}
+
+func formatDegrees(value float64) string {
+	return strconv.FormatFloat(value, 'f', -1, 64)
 }
 
 // holdsFocus returns true if the panel or something within it has the keyboard focus of its window.

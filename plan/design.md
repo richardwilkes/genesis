@@ -12,6 +12,7 @@ early/                  app identity (pattern: ../gcs/early)
 runmode/                Mode + Factories registry (pattern: ../gcs/runmode)
 cmd/enumgen/            generates *_gen.go enums from a table (pattern: ../gcs/cmd/enumgen)
 model/enums/...         the generated enums, one package each
+model/fmatest           test helper: fails if a package's floating point depends on fused multiply-add
 model/jio               JSON load/save, file header and version check (pattern: ../gcs/model/jio)
 model/seed              Seed, Derive, own PRNG and distributions
 model/noise             seeded 3D simplex, fBm, ridged, domain warp
@@ -43,8 +44,9 @@ Repository conventions follow GCS:
 
 ## Determinism
 
-- A seed is any text, hashed to 64 bits. Every consumer gets its own stream: `seed.Derive(parts...)` (stage name, node
-  path, vertex ID). No stage shares a stream, so adding or reordering stages does not disturb others.
+- A seed is any text, hashed to 64 bits. Every consumer gets its own stream: `Derive(names...)` for a stage name or
+  node ID and `DeriveN(n)` for a vertex ID or reroll count. No stage shares a stream, so adding or reordering stages
+  does not disturb others.
 - `model/seed` has its own PRNG and distributions rather than the `math/rand/v2` helpers, so a Go upgrade cannot shift
   output. It also satisfies `xrand.Randomizer` from toolbox.
 - Nothing depends on map iteration order or goroutine scheduling: parallel work is split by index and is pure.

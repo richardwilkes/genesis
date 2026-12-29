@@ -13,7 +13,7 @@ Each task is one commit and includes the tests named for its package in the desi
 - [x] `cmd/enumgen`: a table and template that write `*_gen.go` files, run by `./build.sh -G`. First enum: level
       (world, continent, region, settlement).
 - [x] `model/jio`: `Header`, `NewHeader`, `CheckHeader`, `LoadFromFile`, `SaveToFile`, following `../gcs/model/jio`.
-- [ ] `model/seed`: a seed from any text, `Derive(parts...)`, an own PRNG, and the distributions the stages need
+- [x] `model/seed`: a seed from any text, `Derive(parts...)`, an own PRNG, and the distributions the stages need
       (float, bounded integer, normal, shuffle). It satisfies `xrand.Randomizer`.
 - [ ] `model/noise`: seeded 3D simplex noise, fBm, ridged noise and domain warp, with kernels written so FMA fusion
       cannot change results.
@@ -37,3 +37,6 @@ Each task is one commit and includes the tests named for its package in the desi
   spec is reported rather than read as the default.
 - `model/jio` has one loader: `LoadFromFile` always checks the header before decoding, and a missing `file_type` or
   `version` is refused, since Genesis has no older headerless files to stay compatible with.
+- `seed.Derive` takes names only, and `seed.DeriveN` takes a number, instead of one `Derive(parts...)` over mixed
+  types. Both are type-checked and neither allocates, which matters for per-vertex streams. A node's seed is
+  `parent.Derive(id).DeriveN(reroll)`. The generator is SplitMix64.

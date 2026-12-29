@@ -10,6 +10,7 @@
 package ux
 
 import (
+	"github.com/richardwilkes/genesis/model/settings"
 	"github.com/richardwilkes/toolbox/v3/i18n"
 	"github.com/richardwilkes/toolbox/v3/xos"
 	"github.com/richardwilkes/unison"
@@ -17,6 +18,7 @@ import (
 
 // StartOptions returns the options to pass to unison.Start for starting the Genesis UI.
 func StartOptions() []unison.StartupOption {
+	settings.Global() // Loads the settings now, so that any problem with them is logged at startup
 	return []unison.StartupOption{
 		unison.StartupFinishedCallback(func() {
 			wnd, err := unison.NewWindow(xos.AppName)

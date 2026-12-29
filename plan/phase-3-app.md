@@ -1,6 +1,6 @@
 # Phase 3: the app
 
-Status: not started
+Status: in progress
 
 Goal: the unison app, with a world you can generate, view, edit, save and reopen, and the plumbing for drilling down.
 
@@ -10,7 +10,7 @@ See [design.md](design.md): "App", "Reuse" and "Verification".
 
 Each task is one commit.
 
-- [ ] `model/settings`: app preferences, loaded at startup and saved on change.
+- [x] `model/settings`: app preferences, loaded at startup and saved on change.
 - [ ] `ux`: the workspace window with a navigator area and a document dock, menus and the about window, following
       `../gcs/ux/workspace.go`.
 - [ ] `ux`: the `.genesis` file type, with New World, Open, Save and Save As.
@@ -32,4 +32,5 @@ Each task is one commit.
 
 ## Notes and deviations
 
-None yet.
+- The settings file is `genesis_prefs.json` in the user's application data directory. As in GCS, a `-settings` flag
+  names another file to use in its place.

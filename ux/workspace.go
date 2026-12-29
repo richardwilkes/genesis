@@ -88,7 +88,14 @@ func finishInit() {
 	Workspace.ready = true
 	files := Workspace.pendingFiles
 	Workspace.pendingFiles = nil
+	documentsChanged()
 	OpenFiles(files)
+}
+
+// documentsChanged brings the rest of the workspace up to date after a document has been opened or closed, or its
+// title, spec or map has changed.
+func documentsChanged() {
+	Workspace.Navigator.sync()
 }
 
 // restoreDockState puts the docks back the way they were when the workspace was last closed, reopening the files that
@@ -263,6 +270,7 @@ func DisplayNewDockable(d unison.Dockable) {
 	} else {
 		Workspace.DocumentDock.DockTo(d, nil, side.Right)
 	}
+	documentsChanged()
 	ActivateDockable(d)
 }
 
@@ -298,4 +306,5 @@ func closeDockable(d unison.Dockable) {
 	if co, ok := d.(closeObserver); ok {
 		co.closed()
 	}
+	documentsChanged()
 }

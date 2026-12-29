@@ -192,6 +192,14 @@ func (d *WorldDockable) generated(m *gen.Map, err error) {
 	}
 	d.status.clear()
 	d.mapView.SetMap(m)
+	documentsChanged()
+}
+
+// OpenNode brings the document to the front if the path is that of the world. Nothing else can be opened yet.
+func (d *WorldDockable) OpenNode(path spec.Path) {
+	if path == spec.WorldPath {
+		ActivateDockable(d)
+	}
 }
 
 // closed implements closeObserver.
@@ -295,5 +303,6 @@ func (d *WorldDockable) Save(saveAs bool) bool {
 	settings.Global().AddRecentFile(filePath)
 	saveSettings()
 	UpdateTitleForDockable(d)
+	documentsChanged()
 	return true
 }

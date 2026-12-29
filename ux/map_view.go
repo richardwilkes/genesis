@@ -109,6 +109,11 @@ func (v *MapView) SetMap(m *gen.Map) {
 	v.MarkForRedraw()
 }
 
+// Map returns the map being shown, or nil if there is none.
+func (v *MapView) Map() *gen.Map {
+	return v.wanted.m
+}
+
 // Style returns the style the map is drawn in.
 func (v *MapView) Style() style.Style {
 	return v.wanted.look

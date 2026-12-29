@@ -13,6 +13,9 @@ import (
 	"github.com/richardwilkes/toolbox/v3/geom"
 	"github.com/richardwilkes/toolbox/v3/i18n"
 	"github.com/richardwilkes/unison"
+	"github.com/richardwilkes/unison/enums/align"
+	"github.com/richardwilkes/unison/enums/behavior"
+	"github.com/richardwilkes/unison/enums/mod"
 )
 
 var _ KeyedDockable = &Navigator{}
@@ -20,16 +23,65 @@ var _ KeyedDockable = &Navigator{}
 // NavigatorDockKey is the key the Navigator is recorded under in the workspace's layout.
 const NavigatorDockKey = "navigator"
 
-// Navigator is the part of the workspace for finding your way around the open worlds. It is empty for now.
+// Navigator is the part of the workspace that lists the open worlds and the continents of those that have been
+// generated. Activating a row, by double-clicking it or with the Enter key, opens what it is for.
 type Navigator struct {
 	unison.Panel
+	table *unison.Table[*navigatorRow]
+	rows  navigatorRows
 }
 
 // NewNavigator creates a new Navigator.
 func NewNavigator() *Navigator {
-	n := &Navigator{}
+	n := &Navigator{table: unison.NewTable(&unison.SimpleTableModel[*navigatorRow]{})}
 	n.Self = n
+	n.table.Accessibility.Name = n.Title()
+	n.table.Columns = make([]unison.ColumnInfo, navigatorColumnCount)
+	for i := range n.table.Columns {
+		n.table.Columns[i].ID = i
+	}
+	n.table.PreventUserColumnResize = true
+	n.table.ShowColumnDivider = false
+	n.table.DoubleClickCallback = n.openSelection
+	n.table.KeyDownCallback = func(keyCode unison.KeyCode, mods mod.Modifiers, repeat bool) bool {
+		if (keyCode == unison.KeyReturn || keyCode == unison.KeyNumPadEnter) && mods&mod.NonSticky == 0 {
+			n.openSelection()
+			return true
+		}
+		return n.table.DefaultKeyDown(keyCode, mods, repeat)
+	}
+	scroll := unison.NewScrollPanel()
+	scroll.SetContent(n.table, behavior.Fill, behavior.Fill)
+	scroll.SetLayoutData(&unison.FlexLayoutData{
+		HAlign: align.Fill,
+		VAlign: align.Fill,
+		HGrab:  true,
+		VGrab:  true,
+	})
+	n.SetLayout(&unison.FlexLayout{Columns: 1})
+	n.AddChild(scroll)
 	return n
+}
+
+// sync brings the rows up to date with the open worlds.
+func (n *Navigator) sync() {
+	var worlds []*WorldDockable
+	for _, d := range AllDockables() {
+		if world, ok := d.(*WorldDockable); ok {
+			worlds = append(worlds, world)
+		}
+	}
+	// The rows are given to the model rather than the table, since the table would clear the selection.
+	n.table.Model.SetRootRows(n.rows.update(worlds))
+	n.table.SyncToModel()
+	n.table.PruneSelectionOfUndisclosedNodes()
+	n.table.SizeColumnsToFit(true)
+}
+
+func (n *Navigator) openSelection() {
+	for _, row := range n.table.SelectedRows(false) {
+		row.world.OpenNode(row.path)
+	}
 }
 
 // DockKey implements KeyedDockable.

@@ -17,7 +17,7 @@ Each task is one commit.
 - [x] `ux`: the map dockable. Draw the rendered map, drag to pan, wheel to zoom, and show the hover readout.
 - [x] `ux`: the dockable's toolbar, with the style popup, overlay toggles and zoom.
 - [x] `ux`: background generation with a progress display and cancel, returning results through `unison.InvokeTask`.
-- [ ] `ux`: the navigator, listing open worlds and their continents.
+- [x] `ux`: the navigator, listing open worlds and their continents.
 - [ ] `ux`: the inspector dockable, with the seed, a randomize button and the world parameters. Edits go through undo
       and regenerate the map.
 - [ ] `ux`: opening a child node in its own tab. Until phase 4 a continent tab shows the world map framed on that
@@ -34,8 +34,8 @@ Each task is one commit.
 
 - The settings file is `genesis_prefs.json` in the user's application data directory. As in GCS, a `-settings` flag
   names another file to use in its place.
-- The navigator is an empty container until its own task fills it. The about window has no icon, since the app has none
-  yet, and dockables cannot be moved to windows of their own as they can in GCS.
+- The about window has no icon, since the app has none yet, and dockables cannot be moved to windows of their own as
+  they can in GCS.
 - A world that has never been saved goes by its seed, both in its tab and as the file name Save offers. As in GCS, one
   that has not been changed since it was created is closed without asking.
 - Canceling a save prompt while quitting leaves every document open, where GCS may have closed some by then.
@@ -54,3 +54,5 @@ Each task is one commit.
 - A file whose `gen_version` differs from `gen.Version` opens with a notice above the map that can be dismissed. Opening
   it does not count as a change, so closing it asks nothing, but Save is enabled, and any save records the current
   version.
+- The navigator lists the worlds in order of their titles rather than of their tabs, and gives each continent's ID in a
+  second column. Unison's tables only treat the space bar as a double-click, so the navigator adds the Enter key.

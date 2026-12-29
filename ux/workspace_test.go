@@ -38,6 +38,9 @@ func TestMain(m *testing.M) {
 	uxtest.Main(m)
 }
 
+// versionNotice is part of the notice that a world was saved by another version of the generator.
+const versionNotice = "different version of the generator"
+
 // oceanField is the name of the inspector's field for the share of the world that is ocean, in percent.
 const oceanField = "Ocean (percent)"
 
@@ -56,7 +59,13 @@ func start(t *testing.T, files ...string) *session {
 // writeWorld writes the file of a world that is quick to generate and returns its path.
 func writeWorld(t *testing.T, name string) string {
 	t.Helper()
-	s := spec.New(name, gen.Version)
+	return writeWorldOfVersion(t, name, gen.Version)
+}
+
+// writeWorldOfVersion is writeWorld for a world saved by the given version of the generator.
+func writeWorldOfVersion(t *testing.T, name string, version int) string {
+	t.Helper()
+	s := spec.New(name, version)
 	s.World.MeshLevel.World = new(spec.MinWorldMeshLevel)
 	filePath := filepath.Join(t.TempDir(), name+spec.Extension)
 	check.New(t).NoError(s.Save(filePath))
@@ -528,21 +537,34 @@ func TestReadoutFollowsTheMouse(t *testing.T) {
 	s.Equal("", onUI(s, readout.String))
 }
 
-// TestReadoutWrapsInANarrowTab pins that the line below the map goes on to more lines as its tab narrows, rather than
-// being cut short.
-func TestReadoutWrapsInANarrowTab(t *testing.T) {
-	s := start(t, writeWorld(t, "world"))
+// TestTextWrapsInANarrowTab pins that the notice above the map and the line below it go on to more lines as their tab
+// narrows, rather than being cut short.
+func TestTextWrapsInANarrowTab(t *testing.T) {
+	s := start(t, writeWorldOfVersion(t, "world", gen.Version+1))
 	d, m := s.waitForMap()
 	s.MouseMove(s.cellPoint(d.MapView(), highest(m, 0)), mod.None)
-	readout := panel(s, d, func(l *unison.Label) bool { return containsAll(l.String(), "°", m.Continents[0].Name) })
-	height := func(navigatorWidth float32) float32 {
-		s.True(s.Do(func() { ux.Workspace.TopDock.RootDockLayout().SetDividerPosition(navigatorWidth) }))
-		return onUI(s, readout.FrameRect).Height
+	labels := map[string]*unison.Label{
+		"notice":  panel(s, d, func(l *unison.Label) bool { return containsAll(l.String(), versionNotice) }),
+		"readout": panel(s, d, func(l *unison.Label) bool { return containsAll(l.String(), "°", m.Continents[0].Name) }),
 	}
-	wide := height(40)
-	narrow := height(900)
+	heights := func(navigatorWidth float32) map[string]float32 {
+		s.True(s.Do(func() { ux.Workspace.TopDock.RootDockLayout().SetDividerPosition(navigatorWidth) }))
+		return onUI(s, func() map[string]float32 {
+			result := make(map[string]float32, len(labels))
+			for name, label := range labels {
+				result[name] = label.FrameRect().Height
+			}
+			return result
+		})
+	}
+	wide := heights(40)
+	uxtest.Capture(t, s.HeadlessScreen, "wide")
+	narrow := heights(900)
 	uxtest.Capture(t, s.HeadlessScreen, "narrow")
-	s.True(narrow > wide, "%v is no taller than %v", narrow, wide)
+	for name := range labels {
+		s.True(narrow[name] > wide[name], "the %s is %v tall, no taller than the %v it was", name, narrow[name],
+			wide[name])
+	}
 }
 
 // TestExportImage pins that the command writes what the tab shows, at the size it is shown, for a continent as well as
@@ -593,19 +615,13 @@ func TestExportImageNeedsAMap(t *testing.T) {
 // TestSavingUpdatesTheGeneratorVersion pins that a world from another version of the generator says so until it is
 // saved, which records this version, and that it is not taken for a change the user made.
 func TestSavingUpdatesTheGeneratorVersion(t *testing.T) {
-	filePath := writeWorld(t, "world")
-	c := check.New(t)
-	old, err := spec.Load(nil, filePath)
-	c.NoError(err)
-	old.GenVersion = gen.Version + 1
-	c.NoError(old.Save(filePath))
-
+	filePath := writeWorldOfVersion(t, "world", gen.Version+1)
 	s := start(t, filePath)
 	d, _ := s.waitForMap()
 	notices := func() int {
 		return onUI(s, func() int {
 			return len(slices.DeleteFunc(uxtest.PanelsOfType[*unison.Label](d),
-				func(l *unison.Label) bool { return !containsAll(l.String(), "different version of the generator") }))
+				func(l *unison.Label) bool { return !containsAll(l.String(), versionNotice) }))
 		})
 	}
 	uxtest.Capture(t, s.HeadlessScreen, "notice")

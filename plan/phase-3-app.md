@@ -89,6 +89,8 @@ Each task is one commit.
 - The line below the map goes on to further lines, broken between its parts, where its tab is too narrow for it. The
   row is as tall as the longest line the map could give needs, so the map does not change size as the mouse moves. While
   a generation's progress is shown beside it, the line has less room and may lose its last lines.
+- The notice that a world is from another version of the generator also goes on to further lines in a narrow tab,
+  broken between words.
 
 ## Verification
 

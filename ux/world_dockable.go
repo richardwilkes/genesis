@@ -25,6 +25,7 @@ import (
 	"github.com/richardwilkes/toolbox/v3/geom"
 	"github.com/richardwilkes/toolbox/v3/i18n"
 	"github.com/richardwilkes/toolbox/v3/xfilepath"
+	"github.com/richardwilkes/toolbox/v3/xmath"
 	"github.com/richardwilkes/unison"
 	"github.com/richardwilkes/unison/enums/align"
 )
@@ -134,7 +135,7 @@ func (d *WorldDockable) newVersionNotice() *unison.Panel {
 	dismiss.SetTitle(i18n.Text("Dismiss"))
 	dismiss.ClickCallback = d.dismissNotice
 	_, size, _ := dismiss.Sizes(geom.Size{})
-	label := newStretchLabel(size.Height)
+	label := newWrappingLabel(size.Height)
 	label.Drawable = &unison.DrawableSVG{
 		SVG:  unison.TriangleExclamationSVG,
 		Size: geom.NewSize(label.Font.Baseline(), label.Font.Baseline()).Ceil(),
@@ -173,14 +174,47 @@ func newRow(label *unison.Label, other unison.Paneler) *unison.Panel {
 	return row
 }
 
-// newStretchLabel returns a label of the given height, or that of its font if that is more, that takes up whatever
-// width there is no matter what its text is, so that the text can change without disturbing the layout.
-func newStretchLabel(height float32) *unison.Label {
+// newWrappingLabel returns a label that takes up whatever width there is and shows its text on as many lines as that
+// calls for, broken between words. It is never less than minHeight tall.
+func newWrappingLabel(minHeight float32) *unison.Label {
 	label := unison.NewLabel()
-	label.SetSizer(func(_ geom.Size) (minSize, prefSize, maxSize geom.Size) {
-		size := geom.NewSize(0, max(height, label.Font.LineHeight())).Ceil()
+	// indent is how far in the text starts, which leaves room for the label's drawable.
+	indent := func() float32 {
+		if label.Drawable == nil {
+			return 0
+		}
+		return label.Drawable.LogicalSize().Width + label.Gap
+	}
+	lines := func(width float32) []*unison.Text {
+		return unison.NewTextWrappedLines(label.String(), &label.TextDecoration, width-indent())
+	}
+	label.SetSizer(func(hint geom.Size) (minSize, prefSize, maxSize geom.Size) {
+		count := 1
+		if hint.Width > 0 {
+			count = len(lines(hint.Width))
+		}
+		size := geom.NewSize(0, max(minHeight, float32(count)*label.Font.LineHeight())).Ceil()
 		return size, size, unison.MaxSize(size)
 	})
+	label.DrawCallback = func(gc *unison.Canvas, _ geom.Rect) {
+		rect := label.ContentRect(false)
+		wrapped := lines(rect.Width)
+		lineHeight := label.Font.LineHeight()
+		rect.Y += max(xmath.Floor((rect.Height-float32(len(wrapped))*lineHeight)/2), 0)
+		rect.Height = lineHeight
+		drawable := label.Drawable
+		for _, line := range wrapped {
+			unison.DrawLabel(gc, rect, label.HAlign, label.VAlign, label.Font, line, label.OnBackgroundInk,
+				label.BackgroundInk, drawable, label.Side, label.Gap, false)
+			if drawable != nil {
+				// Only the first line has the drawable beside it, and the rest line up with its text.
+				rect.X += indent()
+				rect.Width -= indent()
+				drawable = nil
+			}
+			rect.Y += lineHeight
+		}
+	}
 	label.SetLayoutData(&unison.FlexLayoutData{
 		HAlign: align.Fill,
 		HGrab:  true,

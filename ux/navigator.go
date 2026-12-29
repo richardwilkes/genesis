@@ -26,11 +26,14 @@ var _ KeyedDockable = &Navigator{}
 const NavigatorDockKey = "navigator"
 
 // Navigator is the part of the workspace that lists the open worlds and the continents of those that have been
-// generated. Activating a row, by double-clicking it or with the Enter key, opens what it is for.
+// generated. Selecting a row brings what it is for into view on the map and draws attention to it there. Activating a
+// row, by double-clicking it or with the Enter key, opens what it is for.
 type Navigator struct {
 	unison.Panel
 	table *unison.Table[*navigatorRow]
 	rows  navigatorRows
+	// following is true while the selection is changed to match something else, rather than by the user.
+	following bool
 }
 
 // NewNavigator creates a new Navigator.
@@ -45,7 +48,7 @@ func NewNavigator() *Navigator {
 	n.table.PreventUserColumnResize = true
 	n.table.ShowColumnDivider = false
 	n.table.DoubleClickCallback = n.openSelection
-	n.table.SelectionChangedCallback = func() { Workspace.Inspector.sync() }
+	n.table.SelectionChangedCallback = n.selectionChanged
 	n.table.KeyDownCallback = func(keyCode unison.KeyCode, mods mod.Modifiers, repeat bool) bool {
 		if (keyCode == unison.KeyReturn || keyCode == unison.KeyNumPadEnter) && mods&mod.NonSticky == 0 {
 			n.openSelection()
@@ -67,8 +70,24 @@ func NewNavigator() *Navigator {
 	return n
 }
 
+// selectionChanged brings the rest of the workspace up to date with the selection. One that the user made also brings
+// what was selected into view.
+func (n *Navigator) selectionChanged() {
+	Workspace.Inspector.sync()
+	syncHighlights()
+	if rows := n.table.SelectedRows(false); len(rows) == 1 && !n.following {
+		// Showing another world takes the keyboard focus, which stays here for the keys that move the selection.
+		focused := n.table.Focused()
+		rows[0].world.reveal(rows[0].path)
+		if focused && !n.table.Focused() {
+			n.table.RequestFocus()
+		}
+	}
+}
+
 // sync brings the rows up to date with the open worlds.
 func (n *Navigator) sync() {
+	defer n.beginFollowing()()
 	var worlds []*WorldDockable
 	for _, d := range AllDockables() {
 		if world, ok := d.(*WorldDockable); ok {
@@ -82,9 +101,17 @@ func (n *Navigator) sync() {
 	n.table.SizeColumnsToFit(true)
 }
 
-// follow selects the row for what the document shows. The selection is left alone if the document is that of a world
-// and something in the world is already selected.
-func (n *Navigator) follow(d MapDockable) {
+// beginFollowing has the changes to the selection that are made before the function it returns is called count as
+// made to match something else, rather than by the user.
+func (n *Navigator) beginFollowing() func() {
+	was := n.following
+	n.following = true
+	return func() { n.following = was }
+}
+
+// followDocument selects the row for what the document shows. The selection is left alone if the document is that of a
+// world and something in the world is already selected.
+func (n *Navigator) followDocument(d MapDockable) {
 	key := navigatorKey{world: d.World(), path: d.NodePath()}
 	if key.path == spec.WorldPath && n.selectedNode(key.world) != spec.WorldPath {
 		return
@@ -95,12 +122,13 @@ func (n *Navigator) follow(d MapDockable) {
 	n.selectNode(key.world, key.path)
 }
 
-// selectNode selects the row for a node of a world, if there is one.
+// selectNode selects the row for a node of a world, if there is one, which does not count as the user selecting it.
 func (n *Navigator) selectNode(world *WorldDockable, path spec.Path) {
 	row := n.rows.rows[navigatorKey{world: world, path: path}]
 	if row == nil {
 		return
 	}
+	defer n.beginFollowing()()
 	n.table.DiscloseRow(row, false)
 	n.table.SetSelectionMap(map[tid.TID]bool{row.id: true})
 	n.table.ScrollRowIntoView(n.table.RowToIndex(row))

@@ -500,6 +500,87 @@ func TestDoubleClickingTheMapOpensWhatIsThere(t *testing.T) {
 	s.True(again != renamed, "the map of the region outlived its tab")
 }
 
+// highlit returns how many of the pixels that the screen shows of a panel are of the color that a map draws attention
+// to something in.
+func (s *session) highlit(p unison.Paneler) int {
+	s.t.Helper()
+	img := s.pixels(p)
+	want := render.HighlightColor
+	var count int
+	for i := 0; i < len(img.Pix); i += 4 {
+		if img.Pix[i] == uint8(want.Red()) && img.Pix[i+1] == uint8(want.Green()) && img.Pix[i+2] == uint8(want.Blue()) {
+			count++
+		}
+	}
+	return count
+}
+
+// TestSelectingInTheNavigatorShowsWhatIsSelected pins that selecting a row of the navigator brings what it is for into
+// view on the map of the active document and draws a line around it there, that selecting the world takes the line
+// away again, and that a tab draws no line around the node that it is itself for.
+func TestSelectingInTheNavigatorShowsWhatIsSelected(t *testing.T) {
+	s := start(t, writeWorld(t, "world"))
+	d, m := s.waitForMap()
+	view := d.MapView()
+	table := onUI(s, ux.Workspace.Navigator.Table)
+	// shows reports whether the map view shows a point of the sphere.
+	shows := func(p sphere.Vec3) bool {
+		return onUI(s, func() bool {
+			shown := view.View()
+			x, y, ok := shown.Projection.Forward(p)
+			px, py := shown.Pixel(x, y)
+			return ok && px >= 0 && py >= 0 && px <= float64(shown.Width) && py <= float64(shown.Height)
+		})
+	}
+	selectRow := func(row int) {
+		frame := onUI(s, func() geom.Rect { return table.CellFrame(row, 0) })
+		s.Click(s.PanelPoint(table, frame.Center()))
+	}
+
+	// Zoomed far in, the map has no room for at least one of the continents.
+	s.True(s.Do(func() { view.Zoom(16) }))
+	at := slices.IndexFunc(m.Continents, func(one gen.Continent) bool { return !shows(one.Center) })
+	if at < 0 {
+		t.Fatal("the map shows the middle of every continent")
+	}
+	s.Equal(0, s.highlit(view))
+	zoomed := onUI(s, view.View).Scale
+	selectRow(1 + at)
+	s.Equal([]string{"world"}, s.titles())
+	s.True(shows(m.Continents[at].Center), "the continent that was selected is not in view")
+	s.True(onUI(s, view.View).Scale < zoomed, "the map still has no room for the continent")
+	s.True(s.highlit(view) > 100, "no line is drawn around the continent")
+	uxtest.Capture(t, s.HeadlessScreen, "selected")
+
+	selectRow(0)
+	s.Equal(0, s.highlit(view))
+
+	// The tab of a continent draws a line around a region of it that is selected and a ring around a city, but nothing
+	// around the continent.
+	path := spec.WorldPath.Child(m.Continents[at].ID)
+	s.True(s.Do(func() { d.World().OpenNode(path) }))
+	tab, own := s.waitForMap()
+	s.Equal(0, s.highlit(tab.MapView()))
+	city := &own.Cities[0]
+	region := path.Child(own.Regions[city.Region].ID)
+	s.True(s.Do(func() { ux.Workspace.Navigator.SelectNode(d.World(), region) }))
+	around := s.highlit(tab.MapView())
+	s.True(around > 100, "no line is drawn around the region")
+	uxtest.Capture(t, s.HeadlessScreen, "selected-region")
+	s.True(s.Do(func() { ux.Workspace.Navigator.SelectNode(d.World(), region.Child(city.ID)) }))
+	ring := s.highlit(tab.MapView())
+	s.True(ring > 20 && ring < around, "no ring is drawn around the city")
+	uxtest.Capture(t, s.HeadlessScreen, "selected-city")
+
+	// Going back to a tab selects its row again, which is not the user's doing and so leaves its map as it was.
+	s.True(s.Do(func() { tab.MapView().Zoom(8) }))
+	zoomed = onUI(s, tab.MapView().View).Scale
+	s.activate(d)
+	s.activate(tab)
+	s.Equal(path, onUI(s, func() spec.Path { return ux.Workspace.Navigator.Table().SelectedRows(false)[0].Path() }))
+	s.Equal(zoomed, onUI(s, tab.MapView().View).Scale)
+}
+
 // TestSettlementsAreAddedRemovedAndRenamed pins that the menu of a region's map removes the settlement under the mouse
 // and adds one there, which the navigator then selects, and that the inspector puts back one that was removed, changes
 // one that was added, takes it out again and adds one to the region that is selected.

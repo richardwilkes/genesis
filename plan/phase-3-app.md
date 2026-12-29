@@ -59,6 +59,12 @@ Each task is one commit.
   version.
 - The navigator lists the worlds in order of their titles rather than of their tabs, and gives each continent's ID in a
   second column. Unison's tables only treat the space bar as a double-click, so the navigator adds the Enter key.
+- Selecting a row of the navigator shows what it is for, which Rich asked for once the regions were in. The map of the
+  active document is moved, or made smaller, only if it does not already show all of the node, so stepping through the
+  rows of a map that is in view moves nothing but the line around what is selected. A row of another world brings that
+  world's tab to the front first. The line is drawn each time the map is, not into its cached picture, so it shows at
+  once. Where a tab shows a coarser map than the one a region's line comes from, such as the world's, the line follows
+  the finer coast and so parts from the one drawn.
 - The inspector is docked to the right of the documents. A saved layout from before it existed is dropped for the
   default one.
 - The inspector follows the document that last had the focus, so it stays put while the focus is in the inspector or

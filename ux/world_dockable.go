@@ -51,11 +51,12 @@ type WorldDockable struct {
 	atlas     *gen.Atlas // Holds the maps of the world as the spec describes it now
 	// nodes holds the continents and regions whose maps are wanted, which are generated again whenever the world is. A
 	// continent's is wanted from when it is first opened and a region's for as long as its tab is open.
-	nodes   map[spec.Path]*nodeMap
-	status  *generationPanel
-	notice  *unison.Panel // Shown while the file was saved by another version of the generator, until dismissed
-	path    string        // Empty until the world has been saved
-	current bool          // True once the map shown is of the world as the spec describes it now
+	nodes     map[spec.Path]*nodeMap
+	highlight highlighting // What the world's maps draw attention to
+	status    *generationPanel
+	notice    *unison.Panel // Shown while the file was saved by another version of the generator, until dismissed
+	path      string        // Empty until the world has been saved
+	current   bool          // True once the map shown is of the world as the spec describes it now
 	// savedData is the spec as it was when created, loaded or last saved, in the form it is saved in.
 	savedData []byte
 }

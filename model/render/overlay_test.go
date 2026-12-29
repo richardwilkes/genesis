@@ -413,3 +413,57 @@ func TestRegionOverlays(t *testing.T) {
 	}
 	c.True(marked > own/2, "%d of the region's %d settlements are marked", marked, own)
 }
+
+// TestOutline pins that the line around a region crosses every edge of the mesh that leaves the region, does so where
+// the map draws the coast if the edge runs out to sea, and ends where it began.
+func TestOutline(t *testing.T) {
+	c := check.New(t)
+	s := spec.New("render", gen.Version)
+	s.World.MeshLevel.World = new(spec.MinWorldMeshLevel)
+	m, err := gen.NewAtlas(s).Node(t.Context(), "c1", nil)
+	c.NoError(err)
+	mesh := m.Mesh
+	// The region is the first with both a coast and a border with another region.
+	var part func(cell int32) bool
+	var leaving, toSea int
+	for region := range m.Regions {
+		part = func(cell int32) bool { return m.Region[cell] == int32(region) }
+		leaving, toSea = 0, 0
+		for i := range mesh.Pos {
+			for _, other := range mesh.Neighbors(int32(i)) {
+				if part(int32(i)) && !part(other) {
+					leaving++
+					if m.Elevation[other] < 0 {
+						toSea++
+					}
+				}
+			}
+		}
+		if toSea > 20 && leaving-toSea > 20 {
+			break
+		}
+	}
+	if toSea <= 20 || leaving-toSea <= 20 {
+		t.Fatal("no region has both a coast and a border with another")
+	}
+	var points, onCoast int
+	near := int32(0)
+	for _, line := range render.Outline(m, part) {
+		c.Equal(line[0], line[len(line)-1], "a line does not end where it began")
+		points += len(line) - 1
+		for _, p := range line[1:] {
+			cells, weights, ok := mesh.Locate(p, near)
+			c.True(ok)
+			near = cells[0]
+			var height float64
+			for k, cell := range cells {
+				height += weights[k] * m.Elevation[cell]
+			}
+			if math.Abs(height) < 0.01 {
+				onCoast++
+			}
+		}
+	}
+	c.Equal(leaving, points)
+	c.Equal(toSea, onCoast)
+}

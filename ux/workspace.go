@@ -132,6 +132,7 @@ func documentsChanged() {
 	Workspace.Navigator.sync()
 	followActiveDocument(false)
 	Workspace.Inspector.sync()
+	syncHighlights()
 }
 
 // followActiveDocument has the navigator select what the active document shows if another document has become the
@@ -146,7 +147,7 @@ func followActiveDocument(force bool) bool {
 	}
 	Workspace.activeDocument = d
 	if md, ok := d.(MapDockable); ok {
-		Workspace.Navigator.follow(md)
+		Workspace.Navigator.followDocument(md)
 	}
 	return true
 }

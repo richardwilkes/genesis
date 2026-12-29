@@ -172,3 +172,56 @@ func TestViewportTurnsAGlobe(t *testing.T) {
 	port.resize(900, 600, 1)
 	c.Equal(2*scale, port.view.Scale, "still fits when resized")
 }
+
+// TestViewportReveal pins that revealing a part of the sphere leaves a view that shows all of it as it is, and
+// otherwise brings the part to the middle of the panel, making the map smaller only if the part would not fit.
+func TestViewportReveal(t *testing.T) {
+	frames := testFrames()
+	frames["globe"] = render.Globe(sphere.FromLatLon(40, 100), 0.4, 500)
+	// Each of the maps can be moved to put this in the middle, and none shows it to begin with.
+	far := sphere.FromLatLon(50, -20)
+	east, north := sphere.Tangent(far)
+	// edge returns the points to the east, north, west and south of far, at an angle from it.
+	edge := func(radius float64) []sphere.Vec3 {
+		points := make([]sphere.Vec3, 0, 4)
+		for _, toward := range []sphere.Vec3{east, north, east.Scale(-1), north.Scale(-1)} {
+			points = append(points, far.Scale(math.Cos(radius)).Add(toward.Scale(math.Sin(radius))))
+		}
+		return points
+	}
+	for name, frame := range frames {
+		t.Run(name, func(t *testing.T) {
+			c := check.New(t)
+			port := newViewport(&frame)
+			port.resize(900, 300, 1)
+			port.zoom(4, 450, 150)
+			under := func(px, py float64) sphere.Vec3 {
+				p, ok := port.view.Projection.Inverse(port.view.Plane(px, py))
+				c.True(ok)
+				return p
+			}
+
+			before := port.view
+			c.False(port.reveal(under(450, 150), 0.01))
+			c.Equal(before, port.view)
+
+			c.False(port.shows(far))
+			c.True(port.reveal(far, 0.01))
+			c.True(under(450, 150).Sub(far).Length() < 1e-9, "what was revealed is not in the middle")
+			c.Equal(before.Scale, port.view.Scale)
+
+			// What is too large to fit comes close to the edge of the panel.
+			c.True(port.reveal(far, 0.5))
+			c.True(port.view.Scale < before.Scale)
+			var reach float64
+			for _, p := range edge(0.5) {
+				c.True(port.shows(p))
+				x, y, ok := port.view.Projection.Forward(p)
+				c.True(ok)
+				px, py := port.view.Pixel(x, y)
+				reach = max(reach, math.Hypot(px-450, py-150))
+			}
+			c.True(reach > 0.85*150, "the map was made smaller than it had to be")
+		})
+	}
+}

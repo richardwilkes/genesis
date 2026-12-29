@@ -11,13 +11,20 @@ package ux
 
 import (
 	"math"
+	"slices"
 
 	"github.com/richardwilkes/genesis/model/render"
 	"github.com/richardwilkes/genesis/model/sphere"
 )
 
-// maxZoom is how much larger than when all of it fits a map can be shown.
-const maxZoom = 64
+const (
+	// maxZoom is how much larger than when all of it fits a map can be shown.
+	maxZoom = 64
+	// revealMargin is how much wider than a part of the map the view is made when it is made smaller to show it, and
+	// revealPoints how many points around the part's edge stand for it.
+	revealMargin = 1.08
+	revealPoints = 16
+)
 
 // viewport works out which part of a map's projection a panel shows as it is dragged, zoomed and resized. Dragging
 // turns a globe, which always stays in the middle of the panel, and moves any other map. Positions within the panel are
@@ -129,6 +136,59 @@ func (v *viewport) hold(x, y, px, py float64) {
 	v.view.X += x - atX
 	v.view.Y += y - atY
 	v.constrain()
+}
+
+// reveal brings the part of the sphere within an angle, in radians, of a point of it into the panel, unless all of it
+// is there already. A globe is turned to face the point, and any other map is moved to put the point in the middle, as
+// far as the limits on panning allow. The map is made smaller if the part would not otherwise fit, and never larger.
+// It returns true if what the panel shows has changed.
+func (v *viewport) reveal(center sphere.Vec3, radius float64) bool {
+	points := make([]sphere.Vec3, 1, 1+revealPoints)
+	points[0] = center
+	if radius > 0 {
+		east, north := sphere.Tangent(center)
+		middle := center.Scale(math.Cos(radius))
+		for i := range revealPoints {
+			angle := 2 * math.Pi * float64(i) / revealPoints
+			toward := east.Scale(math.Cos(angle)).Add(north.Scale(math.Sin(angle)))
+			points = append(points, middle.Add(toward.Scale(math.Sin(radius))))
+		}
+	}
+	if !slices.ContainsFunc(points, func(p sphere.Vec3) bool { return !v.shows(p) }) {
+		return false
+	}
+	before := v.view
+	fit := math.Inf(1)
+	if globe, turns := v.view.Projection.(*render.Orthographic); turns {
+		v.view.Projection = globe.Turned(center, 0, 0)
+		if reach := math.Sin(min(radius, math.Pi/2)); reach > 0 {
+			fit = float64(min(v.view.Width, v.view.Height)) / (2 * reach)
+		}
+	} else {
+		x, y, ok := v.view.Projection.Forward(center)
+		if !ok {
+			return false
+		}
+		v.view.X, v.view.Y = x, y
+		for _, p := range points[1:] {
+			if px, py, shown := v.view.Projection.Forward(p); shown {
+				fit = min(fit, float64(v.view.Width)/(2*math.Abs(px-x)), float64(v.view.Height)/(2*math.Abs(py-y)))
+			}
+		}
+	}
+	v.view.Scale = min(v.view.Scale, fit/revealMargin)
+	v.constrain()
+	return v.view != before
+}
+
+// shows reports whether a point of the sphere is within the panel.
+func (v *viewport) shows(p sphere.Vec3) bool {
+	x, y, ok := v.view.Projection.Forward(p)
+	if !ok {
+		return false
+	}
+	px, py := v.view.Pixel(x, y)
+	return px >= 0 && py >= 0 && px <= float64(v.view.Width) && py <= float64(v.view.Height)
 }
 
 func (v *viewport) constrain() {

@@ -62,9 +62,11 @@ type MapView struct {
 	// there is nothing to offer there.
 	menuCallback func(readout *mapReadout, p sphere.Vec3, reach float64) unison.Menu
 	readout      *mapReadout
-	picture      *unison.Image // The last picture drawn, or nil if there is none or it could not be drawn
-	pictured     picturing     // What picture shows
-	wanted       picturing     // What it should show, other than for the view, which port has
+	highlight    *render.Highlight // What to draw attention to, or nil
+	revealing    *revealed         // What has yet to be brought into view, or nil
+	picture      *unison.Image     // The last picture drawn, or nil if there is none or it could not be drawn
+	pictured     picturing         // What picture shows
+	wanted       picturing         // What it should show, other than for the view, which port has
 	frames       MapFrames
 	port         viewport
 	mouse        geom.Point
@@ -72,6 +74,12 @@ type MapView struct {
 	hovering     bool
 	dragging     bool
 	drawing      bool // True while another goroutine is drawing a picture
+}
+
+// revealed is the part of the sphere within an angle, in radians, of a point of it.
+type revealed struct {
+	center sphere.Vec3
+	radius float64
 }
 
 // picturing is everything the picture of a map depends on.
@@ -214,6 +222,22 @@ func (v *MapView) SetOverlays(overlays render.Overlays) {
 	v.MarkForRedraw()
 }
 
+// SetHighlight sets what to draw attention to on the map, which is nothing if it is nil.
+func (v *MapView) SetHighlight(highlight *render.Highlight) {
+	if v.highlight != highlight {
+		v.highlight = highlight
+		v.MarkForRedraw()
+	}
+}
+
+// Reveal brings the part of the map within an angle, in radians, of a point of the unit sphere into view, unless all
+// of it is there already, by moving the map or turning the globe and, if it would not otherwise fit, making the map
+// smaller. That happens when the panel is next drawn, which is when its size is known.
+func (v *MapView) Reveal(center sphere.Vec3, radius float64) {
+	v.revealing = &revealed{center: center, radius: radius}
+	v.MarkForRedraw()
+}
+
 // Zoom enlarges the map by the factor about the middle of the panel.
 func (v *MapView) Zoom(factor float64) {
 	v.zoomAbout(factor, float64(v.port.view.Width)/2, float64(v.port.view.Height)/2)
@@ -343,6 +367,12 @@ func (v *MapView) updateHover() {
 func (v *MapView) draw(gc *unison.Canvas, dirty geom.Rect) {
 	gc.DrawRect(dirty, unison.ThemeSurface.Paint(gc, dirty, paintstyle.Fill))
 	v.syncSize()
+	if v.revealing != nil {
+		if v.port.reveal(v.revealing.center, v.revealing.radius) {
+			v.updateHover()
+		}
+		v.revealing = nil
+	}
 	if v.wanted.m == nil {
 		return
 	}
@@ -362,6 +392,12 @@ func (v *MapView) draw(gc *unison.Canvas, dirty geom.Rect) {
 	gc.Scale(geom.NewPoint(scale, scale))
 	gc.DrawImageInRect(v.picture, geom.NewRect(float32(left), float32(top), float32(right-left), float32(bottom-top)),
 		nil, nil)
+	// The highlight is drawn each time, rather than into the picture, so that it shows as soon as it is set.
+	if v.highlight != nil {
+		view := v.port.view
+		view.Density = v.port.density
+		render.DrawHighlight(gc, &view, v.highlight)
+	}
 }
 
 // refreshPicture starts another goroutine drawing a new picture if the one there is does not show what it should. Only

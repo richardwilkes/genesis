@@ -149,6 +149,7 @@ func (d *WorldDockable) addSettlement(region spec.Path, kind settlement.Kind, at
 	var added spec.Path
 	if d.edit(addSettlementTitle(kind), func(s *spec.Spec) { added = s.AddSettlement(region, placed) }) {
 		Workspace.Navigator.selectNode(d, added)
+		d.reveal(added)
 	}
 }
 

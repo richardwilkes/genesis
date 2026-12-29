@@ -23,8 +23,11 @@ const (
 	// basinDepth is how far below its rim, in meters, the floor of a hollow in the land must lie to hold a lake.
 	// Shallower hollows have long since filled with sediment and become plains.
 	basinDepth = 150
-	// riverFlow is the least flow, in cubic meters a second, that counts as a river on a map of the world.
-	riverFlow = 400
+	// riverFlow is the least flow, in cubic meters a second, that counts as a river on a map of the world, and
+	// riverBasin the least area of land, in square kilometers, that a river drains. Without the second, every cell of
+	// a rain-soaked mountainside would have a river of its own.
+	riverFlow  = 400
+	riverBasin = 25000
 	// evaporationPerDegree is how much water open water gives up to the air in a year, in millimeters, for each degree
 	// Celsius of warmth above freezing.
 	evaporationPerDegree = 58.93
@@ -141,25 +144,32 @@ func hydrology(ctx *StageCtx) error {
 	// Gather the runoff downhill, taking the cells from the highest way out to the lowest so that each has all the
 	// water from above before it passes it on. A basin gathers the water that reaches any of its cells, and passes on
 	// from its exit whatever would be left once it was full.
+	// The area of land that drains through each cell is gathered the same way.
 	m.Flow = make([]float64, count)
+	drained := make([]float64, count)
 	gathered := make([]float64, len(exits))
+	reach := make([]float64, len(exits))
 	lost := make([]float64, len(exits))
 	for _, cell := range slices.Backward(order) {
 		m.Flow[cell] += runoff[cell]
+		drained[cell] += mesh.Area[cell]
 		basin := m.Lake[cell]
 		if basin == None {
 			if down := m.Downhill[cell]; bed[down] >= 0 {
 				m.Flow[down] += m.Flow[cell]
+				drained[down] += drained[cell]
 			}
 			continue
 		}
 		gathered[basin] += m.Flow[cell]
+		reach[basin] += drained[cell]
 		lost[basin] += loss[cell]
 		if cell != exits[basin] {
 			continue
 		}
 		if spilled := gathered[basin] - lost[basin]; spilled > 0 {
 			m.Flow[m.Downhill[cell]] += spilled
+			drained[m.Downhill[cell]] += reach[basin]
 		}
 	}
 	if err := ctx.Canceled(); err != nil {
@@ -188,15 +198,18 @@ func hydrology(ctx *StageCtx) error {
 				}
 			}
 			m.Flow[exit] = spilled
+			drained[exit] = reach[basin]
 			slices.Sort(lake.Cells)
 			m.Lakes = append(m.Lakes, lake)
 			continue
 		}
-		settleBasin(m, cells, bed, gathered[basin], loss, level, reached)
+		settleBasin(m, cells, bed, gathered[basin], loss, drained, level, reached)
 	}
 	ctx.Progress(0.8)
 
-	m.Rivers = traceRivers(m, riverFlow)
+	m.Rivers = traceRivers(m, func(cell int32) bool {
+		return m.Flow[cell] >= riverFlow && drained[cell]*kmPerRadian*kmPerRadian >= riverBasin
+	})
 	return nil
 }
 
@@ -217,7 +230,7 @@ func holdsWater(m *Map, level, bed []float64, cell int32) bool {
 // settleBasin deals with a basin that loses more water to the air than reaches it, and so never fills. The water
 // gathers in the lowest part of the basin and spreads until it loses as much as arrives. The rest of the basin stays
 // dry and drains to that lake.
-func settleBasin(m *Map, cells []int32, bed []float64, arriving float64, loss, level []float64, reached []bool) {
+func settleBasin(m *Map, cells []int32, bed []float64, arriving float64, loss, drained, level []float64, reached []bool) {
 	// Let water rise from the lowest point of the basin to find the order in which the cells would be covered.
 	lowest := cells[0]
 	for _, cell := range cells {
@@ -251,11 +264,13 @@ func settleBasin(m *Map, cells []int32, bed []float64, arriving float64, loss, l
 		m.Downhill[cell] = None
 		m.Flow[cell] = 0
 	}
-	// So far each cell's flow holds only its own runoff and what reaches it from outside the basin.
+	// So far each cell's flow holds only its own runoff and what reaches it from outside the basin, and likewise the
+	// area it drains.
 	for _, cell := range slices.Backward(order[wet:]) {
 		m.Elevation[cell] = level[cell]
 		if down := m.Downhill[cell]; down != None && m.Lake[down] == None {
 			m.Flow[down] += m.Flow[cell]
+			drained[down] += drained[cell]
 		}
 	}
 	if wet > 0 {
@@ -312,9 +327,10 @@ func landEvaporation(rain, demand float64) float64 {
 	return rain / math.Sqrt(1+ratio*ratio)
 }
 
-// traceRivers returns the rivers that the cells with at least the given flow make up, largest first. Where rivers meet,
-// the larger carries on and the smaller ends.
-func traceRivers(m *Map, least float64) []River {
+// traceRivers returns the rivers made up by the cells that runs reports a river in, largest first. Where rivers meet,
+// the larger carries on and the smaller ends. A cell downstream of one with a river in it must have one too, unless it
+// is water.
+func traceRivers(m *Map, runs func(cell int32) bool) []River {
 	count := len(m.Flow)
 	// The river that carries on through a cell is the largest of those that run into it.
 	feeder := make([]int32, count)
@@ -324,7 +340,7 @@ func traceRivers(m *Map, least float64) []River {
 	dry := func(cell int32) bool { return m.Elevation[cell] >= 0 && m.Lake[cell] == None }
 	for i := range int32(count) {
 		down := m.Downhill[i]
-		if m.Flow[i] < least || down == None || !dry(down) {
+		if down == None || !dry(down) || !runs(i) {
 			continue
 		}
 		if feeder[down] == None || m.Flow[i] > m.Flow[feeder[down]] {
@@ -334,7 +350,7 @@ func traceRivers(m *Map, least float64) []River {
 	var rivers []River
 	owner := make([]int32, count)
 	for i := range int32(count) {
-		if m.Flow[i] < least || feeder[i] != None || m.Elevation[i] < 0 {
+		if feeder[i] != None || m.Elevation[i] < 0 || !runs(i) {
 			continue
 		}
 		river := River{Cells: []int32{i}, Into: None}

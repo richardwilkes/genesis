@@ -14,13 +14,13 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"image/png"
 	"io"
 	"os"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/richardwilkes/genesis/model/enums/overlay"
 	"github.com/richardwilkes/genesis/model/enums/style"
 	"github.com/richardwilkes/genesis/model/gen"
 	"github.com/richardwilkes/genesis/model/spec"
@@ -34,6 +34,9 @@ func init() {
 	runmode.Factories = append(runmode.Factories, newRenderRunMode)
 }
 
+// DefaultOverlays holds the keys of the overlays the render run mode draws unless told otherwise.
+const DefaultOverlays = "rivers,coastline"
+
 // Options says what the render run mode is to draw.
 type Options struct {
 	// Output is the path of the PNG file to write.
@@ -42,6 +45,8 @@ type Options struct {
 	Seed string
 	// Style is the key of the style to draw the map in.
 	Style string
+	// Overlays holds the keys of the overlays to draw over the map, separated by commas.
+	Overlays string
 	// Size is the width of the image, in pixels.
 	Size int
 	// Stats asks for a report on the generation to be written along with the image.
@@ -62,6 +67,11 @@ func newRenderRunMode(flagSet *flag.FlagSet) runmode.Mode {
 	flagSet.StringVar(&opts.Output, "render", "", i18n.Text("Write a map of a world to the PNG `file` and exit. The world is the one in the %s file named on the command line, or the one -seed generates", spec.Extension))
 	flagSet.StringVar(&opts.Seed, "seed", "", i18n.Text("The seed `text` of the world -render generates when no file is named"))
 	flagSet.StringVar(&opts.Style, "style", style.DefaultStyle.Key(), i18n.Text("The style -render draws the map in. Valid values are: %s", strings.Join(keys, ", ")))
+	keys = make([]string, len(overlay.Overlays))
+	for i, one := range overlay.Overlays {
+		keys[i] = one.Key()
+	}
+	flagSet.StringVar(&opts.Overlays, "overlays", DefaultOverlays, i18n.Text("The overlays -render draws over the map, as a `list` separated by commas, which may be empty. Valid values are: %s", strings.Join(keys, ", ")))
 	flagSet.IntVar(&opts.Size, "size", 2048, i18n.Text("The width in `pixels` of the image -render writes"))
 	flagSet.BoolVar(&opts.Stats, "stats", false, i18n.Text("Have -render report on the world it generated"))
 	return runmode.Mode{
@@ -98,6 +108,16 @@ func Render(opts *Options, files []string, stats io.Writer) error {
 	look, known := style.ExtractStyle(opts.Style)
 	if !known {
 		return errs.New(i18n.Text("unknown style %q", opts.Style))
+	}
+	var which Overlays
+	for key := range strings.SplitSeq(opts.Overlays, ",") {
+		if key = strings.TrimSpace(key); key != "" {
+			kind, ok := overlay.ExtractOverlay(key)
+			if !ok {
+				return errs.New(i18n.Text("unknown overlay %q", key))
+			}
+			which = which.With(kind, true)
+		}
 	}
 	if opts.Size < 16 || opts.Size > 16384 {
 		return errs.New(i18n.Text("the size must be from %d to %d", 16, 16384))
@@ -141,9 +161,19 @@ func Render(opts *Options, files []string, stats io.Writer) error {
 
 	started = time.Now()
 	view := Fit(Equirectangular{}, opts.Size, opts.Size)
-	img := Raster(m, look, &view)
+	img, err := Picture(m, look, &view, which)
+	if err != nil {
+		return err
+	}
+	data, err := img.ToPNG(6)
+	if err != nil {
+		return err
+	}
 	drawn := time.Since(started)
-	if err = xos.WriteSafeFile(opts.Output, func(w io.Writer) error { return png.Encode(w, img) }); err != nil {
+	if err = xos.WriteSafeFile(opts.Output, func(w io.Writer) error {
+		_, writeErr := w.Write(data)
+		return writeErr
+	}); err != nil {
 		return errs.NewWithCause(opts.Output, err)
 	}
 

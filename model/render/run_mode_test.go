@@ -50,6 +50,7 @@ func TestRender(t *testing.T) {
 		files []string
 	}{
 		{name: "unknown style", opts: render.Options{Style: "nope", Size: 128}},
+		{name: "unknown overlay", opts: render.Options{Style: "plates", Overlays: "rivers,nope", Size: 128}},
 		{name: "too small", opts: render.Options{Style: "plates", Size: 8}},
 		{name: "file and seed", opts: render.Options{Style: "plates", Size: 128, Seed: "x"}, files: []string{file}},
 		{name: "two files", opts: render.Options{Style: "plates", Size: 128}, files: []string{file, file}},

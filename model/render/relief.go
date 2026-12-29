@@ -43,15 +43,22 @@ var (
 	}
 )
 
+// lakeColor is the color of a lake, whatever its depth.
+var lakeColor = color.RGBA{R: 98, G: 164, B: 214, A: 255}
+
 // elevationShader colors the sea by depth and the land by height, shaded as if lit from the northwest. The coast
 // follows the line where the height interpolated between cells crosses sea level.
 func elevationShader(m *gen.Map) shader {
 	light := hillshade(m)
+	lakes := lakeCover(m)
 	return func(s *sample) color.RGBA {
 		height := s.value(m.Elevation)
 		if height < 0 {
 			// The sea floor is shaded more faintly than the land.
 			return lit(ramp(seaStops, height), 1+0.35*(s.value(light)-1))
+		}
+		if s.value(lakes) > 0.5 {
+			return lakeColor
 		}
 		return lit(ramp(landStops, height), s.value(light))
 	}

@@ -79,6 +79,16 @@ var allEnums = []*enumInfo{
 		},
 	},
 	{
+		Pkg:  "model/enums/overlay",
+		Name: "overlay",
+		Desc: "identifies something that can be drawn over a rendered map",
+		Values: []*enumValue{
+			{Key: "rivers"},
+			{Key: "coastline"},
+			{Key: "graticule"},
+		},
+	},
+	{
 		Pkg:  "model/enums/level",
 		Name: "level",
 		Desc: "identifies a level of the world → continent → region → settlement hierarchy",

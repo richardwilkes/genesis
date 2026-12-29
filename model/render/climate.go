@@ -49,13 +49,14 @@ func temperatureShader(m *gen.Map) shader {
 	return layerShader(m, m.MeanTemperature, temperatureStops)
 }
 
-// layerShader colors each point by its value in a layer, shading the land by its relief and dimming the sea so that
-// the two can be told apart.
+// layerShader colors each point by its value in a layer, shading the land by its relief and dimming the sea and the
+// lakes so that land and water can be told apart.
 func layerShader(m *gen.Map, layer []float64, stops []stop) shader {
 	light := hillshade(m)
+	lakes := lakeCover(m)
 	return func(s *sample) color.RGBA {
 		c := ramp(stops, s.value(layer))
-		if s.value(m.Elevation) < 0 {
+		if s.value(m.Elevation) < 0 || s.value(lakes) > 0.5 {
 			return lit(c, 0.78)
 		}
 		return lit(c, s.value(light))

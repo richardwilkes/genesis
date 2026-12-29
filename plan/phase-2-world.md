@@ -22,7 +22,7 @@ Each task is one commit. Rendering comes early in the order so that every later 
 - [x] Climate: prevailing winds per season.
 - [x] Climate: precipitation per season, with orographic rain and rain shadow. Add the precipitation style.
 - [x] Hydrology stage: depression filling, flow, accumulation, rivers, lakes.
-- [ ] `model/render`: overlays for rivers, coastline and graticule.
+- [x] `model/render`: overlays for rivers, coastline and graticule.
 - [ ] Biomes stage: the biome enum and lookup table, elevation zones, ice and wetland rules. Add the biome style.
 - [ ] Partition stage: landmasses and continents with stable IDs.
 - [ ] `model/naming` and the names stage: one phonology per continent.
@@ -51,3 +51,8 @@ Each task is one commit. Rendering comes early in the order so that every later 
 - A lake is the outcome of a water balance. A deep hollow that gathers more runoff than its surface would evaporate
   fills to its rim and spills. One that gathers less holds a smaller lake with no outlet, or stays a dry hollow if it
   gathers almost nothing.
+- `-render` has an `-overlays` option, which the design did not list. It takes the overlays to draw as a list, and
+  defaults to the rivers and the coastline.
+- A river needs a drainage basin of 25,000 km² as well as a flow of 400 m³/s. Flow alone gave every cell of a
+  rain-soaked mountainside a short, straight river of its own.
+- The base layer draws the lakes, so that they show whether or not the coastline overlay is on.

@@ -164,7 +164,8 @@ There is no second binary. As GCS does for `-convert` and `-sync`, `model/render
 `runmode.Factories` from `init`, and `main` dispatches to it instead of starting the UI:
 
 ```
-genesis -render out.png [-seed text | file.genesis] [-node c2] [-style biome] [-size 2048] [-stats]
+genesis -render out.png [-seed text | file.genesis] [-node c2] [-style biome] [-overlays rivers,coastline]
+        [-size 2048] [-stats]
 ```
 
 ## App

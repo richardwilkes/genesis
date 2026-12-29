@@ -17,7 +17,7 @@ Each task is one commit and includes the tests named for its package in the desi
       (float, bounded integer, normal, shuffle). It satisfies `xrand.Randomizer`.
 - [x] `model/noise`: seeded 3D simplex noise, fBm, ridged noise and domain warp, with kernels written so FMA fusion
       cannot change results.
-- [ ] `model/sphere`: `Vec3`, lat/long conversion and great-circle distance.
+- [x] `model/sphere`: `Vec3`, lat/long conversion and great-circle distance.
 - [ ] `model/sphere`: the icosphere at a given level, with vertex IDs, neighbor lists, triangles and cell areas.
 - [ ] `model/sphere`: patch refinement. A set of parent cells plus a halo ring is subdivided further, and each new
       vertex records the parent edge it came from.

@@ -223,4 +223,4 @@ needs the real UI, and never call `t.Parallel`.
 4. `./genesis`: generate, pan and zoom, switch styles, check the hover readout, edit the seed and parameters, save and
    reopen a `.genesis` file, export an image, and open a continent in its own tab.
 5. Timing: world generation at level 7 takes about two seconds.
-6. `git status` is clean and `git remote -v` is empty at the end of each phase.
+6. `git status` is clean at the end of each phase.

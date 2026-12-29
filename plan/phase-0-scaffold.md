@@ -1,6 +1,6 @@
 # Phase 0: scaffold
 
-Status: not started
+Status: in progress
 
 Goal: a repository with the build tooling and conventions in place, and an app that opens an empty workspace window.
 
@@ -10,7 +10,7 @@ See [design.md](design.md) for the layout and conventions.
 
 Each task is one commit.
 
-- [ ] Confirm `go.mod` declares `module github.com/richardwilkes/genesis`, run `git init` on `main`, and commit
+- [x] Confirm `go.mod` declares `module github.com/richardwilkes/genesis`, run `git init` on `main`, and commit
       `go.mod` with `plan/`. Save the working agreements from [README.md](README.md) to Claude's project memory.
 - [ ] Add `.gitignore` (built binary, `go.work`, `go.work.sum`, logs, `issues*.md`), `LICENSE` (MPL 2.0, as
       `../gcs/LICENSE`) and a short `README.md`.
@@ -26,8 +26,10 @@ Each task is one commit.
 
 - `./build.sh -a` passes.
 - `./genesis` opens an empty window and quits cleanly; `./genesis -version` prints the version.
-- `git status` is clean and `git remote -v` is empty.
+- `git status` is clean.
 
 ## Notes and deviations
 
-None yet.
+- Rich initialized the repository, made the first commit (`go.mod`, `LICENSE` and `plan/`) and added the GitHub remote
+  himself. The "`git remote -v` is empty" criterion was therefore dropped here and from the design's verification list.
+  Claude still never pushes.

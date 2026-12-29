@@ -12,7 +12,7 @@ checklist, and [backlog.md](backlog.md) holds ideas that are not yet scheduled.
 
 | Phase                       | Deliverable                                                     | Status      |
 |-----------------------------|-----------------------------------------------------------------|-------------|
-| [0](phase-0-scaffold.md)    | Repository, build tooling, an app that opens an empty workspace | not started |
+| [0](phase-0-scaffold.md)    | Repository, build tooling, an app that opens an empty workspace | in progress |
 | [1](phase-1-foundations.md) | Enum generator, JSON I/O, seeds, noise, sphere mesh, spec       | not started |
 | [2](phase-2-world.md)       | World generation, rendering, the `-render` run mode             | not started |
 | [3](phase-3-app.md)         | Workspace, navigator, map and inspector dockables               | not started |
@@ -34,7 +34,7 @@ Made on 2026-12-28.
 | Settlements | Placed sites with type, population, traits, plus roads. Street-level city maps are a later phase |
 | Tracking    | The plan lives in `plan/` and is updated as work proceeds                                        |
 | Patterns    | GCS (`../gcs`) is the reference for general app patterns; maptics (`../maptics`) only for map UI |
-| Git         | Local repository; Claude commits as work lands. No remote and no push: those are Rich's          |
+| Git         | Claude commits as work lands. The GitHub remote and every push are Rich's                        |
 | Name        | The project and the app are "Genesis"                                                            |
 
 ## Naming
@@ -64,9 +64,7 @@ Made on 2026-12-28.
 ## How to resume
 
 1. Read this file, then [design.md](design.md), then the first phase file whose status is not `done`.
-2. In the first session after this directory was written, save the working agreements above to Claude's project
-   memory. They were kept here because memory is keyed by the folder path and the folder was renamed afterward.
-3. Work the phase's tasks in order. Check off each one, and record anything that differed from the plan under that
+2. Work the phase's tasks in order. Check off each one, and record anything that differed from the plan under that
    file's "Notes and deviations".
 
 ## Keeping the plan current

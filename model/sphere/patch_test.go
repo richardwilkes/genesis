@@ -93,3 +93,50 @@ func TestRefine(t *testing.T) {
 	finer := patch.Refine(inner, 0, 1)
 	c.True(requireMatchesWhole(t, finer, sphere.NewIcosphere(5)) >= len(inner))
 }
+
+func TestLineage(t *testing.T) {
+	c := check.New(t)
+	whole := sphere.NewIcosphere(4)
+	const levels = 3
+	patch := whole.Refine([]int32{0, 300, 301}, 1, levels)
+	lineage := patch.Lineage()
+	adjacent := func(a, b int32) bool {
+		return slices.Contains(whole.Neighbors(patch.Source[a]), patch.Source[b])
+	}
+	var inside, carried int
+	for i := range int32(len(patch.Pos)) {
+		corners := lineage.Corners[i]
+		weights := lineage.Weights[i]
+		var at sphere.Vec3
+		var total float64
+		used := 0
+		for k, corner := range corners {
+			if corner == sphere.NoVertex {
+				c.Equal(0.0, weights[k])
+				continue
+			}
+			// Every weight is a whole number of the steps that three levels of subdivision divide an edge into.
+			steps := weights[k] * (1 << levels)
+			c.True(steps >= 1 && steps == float64(int(steps)), "weight %v of vertex %d", weights[k], i)
+			c.True(k == 0 || corners[k-1] < corner, "corners %v of vertex %d", corners, i)
+			c.True(k == 0 || adjacent(corners[k-1], corner) && adjacent(corners[0], corner))
+			at = at.Add(patch.Pos[corner].Scale(weights[k]))
+			total += weights[k]
+			used++
+		}
+		c.Equal(1.0, total, "weights of vertex %d", i)
+		c.True(at.Normalize().AngleTo(patch.Pos[i]) < 1e-4, "vertex %d is not where its weights put it", i)
+		switch used {
+		case 1:
+			c.Equal(i, corners[0])
+			c.Equal(i, patch.Carried(patch.Source[i]))
+			carried++
+		case 3:
+			inside++
+		}
+	}
+	c.Equal(len(patch.Source), carried)
+	// Three levels of subdivision put 21 vertices inside each triangle.
+	c.Equal(21*len(patch.Tris)/(1<<(2*levels)), inside)
+	c.Equal(int32(sphere.NoVertex), patch.Carried(int32(len(whole.Pos)-1)))
+}

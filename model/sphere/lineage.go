@@ -1,0 +1,78 @@
+// Copyright (c) 2026 by Richard A. Wilkes. All rights reserved.
+//
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, version 2.0. If a copy of the MPL was not distributed with
+// this file, You can obtain one at http://mozilla.org/MPL/2.0/.
+//
+// This Source Code Form is "Incompatible With Secondary Licenses", as
+// defined by the Mozilla Public License, version 2.0.
+
+package sphere
+
+import "slices"
+
+// Lineage says where each vertex of a mesh lies among the vertices the mesh started with, which for a mesh made by
+// Refine are those carried over from the mesh it was made from.
+type Lineage struct {
+	// Corners holds, for each vertex, the starting vertices it lies among, lowest index first: itself if it is one of
+	// them, the two ends of the edge between them that it is on, or the three corners of the triangle of them that it
+	// is inside. Unused entries hold NoVertex.
+	Corners [][3]int32
+	// Weights holds the weight to give each corner's value to interpolate a value for the vertex. They sum to 1, and
+	// that of an unused corner is 0. They come from the subdivision alone, a vertex having the average of the weights
+	// of the two it was created midway between, so they are exact.
+	Weights [][3]float64
+}
+
+// Lineage returns the lineage of the mesh's vertices.
+func (m *Mesh) Lineage() *Lineage {
+	count := len(m.Pos)
+	l := &Lineage{
+		Corners: make([][3]int32, count),
+		Weights: make([][3]float64, count),
+	}
+	for i := range count {
+		corners := [3]int32{NoVertex, NoVertex, NoVertex}
+		var weights [3]float64
+		if m.Edge[i][0] == NoVertex {
+			corners[0] = int32(i)
+			weights[0] = 1
+		} else {
+			// Two vertices that share an edge lie in or on the same starting triangle, so between them they have no more
+			// than three corners.
+			used := 0
+			for _, end := range m.Edge[i] {
+				for k, corner := range l.Corners[end] {
+					if corner == NoVertex {
+						break
+					}
+					at := slices.Index(corners[:used], corner)
+					if at < 0 {
+						at = used
+						corners[at] = corner
+						used++
+					}
+					weights[at] += float64(l.Weights[end][k] / 2)
+				}
+			}
+			for a := 1; a < used; a++ {
+				for b := a; b > 0 && corners[b] < corners[b-1]; b-- {
+					corners[b], corners[b-1] = corners[b-1], corners[b]
+					weights[b], weights[b-1] = weights[b-1], weights[b]
+				}
+			}
+		}
+		l.Corners[i] = corners
+		l.Weights[i] = weights
+	}
+	return l
+}
+
+// Carried returns the vertex of a mesh made by Refine that was carried over from the given vertex of the mesh it was
+// made from, or NoVertex if that one was left out.
+func (m *Mesh) Carried(source int32) int32 {
+	if i, found := slices.BinarySearch(m.Source, source); found {
+		return int32(i)
+	}
+	return NoVertex
+}

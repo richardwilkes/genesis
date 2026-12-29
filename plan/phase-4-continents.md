@@ -36,7 +36,7 @@ Detailed on 2026-12-29, when the phase started.
 
 Each task is one commit. Tests are written with the stage they belong to.
 
-- [ ] `model/sphere`: the lineage of a refined mesh, which is the triangle of the mesh it was refined from that holds
+- [x] `model/sphere`: the lineage of a refined mesh, which is the triangle of the mesh it was refined from that holds
       each vertex and the vertex's weights there, and the lookup from a vertex of that mesh to where it was carried
       over.
 - [ ] `model/gen`: the continent pipeline, `Map.Parent`, and the refine stage, which makes the patch and its elevation.

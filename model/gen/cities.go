@@ -88,52 +88,7 @@ func cities(ctx *StageCtx) error {
 	mesh := m.Mesh
 	count := len(mesh.Pos)
 
-	// feeds holds how many people a square kilometer of each cell feeds, and worth what a city would make of the cell
-	// if the same number lived everywhere.
-	feeds := make([]float64, count)
-	worth := make([]float64, count)
-	parallel(count, func(start, end int) {
-		for i := start; i < end; i++ {
-			if m.Elevation[i] < 0 || m.Lake[i] != None {
-				continue
-			}
-			flow := m.Flow[i]
-			var steep float64
-			var lake, coast bool
-			for _, neighbor := range mesh.Neighbors(int32(i)) {
-				if m.Lake[neighbor] != None {
-					lake = true
-					continue
-				}
-				if m.Elevation[neighbor] < 0 {
-					coast = true
-				} else {
-					flow = max(flow, m.Flow[neighbor])
-				}
-				km := mesh.Pos[neighbor].Sub(mesh.Pos[i]).Length() * kmPerRadian
-				steep = max(steep, math.Abs(max(m.Elevation[neighbor], 0)-m.Elevation[i])/km)
-			}
-			level := 1 / (1 + steep*steep/(citySteep*citySteep))
-			warm := smoothstep((m.MeanTemperature[i] - cityCold) / (cityMild - cityCold))
-			wet := smoothstep((m.AnnualPrecipitation[i] - cityDry) / (cityWet - cityDry))
-			if m.Flow[i] >= cityStream {
-				wet = max(wet, cityWatered+(1-cityWatered)*riverWorth(m.Flow[i]))
-			}
-			feeds[i] = cityDensity * warm * wet * level
-			if m.Region[i] == None {
-				continue
-			}
-			water := riverWorth(flow)
-			if lake {
-				water = max(water, cityLake)
-			}
-			worth[i] = cityInland + cityWater*water
-			if coast {
-				worth[i] += cityHarbor
-			}
-			worth[i] *= level
-		}
-	})
+	feeds, worth := habitat(m, func(cell int) bool { return m.Region[cell] != None })
 	if err := ctx.Canceled(); err != nil {
 		return err
 	}
@@ -247,6 +202,59 @@ func cities(ctx *StageCtx) error {
 		m.Cities[i].ID = "s" + strconv.Itoa(len(region.Cities))
 	}
 	return nil
+}
+
+// habitat returns how many people a square kilometer of each cell feeds, which goes by its warmth, its water and its
+// slope, and what a town would make of each cell that counts as a place for one if the same number of people lived
+// everywhere: more on a river, a lake or the coast, and on level ground. Both are 0 for the sea and the lakes.
+func habitat(m *Map, counts func(cell int) bool) (feeds, worth []float64) {
+	mesh := m.Mesh
+	count := len(mesh.Pos)
+	feeds = make([]float64, count)
+	worth = make([]float64, count)
+	parallel(count, func(start, end int) {
+		for i := start; i < end; i++ {
+			if m.Elevation[i] < 0 || m.Lake[i] != None {
+				continue
+			}
+			flow := m.Flow[i]
+			var steep float64
+			var lake, coast bool
+			for _, neighbor := range mesh.Neighbors(int32(i)) {
+				if m.Lake[neighbor] != None {
+					lake = true
+					continue
+				}
+				if m.Elevation[neighbor] < 0 {
+					coast = true
+				} else {
+					flow = max(flow, m.Flow[neighbor])
+				}
+				km := mesh.Pos[neighbor].Sub(mesh.Pos[i]).Length() * kmPerRadian
+				steep = max(steep, math.Abs(max(m.Elevation[neighbor], 0)-m.Elevation[i])/km)
+			}
+			level := 1 / (1 + steep*steep/(citySteep*citySteep))
+			warm := smoothstep((m.MeanTemperature[i] - cityCold) / (cityMild - cityCold))
+			wet := smoothstep((m.AnnualPrecipitation[i] - cityDry) / (cityWet - cityDry))
+			if m.Flow[i] >= cityStream {
+				wet = max(wet, cityWatered+(1-cityWatered)*riverWorth(m.Flow[i]))
+			}
+			feeds[i] = cityDensity * warm * wet * level
+			if !counts(i) {
+				continue
+			}
+			water := riverWorth(flow)
+			if lake {
+				water = max(water, cityLake)
+			}
+			worth[i] = cityInland + cityWater*water
+			if coast {
+				worth[i] += cityHarbor
+			}
+			worth[i] *= level
+		}
+	})
+	return feeds, worth
 }
 
 // riverWorth returns how much a river with the given flow does for a city or for the land beside it, from 0 for one

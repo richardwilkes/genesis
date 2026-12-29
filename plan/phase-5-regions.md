@@ -14,9 +14,9 @@ See [design.md](design.md): "Continent and region stages" and "Spec and override
   continent's.
 - Unlike a continent, a region has land beyond its edge. A river that enters it brings the water that the continent's
   map has it carrying there.
-- The region's settlements include its continent's cities, which keep their cells, names, numbers and populations. The
-  rest are placed as the cities were, tier by tier, each tier closer together and smaller than the one before, and
-  numbered after the cities. The region's population is the one its continent's map gives it.
+- The region's settlements include its continent's cities, which keep their names, numbers and populations. The rest
+  are placed as the cities were, each smaller than the one before and closer to its neighbors, and numbered after the
+  cities. The region's population is the one its continent's map gives it.
 - The spec can add a settlement at a latitude and longitude, remove one and rename one.
 - Roads join each settlement to those near it by the cheapest way over the land, and the busier a road the higher its
   class.
@@ -28,7 +28,7 @@ See [design.md](design.md): "Continent and region stages" and "Spec and override
 - [x] `model/gen`: a region's map through its biomes: refine its patch from the continent's mesh, bring the climate
       down, and drain it with the continent's lakes, rivers and larger streams held to their places and the water that
       enters from beyond its edge let in. `-render -node c1/r1` draws it.
-- [ ] `model/gen`: settlements. How many people each cell feeds, from its warmth, water and slope; the tiers of
+- [x] `model/gen`: settlements. How many people each cell feeds, from its warmth, water and slope; the tiers of
       settlement, their spacing and their rank-size populations; the continent's cities kept as they are; a type and
       the traits of its site for each.
 - [ ] `model/spec` and `model/gen`: settlement overrides: add one at a place, remove one and rename one.
@@ -68,5 +68,15 @@ one region afresh leaves the others as they were.
   go on, that had put specks of land that a continent's regions then took as islands. A region no longer takes the
   cells at the edge of its continent's map, which are not whole. A test of the region's map found it: a region could
   not be refined whole.
+- A city does not keep the cell that the continent's map has it in. That map is too coarse to say more than which of
+  its cells a city is in, and the middle of that cell is often several kilometers from the river or the shore that
+  the city is there for. The city takes the best site about that cell or one of those beside it.
+- There are no tiers of settlement. A place's size falls smoothly with its rank, and how far it keeps others away
+  falls with its size, which gives the same pattern of few large places far apart and many small ones between them
+  without a table of tiers. A place is a town from 5,000 people.
+- Only the best site about each of the continent's cells can be taken, which makes the choosing take a tenth of a
+  second and keeps places a few kilometers apart at the least.
+- The towns and villages of the regions looked at hold 5 to 8% of the region's people, and all but a few of them
+  stand on a river, a lake or the coast.
 - The relief shading of a region is rougher than that of the continent's map around it, since the same slopes are
   seen closer. It is left for the visual review.

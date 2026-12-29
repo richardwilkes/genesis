@@ -89,6 +89,9 @@ type Map struct {
 	Region []int32
 	// Cities holds the major cities of a continent, largest first. Only a continent's map has them.
 	Cities []City
+	// Settlements holds the places of a region where people live: its continent's cities that are in it, as they are
+	// numbered there, and then its towns and villages, largest first. Only a region's map has them.
+	Settlements []Settlement
 }
 
 // The seasons climate is worked out for, named for what the northern hemisphere has. The southern hemisphere has the

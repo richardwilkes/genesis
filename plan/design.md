@@ -168,9 +168,14 @@ backlog.
   largest first, so the largest city of `c2/r5` is `c2/r5/s1`.
 - Names: regions, cities and the lakes and rivers that the world's map lacks are named in the continent's language. A
   lake or river of the world's keeps its name. Whatever the map shows of another continent goes unnamed.
-- Region: refine again, then score cells for habitability (fertility, fresh water, harbors, river crossings, slope),
-  derive a population from carrying capacity, place settlements by tier with minimum spacing and a rank-size population
-  curve, honor the continent's cities and any pinned settlements, and route roads by least-cost path.
+- Region: refine again and fit the climate, water and biomes as for a continent, then place the settlements. The
+  continent's cities that are in the region come first, with the names, numbers and people they have there. The
+  continent's map places a city only to the nearest of its cells, so each takes the best site about that cell or one
+  beside it, which is on its river or shore. Towns and villages follow, sized by a rank-size curve from the region's
+  population that starts below its smallest city and stops at about 1,000 people or 300 places. Each takes the best
+  site left, worth what a city's site is worth but drawing on the people within some 25 km, and keeps other places
+  8 to 30 km away, the further the larger it is. A place of 5,000 people is a town. Each records whether its site is on
+  the coast, a lake or a river. Then honor any pinned settlements, and route roads by least-cost path.
 
 ## Rendering
 

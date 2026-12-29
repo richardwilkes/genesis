@@ -126,6 +126,16 @@ var allEnums = []*enumInfo{
 			{Key: "settlement"},
 		},
 	},
+	{
+		Pkg:  "model/enums/settlement",
+		Name: "kind",
+		Desc: "identifies how large a place where people live is",
+		Values: []*enumValue{
+			{Key: "village"},
+			{Key: "town"},
+			{Key: "city"},
+		},
+	},
 }
 
 func main() {

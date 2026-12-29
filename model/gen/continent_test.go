@@ -17,6 +17,7 @@ import (
 
 	"github.com/richardwilkes/genesis/model/enums/biome"
 	"github.com/richardwilkes/genesis/model/enums/level"
+	"github.com/richardwilkes/genesis/model/enums/settlement"
 	"github.com/richardwilkes/genesis/model/spec"
 	"github.com/richardwilkes/genesis/model/sphere"
 	"github.com/richardwilkes/toolbox/v3/check"
@@ -501,6 +502,111 @@ func TestCities(t *testing.T) {
 	share := shareOf(m, func(cell int) bool { return settled(cell) && byWater(cell) }) / shareOf(m, settled)
 	watered /= float64(len(m.Cities))
 	c.True(watered > 1.5*share, "%v of the cities are by water, and %v of the land", watered, share)
+}
+
+func TestSettlements(t *testing.T) {
+	c := check.New(t)
+	atlas := NewAtlas(smallWorld("hydrology"))
+	continent, err := atlas.Node(t.Context(), "c1", nil)
+	c.NoError(err)
+	at := slices.IndexFunc(continent.Regions, func(region Region) bool { return len(region.Cities) > 2 })
+	if at < 0 {
+		t.Fatal("no region has more than two cities")
+	}
+	region := &continent.Regions[at]
+	m, err := atlas.Node(t.Context(), spec.Path("c1").Child(region.ID), nil)
+	c.NoError(err)
+	mesh := m.Mesh
+	lineage := mesh.Lineage()
+	// One cell of the continent's map is about this far across.
+	spacing := icosahedronEdge / math.Pow(2, float64(continent.Mesh.Level)) * kmPerRadian
+
+	// The region's cities come first, as the continent's map has them, each within a cell of where it is there.
+	cities := len(region.Cities)
+	c.True(len(m.Settlements) > cities+10, "the region has %d settlements", len(m.Settlements))
+	moved := 0
+	smallest := math.MaxInt
+	inCities := 0
+	for k, index := range region.Cities {
+		city := &continent.Cities[index]
+		one := &m.Settlements[k]
+		c.Equal(Settlement{
+			ID:         city.ID,
+			Name:       city.Name,
+			Cell:       one.Cell,
+			City:       index,
+			Population: city.Population,
+			Kind:       settlement.City,
+			Traits:     one.Traits,
+		}, *one)
+		km := mesh.Pos[one.Cell].AngleTo(continent.Mesh.Pos[city.Cell]) * kmPerRadian
+		c.True(km < 2*spacing, "city %d is %v km from where the continent has it", k, km)
+		if one.Cell != mesh.Carried(city.Cell) {
+			moved++
+		}
+		smallest = min(smallest, city.Population)
+		inCities += city.Population
+	}
+	c.True(moved > 0, "no city found a better site than the middle of its cell")
+
+	// Every place is on the dry land of the region, none is near another, and what is said of its site is so.
+	byWater := func(cell int) bool {
+		return m.Flow[cell] >= cityStream || slices.ContainsFunc(mesh.Neighbors(int32(cell)), func(neighbor int32) bool {
+			return m.Elevation[neighbor] < 0 || m.Lake[neighbor] != None || m.Flow[neighbor] >= cityStream
+		})
+	}
+	inside := func(cell int) bool {
+		if m.Elevation[cell] < 0 || m.Lake[cell] != None || !mesh.Complete(int32(cell)) {
+			return false
+		}
+		var most float64
+		nearest := None
+		for k, corner := range lineage.Corners[cell] {
+			if corner != sphere.NoVertex && lineage.Weights[cell][k] > most {
+				most = lineage.Weights[cell][k]
+				nearest = int(mesh.Source[corner])
+			}
+		}
+		return continent.Region[nearest] == int32(at)
+	}
+	var watered float64
+	inTowns := 0
+	for i := range m.Settlements {
+		one := &m.Settlements[i]
+		c.Equal("s"+strconv.Itoa(i+1), one.ID)
+		if !inside(int(one.Cell)) {
+			t.Fatalf("settlement %d is not on the land of its region", i)
+		}
+		for k := range i {
+			if km := mesh.Pos[one.Cell].AngleTo(mesh.Pos[m.Settlements[k].Cell]) * kmPerRadian; km < settleNear {
+				t.Fatalf("settlements %d and %d are %v km apart", k, i, km)
+			}
+		}
+		c.Equal(one.Traits != 0, byWater(int(one.Cell)), "settlement %d has traits %b", i, one.Traits)
+		if one.Traits != 0 {
+			watered++
+		}
+		if i < cities {
+			continue
+		}
+		// The towns and villages are in order of size, and none is larger than a city.
+		inTowns += one.Population
+		c.Equal(None, int(one.City))
+		c.True(one.Population > 0 && one.Population <= smallest, "settlement %d has %d people", i, one.Population)
+		c.True(i == cities || one.Population <= m.Settlements[i-1].Population, "settlement %d is out of order", i)
+		kind := settlement.Village
+		if one.Population >= settleTown {
+			kind = settlement.Town
+		}
+		c.Equal(kind, one.Kind, "settlement %d has %d people", i, one.Population)
+	}
+	c.True(inTowns < region.Population-inCities, "%d people live in towns and villages, of the %d outside the cities",
+		inTowns, region.Population-inCities)
+
+	// Far more of the places are by water than of the land is.
+	share := shareOf(m, func(cell int) bool { return inside(cell) && byWater(cell) }) / shareOf(m, inside)
+	watered /= float64(len(m.Settlements))
+	c.True(watered > 1.5*share, "%v of the settlements are by water, and %v of the land", watered, share)
 }
 
 func TestContinentNames(t *testing.T) {

@@ -77,7 +77,9 @@ var pipelines = map[level.Level][]Stage{
 		Stage{Name: "cities", Run: cities},
 		Stage{Name: "names", Run: nameContinent},
 	),
-	level.Region: refined(refineRegion),
+	level.Region: append(refined(refineRegion),
+		Stage{Name: "settlements", Run: settlements},
+	),
 }
 
 // refined returns the stages that the map of every node below the world starts with: the given one, which refines its

@@ -13,7 +13,7 @@ Each task is one commit. Rendering comes early in the order so that every later 
 - [x] `model/gen`: `Stage`, `StageCtx`, `Map` and its layers, `Version`, and `Atlas.Node` with an in-memory cache,
       progress reporting and cancellation.
 - [x] Tectonics stage: plates, crust type, Euler poles, boundary classes.
-- [ ] `model/render`: the `Projection` interface, equirectangular and Lambert azimuthal equal-area.
+- [x] `model/render`: the `Projection` interface, equirectangular and Lambert azimuthal equal-area.
 - [ ] `model/render`: the software rasterizer and the style enum, starting with the plates style.
 - [ ] The `-render` run mode, registered through `runmode.Factories`.
 - [ ] Elevation stage: crust base level, boundary uplift and trenches, warped fBm, hotspots, sea level by percentile,

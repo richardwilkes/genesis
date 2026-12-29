@@ -1,0 +1,395 @@
+// Copyright (c) 2026 by Richard A. Wilkes. All rights reserved.
+//
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, version 2.0. If a copy of the MPL was not distributed with
+// this file, You can obtain one at http://mozilla.org/MPL/2.0/.
+//
+// This Source Code Form is "Incompatible With Secondary Licenses", as
+// defined by the Mozilla Public License, version 2.0.
+
+package gen
+
+import (
+	"math"
+	"slices"
+
+	"github.com/richardwilkes/genesis/model/sphere"
+)
+
+// None marks an index of a cell, a lake or a river that refers to nothing.
+const None = -1
+
+const (
+	// basinDepth is how far below its rim, in meters, the floor of a hollow in the land must lie to hold a lake.
+	// Shallower hollows have long since filled with sediment and become plains.
+	basinDepth = 150
+	// riverFlow is the least flow, in cubic meters a second, that counts as a river on a map of the world.
+	riverFlow = 400
+	// evaporationPerDegree is how much water open water gives up to the air in a year, in millimeters, for each degree
+	// Celsius of warmth above freezing.
+	evaporationPerDegree = 58.93
+	// hottest is the temperature, in degrees Celsius, above which more warmth evaporates no more water.
+	hottest = 30
+	// secondsPerYear turns a volume a year into a flow.
+	secondsPerYear = 365.25 * 24 * 3600
+	// flowPerRunoff is the flow, in cubic meters a second, that a millimeter of water a year makes when gathered from
+	// a steradian of the planet's surface.
+	flowPerRunoff = kmPerRadian * kmPerRadian * 1000 / secondsPerYear
+)
+
+// Lake is a body of fresh or salt water that lies on the land.
+type Lake struct {
+	// Cells holds the cells the lake covers, in ascending order.
+	Cells []int32
+	// Level is the height of the lake's surface above sea level, in meters.
+	Level float64
+	// Outlet is the lake cell that the lake spills from, or None if evaporation takes all the water that reaches it.
+	Outlet int32
+}
+
+// River is one river, from its source to where it ends.
+type River struct {
+	// Cells holds the cells the river runs through, from its source to the cell it ends in, which is a cell of the
+	// sea, of a lake or of the river it joins. A river that drains a lake starts at the lake's outlet.
+	Cells []int32
+	// Flow is how much water the river carries where it ends, in cubic meters a second.
+	Flow float64
+	// Into is the index in Map.Rivers of the river this one joins, or None if it ends in the sea or a lake.
+	Into int32
+}
+
+// hydrology works out where the rain that falls on the land goes. It fills the hollows in the land, with sediment where
+// they are shallow and with lakes where they are deep, so that every cell has a way down to the sea or to a lake. Then
+// it gathers each cell's runoff down those ways, and takes the largest flows as the rivers.
+func hydrology(ctx *StageCtx) error {
+	m := ctx.Map
+	mesh := m.Mesh
+	count := len(mesh.Pos)
+
+	// Let the sea rise over the land. The level it has to reach to cover a cell is the height of the lowest way out of
+	// there, and the neighbor the water arrives from is the way out.
+	level := make([]float64, count)
+	reached := make([]bool, count)
+	m.Downhill = make([]int32, count)
+	var coast []int32
+	for i, height := range m.Elevation {
+		m.Downhill[i] = None
+		if height >= 0 {
+			continue
+		}
+		reached[i] = true
+		if slices.ContainsFunc(mesh.Neighbors(int32(i)), func(neighbor int32) bool { return m.Elevation[neighbor] >= 0 }) {
+			coast = append(coast, int32(i))
+		}
+	}
+	order := flood(mesh, m.Elevation, coast, 0, reached, level, m.Downhill)
+	if err := ctx.Canceled(); err != nil {
+		return err
+	}
+	ctx.Progress(0.3)
+
+	// A cell that lies below the level the water reached is in a hollow. The deep parts of the hollows, where they
+	// thaw, may hold lakes, and the rest is leveled.
+	bed := slices.Clone(m.Elevation)
+	m.Lake = make([]int32, count)
+	for i := range m.Lake {
+		m.Lake[i] = None
+	}
+	var exits []int32
+	for _, cell := range order {
+		if !holdsWater(m, level, bed, cell) {
+			m.Elevation[cell] = level[cell]
+			continue
+		}
+		if m.Lake[cell] != None {
+			continue
+		}
+		// The first cell of a basin that the water reached is the one it would spill from.
+		basin := int32(len(exits))
+		exits = append(exits, cell)
+		m.Lake[cell] = basin
+		pending := []int32{cell}
+		for len(pending) > 0 {
+			last := len(pending) - 1
+			next := pending[last]
+			pending = pending[:last]
+			for _, neighbor := range mesh.Neighbors(next) {
+				if m.Lake[neighbor] == None && holdsWater(m, level, bed, neighbor) {
+					m.Lake[neighbor] = basin
+					pending = append(pending, neighbor)
+				}
+			}
+		}
+	}
+
+	// What the rain leaves behind runs off, and open water gives up more to the air than the land it covers would.
+	runoff := make([]float64, count)
+	loss := make([]float64, count)
+	parallel(count, func(start, end int) {
+		for i := start; i < end; i++ {
+			if bed[i] < 0 {
+				continue
+			}
+			demand := evaporationDemand(m, i)
+			rain := m.AnnualPrecipitation[i]
+			evaporated := landEvaporation(rain, demand)
+			runoff[i] = (rain - evaporated) * mesh.Area[i] * flowPerRunoff
+			loss[i] = (demand - evaporated) * mesh.Area[i] * flowPerRunoff
+		}
+	})
+
+	// Gather the runoff downhill, taking the cells from the highest way out to the lowest so that each has all the
+	// water from above before it passes it on. A basin gathers the water that reaches any of its cells, and passes on
+	// from its exit whatever would be left once it was full.
+	m.Flow = make([]float64, count)
+	gathered := make([]float64, len(exits))
+	lost := make([]float64, len(exits))
+	for _, cell := range slices.Backward(order) {
+		m.Flow[cell] += runoff[cell]
+		basin := m.Lake[cell]
+		if basin == None {
+			if down := m.Downhill[cell]; bed[down] >= 0 {
+				m.Flow[down] += m.Flow[cell]
+			}
+			continue
+		}
+		gathered[basin] += m.Flow[cell]
+		lost[basin] += loss[cell]
+		if cell != exits[basin] {
+			continue
+		}
+		if spilled := gathered[basin] - lost[basin]; spilled > 0 {
+			m.Flow[m.Downhill[cell]] += spilled
+		}
+	}
+	if err := ctx.Canceled(); err != nil {
+		return err
+	}
+	ctx.Progress(0.6)
+
+	// Settle what each basin holds.
+	members := make([][]int32, len(exits))
+	for _, cell := range order {
+		if basin := m.Lake[cell]; basin != None {
+			members[basin] = append(members[basin], cell)
+		}
+	}
+	for basin, cells := range members {
+		exit := exits[basin]
+		if spilled := gathered[basin] - lost[basin]; spilled > 0 {
+			// The lake is full to the rim, and what it does not lose leaves by its exit.
+			lake := Lake{Cells: cells, Level: level[exit], Outlet: exit}
+			for _, cell := range cells {
+				m.Lake[cell] = int32(len(m.Lakes))
+				m.Elevation[cell] = lake.Level
+				if cell != exit {
+					m.Downhill[cell] = None
+					m.Flow[cell] = 0
+				}
+			}
+			m.Flow[exit] = spilled
+			slices.Sort(lake.Cells)
+			m.Lakes = append(m.Lakes, lake)
+			continue
+		}
+		settleBasin(m, cells, bed, gathered[basin], loss, level, reached)
+	}
+	ctx.Progress(0.8)
+
+	m.Rivers = traceRivers(m, riverFlow)
+	return nil
+}
+
+// holdsWater reports whether a cell is in a part of a hollow that is deep enough to hold a lake and warm enough to
+// thaw.
+func holdsWater(m *Map, level, bed []float64, cell int32) bool {
+	if bed[cell] < 0 || level[cell]-bed[cell] <= basinDepth {
+		return false
+	}
+	for season := range m.Temperature {
+		if m.Temperature[season][cell] > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// settleBasin deals with a basin that loses more water to the air than reaches it, and so never fills. The water
+// gathers in the lowest part of the basin and spreads until it loses as much as arrives. The rest of the basin stays
+// dry and drains to that lake.
+func settleBasin(m *Map, cells []int32, bed []float64, arriving float64, loss, level []float64, reached []bool) {
+	// Let water rise from the lowest point of the basin to find the order in which the cells would be covered.
+	lowest := cells[0]
+	for _, cell := range cells {
+		reached[cell] = false
+		m.Lake[cell] = None
+		if bed[cell] < bed[lowest] || (bed[cell] == bed[lowest] && cell < lowest) {
+			lowest = cell
+		}
+	}
+	level[lowest] = bed[lowest]
+	reached[lowest] = true
+	m.Downhill[lowest] = None
+	order := append([]int32{lowest}, flood(m.Mesh, bed, []int32{lowest}, bed[lowest], reached, level, m.Downhill)...)
+
+	// A cell is covered if the water can keep at least half of it wet, and the lowest cell if there is enough to make a
+	// river.
+	var lake Lake
+	var lost float64
+	for i, cell := range order {
+		if lost+loss[cell]/2 > arriving && (i > 0 || arriving < riverFlow) {
+			break
+		}
+		lost += loss[cell]
+		lake.Cells = append(lake.Cells, cell)
+		lake.Level = level[cell]
+	}
+	wet := len(lake.Cells)
+	for _, cell := range order[:wet] {
+		m.Lake[cell] = int32(len(m.Lakes))
+		m.Elevation[cell] = lake.Level
+		m.Downhill[cell] = None
+		m.Flow[cell] = 0
+	}
+	// So far each cell's flow holds only its own runoff and what reaches it from outside the basin.
+	for _, cell := range slices.Backward(order[wet:]) {
+		m.Elevation[cell] = level[cell]
+		if down := m.Downhill[cell]; down != None && m.Lake[down] == None {
+			m.Flow[down] += m.Flow[cell]
+		}
+	}
+	if wet > 0 {
+		lake.Outlet = None
+		slices.Sort(lake.Cells)
+		m.Lakes = append(m.Lakes, lake)
+	}
+}
+
+// flood lets water rise from the source cells, which stand at the given level, over the cells it has not yet reached,
+// and returns those cells in the order it reaches them. For each one it sets level to the height the water has to
+// stand at to get there, which is no lower than the cell itself, and toward to the neighbor the water arrives from.
+func flood(mesh *sphere.Mesh, height []float64, sources []int32, from float64, reached []bool, level []float64, toward []int32) []int32 {
+	var order []int32
+	var queue cellQueue
+	for _, source := range sources {
+		queue.push(from, source, 1)
+	}
+	for queue.len() > 0 {
+		item := queue.pop()
+		if item.tag == 0 {
+			order = append(order, item.cell)
+		}
+		for _, neighbor := range mesh.Neighbors(item.cell) {
+			if reached[neighbor] {
+				continue
+			}
+			reached[neighbor] = true
+			level[neighbor] = max(height[neighbor], item.key)
+			toward[neighbor] = item.cell
+			queue.push(level[neighbor], neighbor, 0)
+		}
+	}
+	return order
+}
+
+// evaporationDemand returns how much water the air over a cell would take up in a year, in millimeters, if there were
+// no end of water for it to take.
+func evaporationDemand(m *Map, cell int) float64 {
+	var warmth float64
+	for season := range m.Temperature {
+		warmth += min(max(m.Temperature[season][cell], 0), hottest)
+	}
+	return evaporationPerDegree * warmth / SeasonCount
+}
+
+// landEvaporation returns how much of a year's rain goes back into the air from the land it falls on, given how much
+// the air would take if it could. Dry land gives back nearly all its rain, and wet land nearly all the air asks for.
+func landEvaporation(rain, demand float64) float64 {
+	if demand <= 0 || rain <= 0 {
+		return 0
+	}
+	ratio := rain / demand
+	return rain / math.Sqrt(1+ratio*ratio)
+}
+
+// traceRivers returns the rivers that the cells with at least the given flow make up, largest first. Where rivers meet,
+// the larger carries on and the smaller ends.
+func traceRivers(m *Map, least float64) []River {
+	count := len(m.Flow)
+	// The river that carries on through a cell is the largest of those that run into it.
+	feeder := make([]int32, count)
+	for i := range feeder {
+		feeder[i] = None
+	}
+	dry := func(cell int32) bool { return m.Elevation[cell] >= 0 && m.Lake[cell] == None }
+	for i := range int32(count) {
+		down := m.Downhill[i]
+		if m.Flow[i] < least || down == None || !dry(down) {
+			continue
+		}
+		if feeder[down] == None || m.Flow[i] > m.Flow[feeder[down]] {
+			feeder[down] = i
+		}
+	}
+	var rivers []River
+	owner := make([]int32, count)
+	for i := range int32(count) {
+		if m.Flow[i] < least || feeder[i] != None || m.Elevation[i] < 0 {
+			continue
+		}
+		river := River{Cells: []int32{i}, Into: None}
+		cell := i
+		for {
+			owner[cell] = int32(len(rivers))
+			river.Flow = m.Flow[cell]
+			down := m.Downhill[cell]
+			if down == None {
+				break
+			}
+			river.Cells = append(river.Cells, down)
+			if !dry(down) {
+				break
+			}
+			if feeder[down] != cell {
+				// Record the cell for now, and look up the river that owns it once every river has been traced.
+				river.Into = down
+				break
+			}
+			cell = down
+		}
+		rivers = append(rivers, river)
+	}
+	for i := range rivers {
+		if rivers[i].Into != None {
+			rivers[i].Into = owner[rivers[i].Into]
+		}
+	}
+
+	// Put the largest first, keeping track of where each river went.
+	order := make([]int32, len(rivers))
+	for i := range order {
+		order[i] = int32(i)
+	}
+	slices.SortFunc(order, func(a, b int32) int {
+		switch {
+		case rivers[a].Flow > rivers[b].Flow:
+			return -1
+		case rivers[a].Flow < rivers[b].Flow:
+			return 1
+		default:
+			return int(rivers[a].Cells[0] - rivers[b].Cells[0])
+		}
+	})
+	place := make([]int32, len(rivers))
+	sorted := make([]River, len(rivers))
+	for to, from := range order {
+		place[from] = int32(to)
+		sorted[to] = rivers[from]
+	}
+	for i := range sorted {
+		if sorted[i].Into != None {
+			sorted[i].Into = place[sorted[i].Into]
+		}
+	}
+	return sorted
+}

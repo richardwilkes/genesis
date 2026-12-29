@@ -189,6 +189,8 @@ func Render(opts *Options, files []string, stats io.Writer) error {
 		if sea > 0 {
 			fmt.Fprintf(stats, "sea:         %.0f mm a year\n", seaRain/sea)
 		}
+		fmt.Fprintf(stats, "lakes:       %d\n", len(m.Lakes))
+		fmt.Fprintf(stats, "rivers:      %d\n", len(m.Rivers))
 		fmt.Fprintf(stats, "generated:   %v\n", generated.Round(time.Millisecond))
 		for _, one := range timings {
 			fmt.Fprintf(stats, "  %-14s %v\n", one.stage+":", one.took.Round(time.Millisecond))

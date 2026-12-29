@@ -54,6 +54,18 @@ type Map struct {
 	Precipitation [SeasonCount][]float64
 	// AnnualPrecipitation holds the rain and snow that falls on each cell over the year, in millimeters of water.
 	AnnualPrecipitation []float64
+	// Downhill holds the cell that each cell's water runs to. It is None for a cell of the sea, for a cell of a lake
+	// other than the lake's outlet, and for a dry hollow that the little water that reaches it never leaves.
+	Downhill []int32
+	// Flow holds how much water runs through each cell of the land, in cubic meters a second. For a lake's outlet that
+	// is what the lake spills, and it is 0 for the rest of the lake and for the sea.
+	Flow []float64
+	// Lake holds the index in Lakes of the lake each cell is part of, or None.
+	Lake []int32
+	// Lakes holds the lakes.
+	Lakes []Lake
+	// Rivers holds the rivers, largest first.
+	Rivers []River
 }
 
 // The seasons climate is worked out for, named for what the northern hemisphere has. The southern hemisphere has the

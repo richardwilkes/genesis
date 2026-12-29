@@ -11,6 +11,7 @@ package gen
 
 import (
 	"math"
+	"slices"
 	"testing"
 
 	"github.com/richardwilkes/genesis/model/enums/boundary"
@@ -58,6 +59,95 @@ func averageOver(t *testing.T, m *Map, value func(cell int) float64, match func(
 		t.Fatal("no cells matched")
 	}
 	return sum / area
+}
+
+// checkDrainage fails the test unless the map's water runs downhill to the sea or a lake without any of it going
+// missing, and its lakes and rivers agree with that.
+func checkDrainage(t *testing.T, m *Map) {
+	t.Helper()
+	mesh := m.Mesh
+	count := int32(len(mesh.Pos))
+	dry := func(cell int32) bool { return m.Elevation[cell] >= 0 && m.Lake[cell] == None }
+	var runoff, accounted float64
+	for i := range count {
+		down := m.Downhill[i]
+		if m.Elevation[i] < 0 {
+			if down != None || m.Flow[i] != 0 || m.Lake[i] != None {
+				t.Fatalf("sea cell %d drains to %d, carries %v and is in lake %d", i, down, m.Flow[i], m.Lake[i])
+			}
+			continue
+		}
+		rain := m.AnnualPrecipitation[i]
+		own := (rain - landEvaporation(rain, evaporationDemand(m, int(i)))) * mesh.Area[i] * flowPerRunoff
+		runoff += own
+		switch {
+		case !dry(i):
+			// A lake keeps what reaches it, less what it spills.
+			accounted += own - m.Flow[i]
+			if (down != None) != (m.Lakes[m.Lake[i]].Outlet == i) {
+				t.Fatalf("lake cell %d drains to %d", i, down)
+			}
+		case down == None || !dry(down):
+			accounted += m.Flow[i]
+		case m.Flow[down] < m.Flow[i]:
+			t.Fatalf("cell %d carries %v but cell %d below it only %v", i, m.Flow[i], down, m.Flow[down])
+		}
+		steps := int32(0)
+		for at := i; m.Downhill[at] != None; steps++ {
+			next := m.Downhill[at]
+			if steps > count || !slices.Contains(mesh.Neighbors(at), next) || m.Elevation[next] > m.Elevation[at] {
+				t.Fatalf("the water of cell %d does not run downhill at cell %d", i, at)
+			}
+			at = next
+		}
+	}
+	if math.Abs(accounted-runoff) > 1e-9*runoff {
+		t.Errorf("%v runs off the land but %v reaches the sea, a lake or a dry hollow", runoff, accounted)
+	}
+
+	inLakes := 0
+	for i := range m.Lakes {
+		lake := &m.Lakes[i]
+		inLakes += len(lake.Cells)
+		for _, cell := range lake.Cells {
+			if m.Lake[cell] != int32(i) || m.Elevation[cell] != lake.Level {
+				t.Fatalf("cell %d of lake %d is in lake %d at %v, not %v", cell, i, m.Lake[cell], m.Elevation[cell], lake.Level)
+			}
+		}
+		if lake.Outlet != None && (!slices.Contains(lake.Cells, lake.Outlet) || !dry(m.Downhill[lake.Outlet])) {
+			t.Fatalf("lake %d does not spill onto dry land from cell %d", i, lake.Outlet)
+		}
+	}
+	marked := 0
+	for _, lake := range m.Lake {
+		if lake != None {
+			marked++
+		}
+	}
+	if marked != inLakes {
+		t.Errorf("%d cells are marked as lake but the lakes hold %d", marked, inLakes)
+	}
+
+	for i := range m.Rivers {
+		river := &m.Rivers[i]
+		if i > 0 && river.Flow > m.Rivers[i-1].Flow {
+			t.Fatalf("river %d is larger than the one before it", i)
+		}
+		last := len(river.Cells) - 1
+		for k, cell := range river.Cells[:last] {
+			if m.Downhill[cell] != river.Cells[k+1] || m.Flow[cell] < riverFlow {
+				t.Fatalf("river %d does not follow the water at cell %d", i, cell)
+			}
+		}
+		end := river.Cells[last]
+		if river.Into == None {
+			if dry(end) {
+				t.Fatalf("river %d ends on dry land at cell %d", i, end)
+			}
+		} else if into := m.Rivers[river.Into].Cells; !slices.Contains(into[:len(into)-1], end) {
+			t.Fatalf("river %d does not meet river %d at cell %d", i, river.Into, end)
+		}
+	}
 }
 
 // shareOf returns the share of the map's area taken up by the cells that match.
@@ -343,5 +433,75 @@ func TestPrecipitation(t *testing.T) {
 			leeward := averageOver(t, m, fall, func(cell int) bool { return climb(cell) < -20000 })
 			c.True(windward > 3*leeward, "in season %d rising air drops %v and sinking air %v", season, windward, leeward)
 		}
+	}
+}
+
+func TestHydrology(t *testing.T) {
+	m := generateThrough(t, smallWorld("hydrology"), "hydrology")
+	checkDrainage(t, m)
+	if len(m.Rivers) == 0 {
+		t.Error("the world has no rivers")
+	}
+}
+
+func TestLakes(t *testing.T) {
+	// The land is a cone that rises from a southern sea to the north pole, with a deep crater at its top that only the
+	// rain that falls into it reaches.
+	mesh := sphere.NewIcosphere(4)
+	inCrater := func(cell int32) bool { return mesh.Pos[cell].Z > 0.95 }
+	crater := 0
+	for i := range mesh.Pos {
+		if inCrater(int32(i)) {
+			crater++
+		}
+	}
+	for _, tc := range []struct {
+		name   string
+		rain   float64
+		lake   int
+		outlet bool
+	}{
+		{name: "wet", rain: 2000, lake: crater, outlet: true},
+		{name: "dry", rain: 300, lake: 1},
+		{name: "desert", rain: 100},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := check.New(t)
+			m := &Map{Mesh: mesh, Elevation: make([]float64, len(mesh.Pos)), AnnualPrecipitation: make([]float64, len(mesh.Pos))}
+			for season := range m.Temperature {
+				m.Temperature[season] = make([]float64, len(mesh.Pos))
+			}
+			for i, p := range mesh.Pos {
+				switch {
+				case p.Z < -0.5:
+					m.Elevation[i] = -1000
+				case inCrater(int32(i)):
+					m.Elevation[i] = 500 + 20000*(1-p.Z)
+				default:
+					m.Elevation[i] = 200 + 2000*(p.Z+0.5)
+				}
+				m.AnnualPrecipitation[i] = tc.rain
+				for season := range m.Temperature {
+					m.Temperature[season][i] = 20
+				}
+			}
+			c.NoError(hydrology(&StageCtx{Context: t.Context(), Map: m}))
+			checkDrainage(t, m)
+			if tc.lake == 0 {
+				c.Equal(0, len(m.Lakes))
+				return
+			}
+			c.Equal(1, len(m.Lakes))
+			lake := &m.Lakes[0]
+			c.Equal(tc.lake, len(lake.Cells))
+			c.True(inCrater(lake.Cells[0]), "the lake is outside the crater")
+			c.Equal(tc.outlet, lake.Outlet != None)
+			if tc.outlet {
+				// The lake fills the crater to its rim, and the river that drains it starts at the outlet.
+				c.True(lake.Level > 3000, "the lake stands at %v", lake.Level)
+				c.True(slices.ContainsFunc(m.Rivers, func(river River) bool { return river.Cells[0] == lake.Outlet }),
+					"no river drains the lake")
+			}
+		})
 	}
 }

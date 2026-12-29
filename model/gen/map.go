@@ -41,6 +41,8 @@ type Map struct {
 	// Closing holds how fast the plates on either side of a boundary cell approach each other, as a share of the
 	// fastest any plate moves. It is negative where they part, and 0 away from a boundary.
 	Closing []float64
+	// Elevation holds the height of each cell above sea level, in meters. It is negative under the sea.
+	Elevation []float64
 }
 
 // Plate is one tectonic plate, a rigid piece of the planet's surface that turns about a pole of its own.

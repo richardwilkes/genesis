@@ -72,6 +72,7 @@ var allEnums = []*enumInfo{
 		Name: "style",
 		Desc: "identifies what a rendered map shows",
 		Values: []*enumValue{
+			{Key: "elevation"},
 			{Key: "plates"},
 		},
 	},

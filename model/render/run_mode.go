@@ -151,6 +151,19 @@ func Render(opts *Options, files []string, stats io.Writer) error {
 		fmt.Fprintf(stats, "gen version: %d\n", gen.Version)
 		fmt.Fprintf(stats, "cells:       %d\n", len(m.Mesh.Pos))
 		fmt.Fprintf(stats, "plates:      %d\n", len(m.Plates))
+		var total, sea float64
+		lowest := m.Elevation[0]
+		highest := m.Elevation[0]
+		for i, height := range m.Elevation {
+			total += m.Mesh.Area[i]
+			if height < 0 {
+				sea += m.Mesh.Area[i]
+			}
+			lowest = min(lowest, height)
+			highest = max(highest, height)
+		}
+		fmt.Fprintf(stats, "ocean:       %.1f%%\n", 100*sea/total)
+		fmt.Fprintf(stats, "elevation:   %.0f m to %.0f m\n", lowest, highest)
 		fmt.Fprintf(stats, "generated:   %v\n", generated.Round(time.Millisecond))
 		for _, one := range timings {
 			fmt.Fprintf(stats, "  %-10s %v\n", one.stage+":", one.took.Round(time.Millisecond))

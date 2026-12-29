@@ -16,7 +16,7 @@ Each task is one commit. Rendering comes early in the order so that every later 
 - [x] `model/render`: the `Projection` interface, equirectangular and Lambert azimuthal equal-area.
 - [x] `model/render`: the software rasterizer and the style enum, starting with the plates style.
 - [x] The `-render` run mode, registered through `runmode.Factories`.
-- [ ] Elevation stage: crust base level, boundary uplift and trenches, warped fBm, hotspots, sea level by percentile,
+- [x] Elevation stage: crust base level, boundary uplift and trenches, warped fBm, hotspots, sea level by percentile,
       light erosion. Add the elevation style with hillshade.
 - [ ] Climate: temperature per season. Add the temperature style.
 - [ ] Climate: prevailing winds per season.

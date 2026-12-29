@@ -237,7 +237,7 @@ func formCrust(ctx *StageCtx, scores []float64, edge []int32) {
 			centers[i] = centers[i].Normalize()
 		}
 	}
-	fromEdge, _ := distanceFrom(mesh, edge)
+	fromEdge, _ := distanceFrom(mesh, edge, math.Inf(1), nil)
 	shape := noise.New(ctx.Seed.Derive("crust"))
 	warp := noise.Fractal{Octaves: 3, Frequency: 1.5, Lacunarity: 2, Gain: 0.5}
 	fractal := noise.Fractal{Octaves: 6, Frequency: 1.1, Lacunarity: 2, Gain: 0.55}

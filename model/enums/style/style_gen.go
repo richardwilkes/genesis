@@ -20,20 +20,22 @@ import (
 
 // Possible values.
 const (
-	Plates Style = iota
+	Elevation Style = iota
+	Plates
 )
 
 // DefaultStyle is the default value.
-const DefaultStyle Style = Plates
+const DefaultStyle Style = Elevation
 
 // FirstStyle is the first valid value.
-const FirstStyle Style = Plates
+const FirstStyle Style = Elevation
 
 // LastStyle is the last valid value.
 const LastStyle Style = Plates
 
 // Styles holds all possible values.
 var Styles = []Style{
+	Elevation,
 	Plates,
 }
 
@@ -51,6 +53,8 @@ func (enum Style) EnsureValid() Style {
 // Key returns the key used in serialization.
 func (enum Style) Key() string {
 	switch enum {
+	case Elevation:
+		return "elevation"
 	case Plates:
 		return "plates"
 	default:
@@ -61,6 +65,8 @@ func (enum Style) Key() string {
 // String implements fmt.Stringer.
 func (enum Style) String() string {
 	switch enum {
+	case Elevation:
+		return i18n.Text(`Elevation`)
 	case Plates:
 		return i18n.Text(`Plates`)
 	default:

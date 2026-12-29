@@ -17,8 +17,9 @@ import (
 )
 
 // distanceFrom returns each cell's distance over the mesh, in radians, from the nearest of the source cells, and which
-// source that is. Cells that cannot be reached from a source get an infinite distance and sphere.NoVertex.
-func distanceFrom(mesh *sphere.Mesh, sources []int32) (distance []float64, nearest []int32) {
+// source that is. The search goes no further than limit, and when group is not nil, stays among the cells that have
+// the same group as the source it started from. Cells it does not reach get an infinite distance and sphere.NoVertex.
+func distanceFrom(mesh *sphere.Mesh, sources []int32, limit float64, group []int32) (distance []float64, nearest []int32) {
 	distance = make([]float64, len(mesh.Pos))
 	nearest = make([]int32, len(mesh.Pos))
 	for i := range distance {
@@ -37,8 +38,11 @@ func distanceFrom(mesh *sphere.Mesh, sources []int32) (distance []float64, neare
 		distance[item.cell] = item.key
 		nearest[item.cell] = item.tag
 		for _, neighbor := range mesh.Neighbors(item.cell) {
-			if nearest[neighbor] == sphere.NoVertex {
-				queue.push(item.key+mesh.Pos[item.cell].Sub(mesh.Pos[neighbor]).Length(), neighbor, item.tag)
+			if nearest[neighbor] != sphere.NoVertex || (len(group) != 0 && group[neighbor] != group[item.cell]) {
+				continue
+			}
+			if key := item.key + mesh.Pos[item.cell].Sub(mesh.Pos[neighbor]).Length(); key <= limit {
+				queue.push(key, neighbor, item.tag)
 			}
 		}
 	}

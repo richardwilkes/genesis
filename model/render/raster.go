@@ -70,7 +70,8 @@ func Raster(m *gen.Map, look style.Style, view *View) *image.RGBA {
 
 // shaders holds the function that makes the shader for a map in each style.
 var shaders = map[style.Style]func(m *gen.Map) shader{
-	style.Plates: platesShader,
+	style.Elevation: elevationShader,
+	style.Plates:    platesShader,
 }
 
 func shaderFor(m *gen.Map, look style.Style) shader {

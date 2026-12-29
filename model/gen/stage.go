@@ -60,6 +60,7 @@ func (c *StageCtx) Canceled() error {
 var pipelines = map[level.Level][]Stage{
 	level.World: {
 		{Name: "tectonics", Run: tectonics},
+		{Name: "elevation", Run: elevation},
 	},
 }
 

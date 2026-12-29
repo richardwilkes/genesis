@@ -123,3 +123,39 @@ func TestTectonics(t *testing.T) {
 		})
 	}
 }
+
+func TestElevation(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		ocean float64
+	}{
+		{name: "defaults", ocean: 0.7},
+		{name: "mostly land", ocean: 0.2},
+		{name: "mostly ocean", ocean: 0.95},
+		{name: "no ocean", ocean: 0},
+		{name: "all ocean", ocean: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := check.New(t)
+			s := smallWorld("elevation")
+			s.World.OceanFraction = new(tc.ocean)
+			m := generateThrough(t, s, "elevation")
+			ocean := shareOf(m, func(cell int) bool { return m.Elevation[cell] < 0 })
+			c.True(math.Abs(ocean-tc.ocean) < 0.001, "the ocean covers %v", ocean)
+
+			lowest := math.Inf(1)
+			highest := math.Inf(-1)
+			for _, height := range m.Elevation {
+				lowest = min(lowest, height)
+				highest = max(highest, height)
+			}
+			c.True(highest-lowest < 20000, "from %v to %v", lowest, highest)
+			if tc.ocean == 0.7 {
+				// Plate boundaries must have built mountains well above the continents and trenches well below the
+				// ocean floor.
+				c.True(highest > 4000 && highest < 9500, "the highest point is %v", highest)
+				c.True(lowest < -6000 && lowest > -11000, "the lowest point is %v", lowest)
+			}
+		})
+	}
+}

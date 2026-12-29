@@ -43,3 +43,43 @@ func hsl(hue, saturation, lightness float64) color.RGBA {
 func channel(v float64) uint8 {
 	return uint8(min(max(v, 0), 1)*255 + 0.5)
 }
+
+// stop is a color at a point along a ramp.
+type stop struct {
+	at    float64
+	color color.RGBA
+}
+
+// ramp returns the color at v along a series of stops given in rising order, blending between the two stops around it.
+// Values beyond either end take the color of that end.
+func ramp(stops []stop, v float64) color.RGBA {
+	if v <= stops[0].at {
+		return stops[0].color
+	}
+	for i := 1; i < len(stops); i++ {
+		if v > stops[i].at {
+			continue
+		}
+		from := stops[i-1]
+		to := stops[i]
+		share := (v - from.at) / (to.at - from.at)
+		blend := func(a, b uint8) uint8 {
+			return uint8(float64(a) + (float64(b)-float64(a))*share + 0.5)
+		}
+		return color.RGBA{
+			R: blend(from.color.R, to.color.R),
+			G: blend(from.color.G, to.color.G),
+			B: blend(from.color.B, to.color.B),
+			A: 255,
+		}
+	}
+	return stops[len(stops)-1].color
+}
+
+// lit returns the color scaled in brightness by light, where 1 leaves it unchanged.
+func lit(c color.RGBA, light float64) color.RGBA {
+	scale := func(v uint8) uint8 {
+		return uint8(min(float64(v)*light, 255) + 0.5)
+	}
+	return color.RGBA{R: scale(c.R), G: scale(c.G), B: scale(c.B), A: c.A}
+}

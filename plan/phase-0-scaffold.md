@@ -18,7 +18,7 @@ Each task is one commit.
       plus a pointer to `plan/`.
 - [x] Add `.golangci.yml` and `build.sh`, adapted from `../gcs`. Keep the generate, build, format, lint, test and race
       options; leave out packaging and translation extraction.
-- [ ] Add `early` (`Configure` sets the names in the README's naming table), `runmode` (`Mode`, `Factories`) and a
+- [x] Add `early` (`Configure` sets the names in the README's naming table), `runmode` (`Mode`, `Factories`) and a
       `main.go` that dispatches run modes and otherwise opens an empty workspace window with the standard menus.
 - [ ] Get `./build.sh -a` clean.
 
@@ -36,5 +36,8 @@ Each task is one commit.
 - `build.sh` keeps only the options the task lists. Beyond packaging and translation extraction, it also leaves out
   GCS's cross-compilation target, distribution build, headless API build and `go.work` handling. `-r` runs the whole
   suite under `-race` instead of GCS's `TestRace` wrappers, and the generate step is skipped until `cmd/enumgen` exists.
+- `ux` holds just enough for an empty window: `StartOptions`, `SetupMenuBar` with unison's standard menus and
+  `InitWorkspace` with an empty dock. About is disabled and files named on the command line are ignored until phase 3
+  adds the about window and the `.genesis` file type.
 - The copyright header's year is checked with goheader's `{{YEAR-RANGE}}`, so from 2027 on new and edited files carry
   `2026-<current year>`.

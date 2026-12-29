@@ -32,12 +32,14 @@ var (
 	_ FileBackedDockable = &WorldDockable{}
 	_ KeyedDockable      = &WorldDockable{}
 	_ closeObserver      = &WorldDockable{}
+	_ MapDockable        = &WorldDockable{}
 )
 
 // WorldDockable is the document for a world. It owns the world's spec.
 type WorldDockable struct {
 	unison.Panel
 	spec      *spec.Spec
+	editor    specEditor // What changes the spec
 	mapView   *MapView
 	generator generator
 	status    *generationPanel
@@ -67,16 +69,36 @@ func newWorldDockable(s *spec.Spec, filePath string) *WorldDockable {
 		path: filePath,
 	}
 	d.Self = d
+	d.editor = specEditor{
+		spec: s,
+		undo: unison.NewUndoManager(maxUndoEdits, func(err error) { errs.Log(err) }),
+		changed: func() {
+			UpdateTitleForDockable(d)
+			d.Regenerate()
+			documentsChanged()
+		},
+	}
 	d.savedData = d.data()
 	d.SetLayout(&unison.FlexLayout{Columns: 1})
 	d.addContent()
-	d.InstallCmdHandlers(SaveItemID, func(_ any) bool {
-		// Saving a world from another version of the generator records that it is now a world of this one.
-		return d.path == "" || d.Modified() || d.spec.GenVersion != gen.Version
-	}, func(_ any) { d.Save(false) })
-	d.InstallCmdHandlers(SaveAsItemID, unison.AlwaysEnabled, func(_ any) { d.Save(true) })
+	installSaveHandlers(d.AsPanel(), func() *WorldDockable { return d })
 	d.Regenerate()
 	return d
+}
+
+// installSaveHandlers has the panel carry out the save commands on the world, which may be nil.
+func installSaveHandlers(p *unison.Panel, world func() *WorldDockable) {
+	p.InstallCmdHandlers(SaveItemID, func(_ any) bool {
+		d := world()
+		return d != nil && d.needsSave()
+	}, func(_ any) { world().Save(false) })
+	p.InstallCmdHandlers(SaveAsItemID, func(_ any) bool { return world() != nil }, func(_ any) { world().Save(true) })
+}
+
+// needsSave returns true if saving the world would do anything.
+func (d *WorldDockable) needsSave() bool {
+	// Saving a world from another version of the generator records that it is now a world of this one.
+	return d.path == "" || d.Modified() || d.spec.GenVersion != gen.Version || Workspace.Inspector.pending()
 }
 
 // addContent adds the toolbar, the map and the status row. The map can take the keyboard focus, which is needed for
@@ -175,7 +197,7 @@ func newStretchLabel(height float32) *unison.Label {
 }
 
 // Regenerate generates the world from the spec as it is now and shows the result once it is ready, abandoning any
-// generation that is already running. Call it after each change to the spec.
+// generation that is already running.
 func (d *WorldDockable) Regenerate() {
 	atlas := gen.NewAtlas(d.spec)
 	d.generator.start(func(ctx context.Context, progress gen.Progress) (*gen.Map, error) {
@@ -193,6 +215,21 @@ func (d *WorldDockable) generated(m *gen.Map, err error) {
 	d.status.clear()
 	d.mapView.SetMap(m)
 	documentsChanged()
+}
+
+// World implements MapDockable.
+func (d *WorldDockable) World() *WorldDockable {
+	return d
+}
+
+// NodePath implements MapDockable.
+func (d *WorldDockable) NodePath() spec.Path {
+	return spec.WorldPath
+}
+
+// MapView implements MapDockable.
+func (d *WorldDockable) MapView() *MapView {
+	return d.mapView
 }
 
 // OpenNode brings the document to the front if the path is that of the world. Nothing else can be opened yet.
@@ -259,6 +296,7 @@ func (d *WorldDockable) MayAttemptClose() bool {
 
 // AttemptClose implements unison.TabCloser.
 func (d *WorldDockable) AttemptClose() bool {
+	Workspace.Inspector.commit()
 	if !attemptSaveIfModified(d) {
 		return false
 	}
@@ -273,6 +311,7 @@ func (d *WorldDockable) BackingFilePath() string {
 
 // Save implements FileBackedDockable.
 func (d *WorldDockable) Save(saveAs bool) bool {
+	Workspace.Inspector.commit()
 	filePath := d.path
 	if saveAs || filePath == "" {
 		var initialDir string

@@ -14,7 +14,9 @@ import (
 	"strings"
 
 	"github.com/richardwilkes/genesis/model/enums/biome"
+	"github.com/richardwilkes/genesis/model/enums/level"
 	"github.com/richardwilkes/genesis/model/gen"
+	"github.com/richardwilkes/genesis/model/spec"
 	"github.com/richardwilkes/genesis/model/sphere"
 	"github.com/richardwilkes/toolbox/v3/i18n"
 	"github.com/richardwilkes/toolbox/v3/xstrings"
@@ -120,4 +122,16 @@ func latLonText(p sphere.Vec3) string {
 		lonText = i18n.Text("%.1f° E", lon)
 	}
 	return latText + ", " + lonText
+}
+
+// findContinent returns the continent of the world's map that the path addresses, or nil if there is none.
+func findContinent(m *gen.Map, path spec.Path) *gen.Continent {
+	if m != nil && path.Level() == level.Continent {
+		for i := range m.Continents {
+			if m.Continents[i].ID == path.ID() {
+				return &m.Continents[i]
+			}
+		}
+	}
+	return nil
 }

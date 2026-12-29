@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/richardwilkes/genesis/model/settings"
+	"github.com/richardwilkes/genesis/model/spec"
 	"github.com/richardwilkes/toolbox/v3/errs"
 	"github.com/richardwilkes/toolbox/v3/xos"
 	"github.com/richardwilkes/unison"
@@ -26,6 +27,7 @@ const (
 	fileDockKeyPrefix = "file:"
 
 	defaultNavigatorWidth = 300
+	defaultInspectorWidth = 320
 	minWorkspaceFrameSize = 100
 )
 
@@ -35,8 +37,12 @@ var Workspace struct {
 	TopDock      *unison.Dock
 	Navigator    *Navigator
 	DocumentDock *DocumentDock
-	pendingFiles []string // Files to open once ready is true
-	ready        bool     // True once the layout has been restored
+	Inspector    *Inspector
+	// activeContainer is the document container that last had the keyboard focus. It may no longer be in the dock.
+	activeContainer *unison.DockContainer
+	activeDocument  unison.Dockable // What ActiveDocument last returned to followActiveDocument
+	pendingFiles    []string        // Files to open once ready is true
+	ready           bool            // True once the layout has been restored
 }
 
 // KeyedDockable is a unison.Dockable that can be put back where it was when the workspace's layout is restored.
@@ -44,6 +50,17 @@ type KeyedDockable interface {
 	unison.Dockable
 	// DockKey returns the key to record the dockable under, or an empty string if it should not be restored.
 	DockKey() string
+}
+
+// MapDockable is a document that shows the map of one node of a world.
+type MapDockable interface {
+	unison.Dockable
+	// World returns the document of the world that the node is part of, which is this one if it is the world itself.
+	World() *WorldDockable
+	// NodePath returns the path of the node.
+	NodePath() spec.Path
+	// MapView returns the view of the map.
+	MapView() *MapView
 }
 
 // closeObserver is a unison.Dockable that needs to know when it has been closed.
@@ -59,11 +76,22 @@ func InitWorkspace(wnd *unison.Window) {
 	Workspace.TopDock = unison.NewDock()
 	Workspace.Navigator = NewNavigator()
 	Workspace.DocumentDock = NewDocumentDock()
+	Workspace.Inspector = NewInspector()
+	Workspace.activeContainer = nil
+	Workspace.activeDocument = nil
 	wnd.RegisterForDragTypes(unison.DockDragTypes()...)
 	wnd.SetContent(Workspace.TopDock)
 	Workspace.TopDock.DockTo(Workspace.Navigator, nil, side.Left)
 	Workspace.TopDock.DockTo(Workspace.DocumentDock, unison.Ancestor[*unison.DockContainer](Workspace.Navigator),
 		side.Right)
+	Workspace.TopDock.DockTo(Workspace.Inspector, unison.Ancestor[*unison.DockContainer](Workspace.DocumentDock),
+		side.Right)
+	Workspace.TopDock.FocusChangeInHierarchyCallback = func(from, to *unison.Panel) {
+		Workspace.TopDock.DefaultFocusChangeInHierarchy(from, to)
+		if followActiveDocument() {
+			Workspace.Inspector.sync()
+		}
+	}
 	wnd.AllowCloseCallback = isWorkspaceAllowedToClose
 	wnd.WillCloseCallback = workspaceWillClose
 	// Some platforms don't resize a window immediately, and the layout can only be restored at the final size.
@@ -84,6 +112,8 @@ func InitWorkspace(wnd *unison.Window) {
 func finishInit() {
 	Workspace.Window.ResizedCallback = nil
 	Workspace.TopDock.RootDockLayout().SetDividerPosition(defaultNavigatorWidth)
+	layout := Workspace.TopDock.RootDockLayout().FindLayout(unison.Ancestor[*unison.DockContainer](Workspace.Inspector))
+	layout.SetDividerPosition(max(layout.DividerMaximum()-defaultInspectorWidth, 0))
 	xos.SafeCall(restoreDockState, func(err error) { slog.Warn("unable to restore the workspace", "error", err) })
 	Workspace.ready = true
 	files := Workspace.pendingFiles
@@ -96,21 +126,44 @@ func finishInit() {
 // title, spec or map has changed.
 func documentsChanged() {
 	Workspace.Navigator.sync()
+	followActiveDocument()
+	Workspace.Inspector.sync()
+}
+
+// followActiveDocument has the navigator select what the active document shows if another document has become the
+// active one, in which case it returns true.
+func followActiveDocument() bool {
+	if dc := focusedDocumentContainer(); dc != nil {
+		Workspace.activeContainer = dc
+	}
+	d := ActiveDocument()
+	if d == Workspace.activeDocument {
+		return false
+	}
+	Workspace.activeDocument = d
+	if md, ok := d.(MapDockable); ok {
+		Workspace.Navigator.follow(md)
+	}
+	return true
 }
 
 // restoreDockState puts the docks back the way they were when the workspace was last closed, reopening the files that
 // were open, and returns the focus to the document that had it.
 func restoreDockState() {
 	global := settings.Global()
-	// A layout that lacks either part would leave no way to get it back.
+	// A layout that lacks any of the parts, such as one from before there was an inspector, would leave no way to get
+	// it back.
 	keys := dockStateKeys(global.TopDockState)
-	if slices.Contains(keys, NavigatorDockKey) && slices.Contains(keys, DocumentsDockKey) {
+	if slices.Contains(keys, NavigatorDockKey) && slices.Contains(keys, DocumentsDockKey) &&
+		slices.Contains(keys, InspectorDockKey) {
 		global.TopDockState.Apply(Workspace.TopDock, func(key string) unison.Dockable {
 			switch key {
 			case NavigatorDockKey:
 				return Workspace.Navigator
 			case DocumentsDockKey:
 				return Workspace.DocumentDock
+			case InspectorDockKey:
+				return Workspace.Inspector
 			default:
 				return nil
 			}
@@ -173,6 +226,7 @@ func dockKeyFor(d unison.Dockable) string {
 // isWorkspaceAllowedToClose gives the user the chance to save each document with unsaved changes. Nothing is closed
 // until all of them have been dealt with, so canceling leaves the workspace as it was.
 func isWorkspaceAllowedToClose() bool {
+	Workspace.Inspector.commit()
 	all := AllDockables()
 	for _, d := range all {
 		if tc, ok := d.(unison.TabCloser); ok && !tc.MayAttemptClose() {
@@ -192,7 +246,7 @@ func isWorkspaceAllowedToClose() bool {
 	global.TopDockState = unison.NewDockState(Workspace.TopDock, dockKeyFor)
 	global.DocDockState = unison.NewDockState(Workspace.DocumentDock.Dock, dockKeyFor)
 	global.FocusedDockKey = ""
-	if d := ActiveDockable(); d != nil {
+	if d := ActiveDocument(); d != nil {
 		global.FocusedDockKey = dockKeyFor(d)
 	}
 	for _, d := range AllDockables() {
@@ -241,6 +295,34 @@ func ActiveDockable() unison.Dockable {
 	return nil
 }
 
+// ActiveDocument returns the current dockable of the document container that has the keyboard focus or, while the focus
+// is elsewhere, of the one that last had it. Returns nil if no documents are open.
+func ActiveDocument() unison.Dockable {
+	if dc := activeDocumentContainer(); dc != nil {
+		return dc.CurrentDockable()
+	}
+	return nil
+}
+
+// activeWorld returns the world that the active document shows some part of, or nil if there is none.
+func activeWorld() *WorldDockable {
+	if d, ok := ActiveDocument().(MapDockable); ok {
+		return d.World()
+	}
+	return nil
+}
+
+func activeDocumentContainer() *unison.DockContainer {
+	if dc := focusedDocumentContainer(); dc != nil {
+		return dc
+	}
+	// A container that is removed from its dock has its Dock cleared.
+	if dc := Workspace.activeContainer; dc != nil && dc.Dock == Workspace.DocumentDock.Dock {
+		return dc
+	}
+	return firstDocumentContainer()
+}
+
 func focusedDocumentContainer() *unison.DockContainer {
 	dc := unison.AncestorOrSelf[*unison.DockContainer](Workspace.Window.CurrentFocus())
 	if dc != nil && dc.Dock == Workspace.DocumentDock.Dock {
@@ -261,11 +343,7 @@ func firstDocumentContainer() *unison.DockContainer {
 // DisplayNewDockable adds the dockable to the document dock, beside the active document if there is one, and activates
 // it.
 func DisplayNewDockable(d unison.Dockable) {
-	dc := focusedDocumentContainer()
-	if dc == nil {
-		dc = firstDocumentContainer()
-	}
-	if dc != nil {
+	if dc := activeDocumentContainer(); dc != nil {
 		dc.Stack(d, -1)
 	} else {
 		Workspace.DocumentDock.DockTo(d, nil, side.Right)

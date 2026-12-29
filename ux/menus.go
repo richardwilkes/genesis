@@ -25,6 +25,8 @@ const (
 	CloseTabItemID
 	SaveItemID
 	SaveAsItemID
+	UndoItemID
+	RedoItemID
 	// RecentFileBaseItemID is the ID of the first recent file. Those after it follow on, so it must stay last.
 	RecentFileBaseItemID
 )
@@ -37,6 +39,7 @@ func SetupMenuBar(wnd *unison.Window) {
 			std.Menu().RemoveItem(std.Index())
 		}
 		setupFileMenu(bar.Menu(unison.FileMenuID))
+		setupEditMenu(bar.Menu(unison.EditMenuID))
 	})
 }
 
@@ -51,6 +54,13 @@ func setupFileMenu(m unison.Menu) {
 	m.InsertSeparator(i+1, false)
 	m.InsertItem(i+2, saveAction().NewMenuItem(f))
 	m.InsertItem(i+3, saveAsAction().NewMenuItem(f))
+}
+
+func setupEditMenu(m unison.Menu) {
+	f := m.Factory()
+	m.InsertItem(0, undoAction().NewMenuItem(f))
+	m.InsertItem(1, redoAction().NewMenuItem(f))
+	m.InsertSeparator(2, false)
 }
 
 func updateRecentFilesMenu(m unison.Menu) {

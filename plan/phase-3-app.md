@@ -18,7 +18,7 @@ Each task is one commit.
 - [x] `ux`: the dockable's toolbar, with the style popup, overlay toggles and zoom.
 - [x] `ux`: background generation with a progress display and cancel, returning results through `unison.InvokeTask`.
 - [x] `ux`: the navigator, listing open worlds and their continents.
-- [ ] `ux`: the inspector dockable, with the seed, a randomize button and the world parameters. Edits go through undo
+- [x] `ux`: the inspector dockable, with the seed, a randomize button and the world parameters. Edits go through undo
       and regenerate the map.
 - [ ] `ux`: opening a child node in its own tab. Until phase 4 a continent tab shows the world map framed on that
       continent through the local projection.
@@ -56,3 +56,19 @@ Each task is one commit.
   version.
 - The navigator lists the worlds in order of their titles rather than of their tabs, and gives each continent's ID in a
   second column. Unison's tables only treat the space bar as a double-click, so the navigator adds the Enter key.
+- The inspector is docked to the right of the documents. A saved layout from before it existed is dropped for the
+  default one.
+- The inspector follows the document that last had the focus, so it stays put while the focus is in the inspector or
+  the navigator. A document becoming active selects its row in the navigator, unless one of its continents already is,
+  and the selected row decides which node's overrides the inspector shows.
+- Text typed into the inspector becomes an edit with the Enter key, when its field loses the focus, and before a save
+  or close. Until then, Undo discards it. A number out of range is brought to the nearest limit.
+- A parameter given its default value has its override removed. Plates are the exception, since their default changes
+  with the seed.
+- The levels of detail offered are those that work with any continent and region levels the file gives, which the
+  inspector does not show.
+- Each edit holds a copy of the seed and overrides from before and after it. The rest of the spec is about the file, so
+  undoing past a save does not bring back an older `gen_version`.
+- Any edit regenerates the whole world, including a new name for a continent, which changes nothing else.
+- The world's own name can be overridden in the file, but is not shown anywhere, so the inspector leaves it out.
+- Until phase 4, generating a continent afresh only changes the names on it.

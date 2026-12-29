@@ -80,6 +80,69 @@ func saveAsAction() *unison.Action {
 		unison.KeyBinding{KeyCode: unison.KeyS, Modifiers: mod.Shift | mod.OSMenuCommand()})
 }
 
+// undoAction returns the action that undoes the last edit to the active world or, while something typed into the
+// inspector has yet to become an edit, discards that.
+func undoAction() *unison.Action {
+	return &unison.Action{
+		ID:         UndoItemID,
+		Title:      unison.CannotUndoTitle(),
+		KeyBinding: unison.KeyBinding{KeyCode: unison.KeyZ, Modifiers: mod.OSMenuCommand()},
+		EnabledCallback: func(action *unison.Action, _ any) bool {
+			mgr := activeUndoManager()
+			switch {
+			case mgr == nil:
+				action.Title = unison.CannotUndoTitle()
+				return false
+			case Workspace.Inspector.pending():
+				action.Title = i18n.Text("Undo Typing")
+				return true
+			default:
+				action.Title = mgr.UndoTitle()
+				return mgr.CanUndo()
+			}
+		},
+		ExecuteCallback: func(_ *unison.Action, _ any) {
+			if mgr := activeUndoManager(); mgr != nil && !Workspace.Inspector.revert() {
+				mgr.Undo()
+			}
+		},
+	}
+}
+
+// redoAction returns the action that redoes the edit to the active world that was last undone.
+func redoAction() *unison.Action {
+	return &unison.Action{
+		ID:         RedoItemID,
+		Title:      unison.CannotRedoTitle(),
+		KeyBinding: unison.KeyBinding{KeyCode: unison.KeyY, Modifiers: mod.OSMenuCommand()},
+		EnabledCallback: func(action *unison.Action, _ any) bool {
+			mgr := activeUndoManager()
+			if mgr == nil || Workspace.Inspector.pending() {
+				action.Title = unison.CannotRedoTitle()
+				return false
+			}
+			action.Title = mgr.RedoTitle()
+			return mgr.CanRedo()
+		},
+		ExecuteCallback: func(_ *unison.Action, _ any) {
+			if mgr := activeUndoManager(); mgr != nil && !Workspace.Inspector.pending() {
+				mgr.Redo()
+			}
+		},
+	}
+}
+
+// activeUndoManager returns the undo manager of the active world, wherever in the workspace the keyboard focus is, or
+// nil if there is no such world or the workspace isn't the active window.
+func activeUndoManager() *unison.UndoManager {
+	if unison.ActiveWindow() == Workspace.Window {
+		if world := activeWorld(); world != nil {
+			return world.editor.undo
+		}
+	}
+	return nil
+}
+
 // newFocusAction returns an action that is carried out by the command handlers of the panel with the keyboard focus or
 // of one of its ancestors.
 func newFocusAction(id int, title string, binding unison.KeyBinding) *unison.Action {

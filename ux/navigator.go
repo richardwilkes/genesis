@@ -10,8 +10,10 @@
 package ux
 
 import (
+	"github.com/richardwilkes/genesis/model/spec"
 	"github.com/richardwilkes/toolbox/v3/geom"
 	"github.com/richardwilkes/toolbox/v3/i18n"
+	"github.com/richardwilkes/toolbox/v3/tid"
 	"github.com/richardwilkes/unison"
 	"github.com/richardwilkes/unison/enums/align"
 	"github.com/richardwilkes/unison/enums/behavior"
@@ -43,6 +45,7 @@ func NewNavigator() *Navigator {
 	n.table.PreventUserColumnResize = true
 	n.table.ShowColumnDivider = false
 	n.table.DoubleClickCallback = n.openSelection
+	n.table.SelectionChangedCallback = func() { Workspace.Inspector.sync() }
 	n.table.KeyDownCallback = func(keyCode unison.KeyCode, mods mod.Modifiers, repeat bool) bool {
 		if (keyCode == unison.KeyReturn || keyCode == unison.KeyNumPadEnter) && mods&mod.NonSticky == 0 {
 			n.openSelection()
@@ -60,6 +63,7 @@ func NewNavigator() *Navigator {
 	})
 	n.SetLayout(&unison.FlexLayout{Columns: 1})
 	n.AddChild(scroll)
+	installSaveHandlers(n.AsPanel(), activeWorld)
 	return n
 }
 
@@ -76,6 +80,34 @@ func (n *Navigator) sync() {
 	n.table.SyncToModel()
 	n.table.PruneSelectionOfUndisclosedNodes()
 	n.table.SizeColumnsToFit(true)
+}
+
+// follow selects the row for what the document shows. The selection is left alone if the document is that of a world and
+// something in the world is already selected.
+func (n *Navigator) follow(d MapDockable) {
+	key := navigatorKey{world: d.World(), path: d.NodePath()}
+	if key.path == spec.WorldPath && n.selectedNode(key.world) != spec.WorldPath {
+		return
+	}
+	if n.rows.rows[key] == nil {
+		n.sync() // The document has only just been opened
+	}
+	row := n.rows.rows[key]
+	if row == nil {
+		return
+	}
+	n.table.DiscloseRow(row, false)
+	n.table.SetSelectionMap(map[tid.TID]bool{row.id: true})
+	n.table.ScrollRowIntoView(n.table.RowToIndex(row))
+}
+
+// selectedNode returns the path of the node of the world that is selected, or that of the world itself unless exactly
+// one is.
+func (n *Navigator) selectedNode(world *WorldDockable) spec.Path {
+	if rows := n.table.SelectedRows(false); len(rows) == 1 && rows[0].world == world {
+		return rows[0].path
+	}
+	return spec.WorldPath
 }
 
 func (n *Navigator) openSelection() {

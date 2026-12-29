@@ -111,6 +111,21 @@ func (m *MeshLevel) resolve() (world, continent, region int) {
 	return world, continent, region
 }
 
+// WorldRange returns the lowest and highest levels the world's maps may be given with the other overrides as they are.
+// Valid overrides always allow at least one level.
+func (m *MeshLevel) WorldRange() (low, high int) {
+	low, high = MaxWorldMeshLevel, MinWorldMeshLevel
+	with := *m
+	for level := MinWorldMeshLevel; level <= MaxWorldMeshLevel; level++ {
+		with.World = &level
+		if with.validate() == nil {
+			low = min(low, level)
+			high = max(high, level)
+		}
+	}
+	return low, high
+}
+
 func valueOr[T any](value *T, fallback T) T {
 	if value != nil {
 		return *value
@@ -118,8 +133,7 @@ func valueOr[T any](value *T, fallback T) T {
 	return fallback
 }
 
-// validate returns an error if a parameter is out of range. The mesh levels are checked as resolved, since a level that
-// was not given depends on the one above it.
+// validate returns an error if a parameter is out of range.
 func (w *World) validate() error {
 	for _, one := range []struct {
 		value *float64
@@ -141,7 +155,13 @@ func (w *World) validate() error {
 	if w.Plates != nil && (*w.Plates < MinPlates || *w.Plates > MaxPlates) {
 		return errs.New(i18n.Text("%s must be from %v to %v", "plates", MinPlates, MaxPlates))
 	}
-	world, continent, region := w.MeshLevel.resolve()
+	return w.MeshLevel.validate()
+}
+
+// validate returns an error if a level is out of range. The levels are checked as resolved, since one that was not given
+// depends on the one above it.
+func (m *MeshLevel) validate() error {
+	world, continent, region := m.resolve()
 	if world < MinWorldMeshLevel || world > MaxWorldMeshLevel {
 		return errs.New(i18n.Text("%s must be from %v to %v", "mesh_level.world", MinWorldMeshLevel, MaxWorldMeshLevel))
 	}

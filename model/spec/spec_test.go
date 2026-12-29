@@ -157,6 +157,28 @@ func TestParams(t *testing.T) {
 	}, s.Params())
 }
 
+func TestMeshLevelWorldRange(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		level spec.MeshLevel
+		low   int
+		high  int
+	}{
+		{name: "no overrides", low: 4, high: 9},
+		{name: "own override does not matter", level: spec.MeshLevel{World: new(5)}, low: 4, high: 9},
+		{name: "continent", level: spec.MeshLevel{Continent: new(10)}, low: 6, high: 9},
+		// The continent's level follows the world's, three levels finer.
+		{name: "region", level: spec.MeshLevel{Region: new(11)}, low: 4, high: 7},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := check.New(t)
+			low, high := tc.level.WorldRange()
+			c.Equal(tc.low, low)
+			c.Equal(tc.high, high)
+		})
+	}
+}
+
 // TestNodeSeed checks that a node's seed changes when it or a node that holds it is re-rolled, and at no other time.
 func TestNodeSeed(t *testing.T) {
 	c := check.New(t)

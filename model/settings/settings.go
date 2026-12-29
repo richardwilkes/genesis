@@ -54,7 +54,7 @@ type Settings struct {
 	LastDirs map[string]string `json:"last_dirs,omitempty"`
 	// WorkspaceFrame is where the workspace window was when it was last closed.
 	WorkspaceFrame *geom.Rect `json:"workspace_frame,omitzero"`
-	// TopDockState is the layout of the navigator and the document dock.
+	// TopDockState is the layout of the navigator, the document dock and the inspector.
 	TopDockState *unison.DockState `json:"top_dock_state,omitzero"`
 	// DocDockState is the layout of the documents within the document dock.
 	DocDockState *unison.DockState `json:"doc_dock_state,omitzero"`

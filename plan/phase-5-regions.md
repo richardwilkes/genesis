@@ -1,6 +1,6 @@
 # Phase 5: regions and settlements
 
-Status: in progress
+Status: done
 
 Goal: opening a region generates its own finer map with settlements and the roads between them.
 
@@ -147,3 +147,20 @@ four: deserts, a polar coast, an archipelago, river plains and mountains.
   detail the region's map adds to a shore that is nearly level, and it is not seen at the size a tab opens at.
 - Left alone: the plates style draws a region from the world's map, as it does a continent, which leaves nearly all
   of one region a single color.
+
+## Verification
+
+- Step 1: `./build.sh -a` passes.
+- Steps 2 and 3: `-render` with `-node c1/r3` drew a region of the seeds "demo" and "alpha" twice in each of the five
+  styles, and the two files of each pair are the same byte for byte. A world file with only the seed gives the file
+  that `-seed` does, and so does one that generates another region afresh. One that generates the region itself
+  afresh, one that adds a town to it, one that removes its largest city and one that changes the world's share of
+  ocean each give a different one.
+- Step 4: the headless tests in `ux/workspace_test.go` open a region's tab, wait for its map, read the line below it,
+  rename the region, generate it afresh, close its tab and open it again, and add, change and remove settlements
+  from the map's menu and the inspector, in a session without a screen. The application itself was not run for this
+  phase.
+- Step 6: `git status` is clean.
+- A region of the seed "demo" of 2.8 million cells generates in about two seconds once its continent has: refining it
+  takes 0.55 s, its climate 0.07 s, its hydrology 0.43 s, its settlements 0.13 s and its roads 0.9 s. The largest, of
+  3.7 million cells, takes 0.75 s to refine and 0.2 s for its roads.

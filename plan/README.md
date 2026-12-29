@@ -17,10 +17,11 @@ checklist, and [backlog.md](backlog.md) holds ideas that are not yet scheduled.
 | [2](phase-2-world.md)       | World generation, rendering, the `-render` run mode             | done        |
 | [3](phase-3-app.md)         | Workspace, navigator, map and inspector dockables               | done        |
 | [4](phase-4-continents.md)  | Continent refinement, regions, major cities                     | done        |
-| [5](phase-5-regions.md)     | Region refinement, settlements, roads                           | in progress |
+| [5](phase-5-regions.md)     | Region refinement, settlements, roads                           | done        |
 
-Phases 0–3 were built first, and Rich reviewed the world-level output on 2026-12-29. Phase 4 followed, and Rich has yet
-to review its continents. Phase 5 is under way.
+Phases 0–3 were built first, and Rich reviewed the world-level output on 2026-12-29. Phases 4 and 5 followed, and Rich
+has yet to review their continents and regions. No further phase is planned: what comes next is to be chosen from the
+[backlog](backlog.md).
 
 ## Decisions
 
@@ -63,7 +64,8 @@ Made on 2026-12-28.
 
 ## How to resume
 
-1. Read this file, then [design.md](design.md), then the first phase file whose status is not `done`.
+1. Read this file, then [design.md](design.md), then the first phase file whose status is not `done`. If every phase
+   is done, agree with Rich which item of the [backlog](backlog.md) becomes the next phase.
 2. Work the phase's tasks in order. Check off each one, and record anything that differed from the plan under that
    file's "Notes and deviations".
 

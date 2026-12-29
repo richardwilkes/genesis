@@ -1,6 +1,6 @@
 # Phase 2: world generation and rendering
 
-Status: in progress
+Status: done
 
 Goal: a complete world-level map, written to PNG from the command line.
 
@@ -27,7 +27,7 @@ Each task is one commit. Rendering comes early in the order so that every later 
 - [x] Partition stage: landmasses and continents with stable IDs.
 - [x] `model/naming` and the names stage: one phonology per continent.
 - [x] Determinism tests, a golden hash per stage, and the invariants listed under "Tests" in the design.
-- [ ] Visual review: render every style for several seeds, tune the stages, and record what was changed below.
+- [x] Visual review: render every style for several seeds, tune the stages, and record what was changed below.
 
 ## Done when
 
@@ -66,3 +66,28 @@ Each task is one commit. Rendering comes early in the order so that every later 
 - The invariants were written with the stages they belong to: the drainage checks with hydrology, one continent for
   every land cell with partition, and the effect of a reroll with names, which is all a continent's reroll changes
   until phase 4. The golden digests are recorded for arm64 only, and the test skips on an architecture that has none.
+
+### Visual review
+
+Every style was rendered for the seeds "demo", "gamma" and "alpha" at each step, and the stages were tuned as they
+landed rather than in one pass at the end. What the review changed:
+
+- Tectonics: plates grow at closer rates and against rougher resistance, so that no plate engulfs its neighbors, and a
+  boundary's class comes from the motion across a wider stretch of it, so that it no longer flickers from cell to cell.
+- Elevation: peaks above 4,000 m are squeezed toward 5,000 m, which brought the highest from 10–14 km to 6–7 km.
+- Temperature: the difference between equator and pole was raised and its curve steepened, since the middle and high
+  latitudes were too cold.
+- Precipitation: the rates at which air takes up and drops moisture were halved, so that it carries twice as far
+  inland, the storm track was widened toward the poles, and the air's capacity for moisture was made to grow more
+  slowly with warmth. Together these wet the continental interiors and the high latitudes, which had been deserts.
+- Hydrology: rivers need a drainage basin as well as a flow, as noted above.
+- Biomes: the sea is shown as frozen where it averages below -9 °C rather than -5 °C, which moved the edge of the ice
+  from about 65° of latitude to about 72°.
+
+What the review left as it is, for Rich to judge:
+
+- The sea's temperature and rain depend almost only on latitude, since there are no ocean currents. The edge of the
+  sea ice is therefore nearly straight.
+- Rivers cross leveled plains in straight runs, and radiate from the wettest peaks.
+- A world has 4 to 9 continents, some of them small, because the plates break the land up more than Earth's do.
+- Generating a world at mesh level 7 takes about half a second, against the two seconds the design allowed.

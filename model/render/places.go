@@ -38,8 +38,10 @@ const (
 	cityRadiusLimit = 5.5
 	cityLarger      = 50000
 	cityGrowth      = 4
-	// cityOutline is the width of the line around a city's mark.
+	// cityOutline is the width of the line around a city's mark, and citySpace the least space between two marks. A
+	// city whose mark would come nearer than that to the mark of a larger one is left out.
 	cityOutline = 1.1
+	citySpace   = 2
 	// labelSize is the size of the letters of a name, labelHalo the width of the pale edge that sets them off from the
 	// map, and labelGap the space between a mark and its name.
 	labelSize = 9
@@ -207,8 +209,8 @@ func traceBorders(m *gen.Map) [][]sphere.Vec3 {
 	return lines
 }
 
-// drawCities marks each of a continent's cities, larger the more people it has, and names as many as there is room
-// to, the largest first.
+// drawCities marks a continent's cities, larger the more people they have, and names them, the largest first. A city
+// whose mark there is no room for is left out, as is a name that there is no room for.
 func drawCities(canvas *unison.Canvas, m *gen.Map, view *View) {
 	if m = placed(m); m == nil || len(m.Cities) == 0 {
 		return
@@ -236,6 +238,12 @@ func drawCities(canvas *unison.Canvas, m *gen.Map, view *View) {
 			radius += cityRadiusStep
 		}
 		radius = min(radius, cityRadiusLimit) * size
+		if slices.ContainsFunc(marks, func(other mark) bool {
+			apart := at.at.Sub(other.at)
+			return math.Hypot(float64(apart.X), float64(apart.Y)) < float64(radius+other.radius+citySpace*size)
+		}) {
+			continue
+		}
 		marks = append(marks, mark{name: city.Name, at: at.at, radius: radius})
 		taken = append(taken, geom.NewRect(at.at.X-radius, at.at.Y-radius, 2*radius, 2*radius))
 	}

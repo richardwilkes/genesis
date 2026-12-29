@@ -151,3 +151,5 @@ Each task is one commit. Tests are written with the stage they belong to.
   closed stays in memory. The largest continent of the seed "demo" takes roughly 300 MB.
 - The readout names a city when the mouse is within 6 points of it. `render.Finder`, which finds a point in a map
   and the maps above it as the rasterizer does, is exported for the readout to use.
+- A city whose mark would touch that of a larger city is left out, so that a map of a small scale shows the largest
+  cities rather than a crowd of marks. The line below the map still names it.

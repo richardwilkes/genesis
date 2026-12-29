@@ -12,6 +12,7 @@ package render_test
 import (
 	"image"
 	"math"
+	"slices"
 	"testing"
 
 	"github.com/richardwilkes/genesis/model/enums/overlay"
@@ -206,9 +207,9 @@ func TestContinentOverlays(t *testing.T) {
 	c.NoError(err)
 	continent := &m.Parent.Continents[0]
 	view := render.Frame(continent.Center, continent.Radius, 512)
-	plain := picture(t, m, &view, 0)
 	// changed returns the pixels that an overlay draws on.
 	changed := func(view *render.View, kind overlay.Overlay) [][2]int {
+		plain := picture(t, m, view, 0)
 		drawn := picture(t, m, view, render.NewOverlays(kind))
 		var pixels [][2]int
 		for py := range view.Height {
@@ -262,37 +263,49 @@ func TestContinentOverlays(t *testing.T) {
 		}
 	}
 
-	// Each city is marked where it is, and nothing is drawn further from a city than its name reaches.
-	spots := make([][2]float64, len(m.Cities))
-	for i := range m.Cities {
-		x, y, ok := view.Projection.Forward(m.Mesh.Pos[m.Cities[i].Cell])
-		c.True(ok)
-		spots[i][0], spots[i][1] = view.Pixel(x, y)
-	}
-	marks := changed(&view, overlay.Cities)
-	marked := make(map[[2]int]bool, len(marks))
-	named := 0
-	for _, pixel := range marks {
-		marked[pixel] = true
-		near, beside := false, false
-		for _, spot := range spots {
-			dx := math.Abs(float64(pixel[0]) + 0.5 - spot[0])
-			dy := math.Abs(float64(pixel[1]) + 0.5 - spot[1])
-			near = near || dx < 110 && dy < 26
-			beside = beside || dx < 8 && dy < 8
+	// Each city is marked where it is, and nothing is drawn further from a city than its name reaches. On a map of so
+	// small a scale that the marks would crowd one another, a city too near a larger one is left out.
+	far := view
+	far.Scale /= 4
+	for _, shown := range []*render.View{&view, &far} {
+		spots := make([][2]float64, len(m.Cities))
+		for i := range m.Cities {
+			x, y, ok := shown.Projection.Forward(m.Mesh.Pos[m.Cities[i].Cell])
+			c.True(ok)
+			spots[i][0], spots[i][1] = shown.Pixel(x, y)
 		}
-		if !near {
-			t.Fatalf("pixel %d, %d is drawn on, far from any city", pixel[0], pixel[1])
+		marks := changed(shown, overlay.Cities)
+		marked := make(map[[2]int]bool, len(marks))
+		named := 0
+		for _, pixel := range marks {
+			marked[pixel] = true
+			near, beside := false, false
+			for _, spot := range spots {
+				dx := math.Abs(float64(pixel[0]) + 0.5 - spot[0])
+				dy := math.Abs(float64(pixel[1]) + 0.5 - spot[1])
+				near = near || dx < 110 && dy < 26
+				beside = beside || dx < 8 && dy < 8
+			}
+			if !near {
+				t.Fatalf("pixel %d, %d is drawn on, far from any city", pixel[0], pixel[1])
+			}
+			if !beside {
+				named++
+			}
 		}
-		if !beside {
-			named++
+		c.True(len(spots) > 0 && named > 0, "%d cities have %d pixels of names", len(spots), named)
+		hidden := 0
+		for i, spot := range spots {
+			if spot[0] < 0 || spot[1] < 0 || spot[0] >= float64(shown.Width) || spot[1] >= float64(shown.Height) ||
+				marked[[2]int{int(spot[0]), int(spot[1])}] {
+				continue
+			}
+			hidden++
+			c.True(slices.ContainsFunc(spots[:i], func(larger [2]float64) bool {
+				return math.Hypot(larger[0]-spot[0], larger[1]-spot[1]) < 13.5
+			}), "city %d is not marked", i)
 		}
-	}
-	c.True(len(spots) > 0 && named > 0, "%d cities have %d pixels of names", len(spots), named)
-	for i, spot := range spots {
-		if spot[0] >= 0 && spot[1] >= 0 && spot[0] < float64(view.Width) && spot[1] < float64(view.Height) {
-			c.True(marked[[2]int{int(spot[0]), int(spot[1])}], "city %d is not marked", i)
-		}
+		c.Equal(shown == &far, hidden > 0, "%d cities are left out", hidden)
 	}
 
 	// On a denser display, what is drawn is larger.

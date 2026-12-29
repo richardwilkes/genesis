@@ -16,7 +16,7 @@ Each task is one commit.
 - [x] `ux`: the `.genesis` file type, with New World, Open, Save and Save As.
 - [x] `ux`: the map dockable. Draw the rendered map, drag to pan, wheel to zoom, and show the hover readout.
 - [x] `ux`: the dockable's toolbar, with the style popup, overlay toggles and zoom.
-- [ ] `ux`: background generation with a progress display and cancel, returning results through `unison.InvokeTask`.
+- [x] `ux`: background generation with a progress display and cancel, returning results through `unison.InvokeTask`.
 - [ ] `ux`: the navigator, listing open worlds and their continents.
 - [ ] `ux`: the inspector dockable, with the seed, a randomize button and the world parameters. Edits go through undo
       and regenerate the map.
@@ -39,7 +39,6 @@ Each task is one commit.
 - A world that has never been saved goes by its seed, both in its tab and as the file name Save offers. As in GCS, one
   that has not been changed since it was created is closed without asking.
 - Canceling a save prompt while quitting leaves every document open, where GCS may have closed some by then.
-- Nothing warns yet when a file's `gen_version` differs from `gen.Version`. That belongs with background generation.
 - The map's overlays are drawn into the cached picture along with the base layer, on the goroutine that makes it, not
   each time the panel is drawn. Outlining the coasts of a world 2800 pixels wide took a tenth of a second when drawn by
   the CPU, and the panel is drawn each time the mouse moves.
@@ -50,3 +49,8 @@ Each task is one commit.
   under the mouse.
 - The style and overlays chosen in a toolbar are the defaults for every document opened afterward, whether new or from
   a file. The other documents that are already open keep theirs.
+- Progress is shown in the status row below the map. The last map stays up while its replacement is generated, and also
+  if that is canceled, in which case the row offers to generate it again.
+- A file whose `gen_version` differs from `gen.Version` opens with a notice above the map that can be dismissed. Opening
+  it does not count as a change, so closing it asks nothing, but Save is enabled, and any save records the current
+  version.

@@ -31,14 +31,18 @@ import (
 var (
 	_ FileBackedDockable = &WorldDockable{}
 	_ KeyedDockable      = &WorldDockable{}
+	_ closeObserver      = &WorldDockable{}
 )
 
 // WorldDockable is the document for a world. It owns the world's spec.
 type WorldDockable struct {
 	unison.Panel
-	spec    *spec.Spec
-	mapView *MapView
-	path    string // Empty until the world has been saved
+	spec      *spec.Spec
+	mapView   *MapView
+	generator generator
+	status    *generationPanel
+	notice    *unison.Panel // Shown while the file was saved by another version of the generator, until dismissed
+	path      string        // Empty until the world has been saved
 	// savedData is the spec as it was when created, loaded or last saved, in the form it is saved in.
 	savedData []byte
 }
@@ -66,58 +70,133 @@ func newWorldDockable(s *spec.Spec, filePath string) *WorldDockable {
 	d.savedData = d.data()
 	d.SetLayout(&unison.FlexLayout{Columns: 1})
 	d.addContent()
-	d.InstallCmdHandlers(SaveItemID, func(_ any) bool { return d.path == "" || d.Modified() },
-		func(_ any) { d.Save(false) })
+	d.InstallCmdHandlers(SaveItemID, func(_ any) bool {
+		// Saving a world from another version of the generator records that it is now a world of this one.
+		return d.path == "" || d.Modified() || d.spec.GenVersion != gen.Version
+	}, func(_ any) { d.Save(false) })
 	d.InstallCmdHandlers(SaveAsItemID, unison.AlwaysEnabled, func(_ any) { d.Save(true) })
-	d.generate()
+	d.Regenerate()
 	return d
 }
 
-// addContent adds the toolbar, the map and the status line. The map can take the keyboard focus, which is needed for commands
-// such as Save, since they are routed through the focus.
+// addContent adds the toolbar, the map and the status row. The map can take the keyboard focus, which is needed for
+// commands such as Save, since they are routed through the focus.
 func (d *WorldDockable) addContent() {
 	frame := render.Fit(render.Equirectangular{}, 2048, 1024)
 	global := settings.Global()
 	d.mapView = NewMapView(&frame, global.MapStyle, render.NewOverlays(global.MapOverlays...))
-	d.AddChild(newMapToolbar(d.mapView))
 	d.mapView.SetLayoutData(&unison.FlexLayoutData{
 		HAlign: align.Fill,
 		VAlign: align.Fill,
 		HGrab:  true,
 		VGrab:  true,
 	})
-	d.AddChild(d.mapView)
-	status := newStatusLine()
-	d.mapView.HoverCallback = func(text string) {
-		status.SetTitle(text)
-		status.MarkForRedraw()
+	d.AddChild(newMapToolbar(d.mapView))
+	if d.spec.GenVersion != gen.Version {
+		d.notice = d.newVersionNotice()
+		d.AddChild(d.notice)
 	}
-	d.AddChild(status)
+	d.AddChild(d.mapView)
+	d.status = newGenerationPanel(func() {
+		d.generator.cancel()
+		d.status.showStopped(i18n.Text("Generation was canceled"))
+	}, d.Regenerate, d.mapView)
+	d.generator = generator{
+		post:     unison.InvokeTask,
+		progress: d.status.showProgress,
+		done:     d.generated,
+	}
+	readout := newStretchLabel(d.status.height())
+	d.mapView.HoverCallback = func(text string) {
+		readout.SetTitle(text)
+		readout.MarkForRedraw()
+	}
+	d.AddChild(newRow(readout, d.status))
 }
 
-// newStatusLine returns a label that takes up one line and whatever width there is no matter what its text is, so that
-// the text can change without disturbing the layout.
-func newStatusLine() *unison.Label {
-	status := unison.NewLabel()
-	status.SetBorder(unison.NewEmptyBorder(unison.StdInsets()))
-	status.SetSizer(func(_ geom.Size) (minSize, prefSize, maxSize geom.Size) {
-		size := geom.NewSize(0, status.Font.LineHeight()).Add(status.Border().Insets().Size()).Ceil()
-		return size, size, unison.MaxSize(size)
+// newVersionNotice returns a panel that warns that the world may not be what it was when it was saved.
+func (d *WorldDockable) newVersionNotice() *unison.Panel {
+	dismiss := unison.NewButton()
+	dismiss.SetTitle(i18n.Text("Dismiss"))
+	dismiss.ClickCallback = d.dismissNotice
+	_, size, _ := dismiss.Sizes(geom.Size{})
+	label := newStretchLabel(size.Height)
+	label.Drawable = &unison.DrawableSVG{
+		SVG:  unison.TriangleExclamationSVG,
+		Size: geom.NewSize(label.Font.Baseline(), label.Font.Baseline()).Ceil(),
+	}
+	label.SetTitle(i18n.Text("This world was saved by a different version of the generator and may have changed"))
+	return newRow(label, dismiss)
+}
+
+func (d *WorldDockable) dismissNotice() {
+	if d.notice == nil {
+		return
+	}
+	hadFocus := d.notice.HasInSelfOrDescendants(func(p *unison.Panel) bool { return p.Focused() })
+	if hadFocus {
+		d.mapView.RequestFocus()
+	}
+	d.notice.RemoveFromParent()
+	d.notice = nil
+	d.MarkForLayoutAndRedraw()
+}
+
+// newRow returns a panel that lays the label and the other panel out side by side.
+func newRow(label *unison.Label, other unison.Paneler) *unison.Panel {
+	row := unison.NewPanel()
+	row.SetBorder(unison.NewEmptyBorder(unison.StdInsets()))
+	row.SetLayout(&unison.FlexLayout{
+		Columns:  2,
+		HSpacing: unison.StdHSpacing,
 	})
-	status.SetLayoutData(&unison.FlexLayoutData{
+	row.SetLayoutData(&unison.FlexLayoutData{
 		HAlign: align.Fill,
 		HGrab:  true,
 	})
-	return status
+	row.AddChild(label)
+	row.AddChild(other)
+	return row
 }
 
-// generate generates the world and shows it.
-func (d *WorldDockable) generate() {
-	m, err := gen.NewAtlas(d.spec).Node(context.Background(), spec.WorldPath, nil)
+// newStretchLabel returns a label of the given height, or that of its font if that is more, that takes up whatever
+// width there is no matter what its text is, so that the text can change without disturbing the layout.
+func newStretchLabel(height float32) *unison.Label {
+	label := unison.NewLabel()
+	label.SetSizer(func(_ geom.Size) (minSize, prefSize, maxSize geom.Size) {
+		size := geom.NewSize(0, max(height, label.Font.LineHeight())).Ceil()
+		return size, size, unison.MaxSize(size)
+	})
+	label.SetLayoutData(&unison.FlexLayoutData{
+		HAlign: align.Fill,
+		HGrab:  true,
+	})
+	return label
+}
+
+// Regenerate generates the world from the spec as it is now and shows the result once it is ready, abandoning any
+// generation that is already running. Call it after each change to the spec.
+func (d *WorldDockable) Regenerate() {
+	atlas := gen.NewAtlas(d.spec)
+	d.generator.start(func(ctx context.Context, progress gen.Progress) (*gen.Map, error) {
+		return atlas.Node(ctx, spec.WorldPath, progress)
+	})
+	d.status.showProgress("", 0)
+}
+
+func (d *WorldDockable) generated(m *gen.Map, err error) {
 	if err != nil {
 		errs.Log(errs.NewWithCause("unable to generate the world", err))
+		d.status.showStopped(i18n.Text("The world could not be generated"))
+		return
 	}
+	d.status.clear()
 	d.mapView.SetMap(m)
+}
+
+// closed implements closeObserver.
+func (d *WorldDockable) closed() {
+	d.generator.cancel()
 }
 
 // DockKey implements KeyedDockable.
@@ -203,12 +282,16 @@ func (d *WorldDockable) Save(saveAs bool) bool {
 			return false
 		}
 	}
+	previousVersion := d.spec.GenVersion
+	d.spec.GenVersion = gen.Version
 	if err := d.spec.Save(filePath); err != nil {
+		d.spec.GenVersion = previousVersion
 		unison.ErrorDialogWithError(i18n.Text("Unable to save\n%s", filePath), err)
 		return false
 	}
 	d.path = filePath
 	d.savedData = d.data()
+	d.dismissNotice()
 	settings.Global().AddRecentFile(filePath)
 	saveSettings()
 	UpdateTitleForDockable(d)

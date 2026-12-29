@@ -51,8 +51,8 @@ func TestSaveThenLoad(t *testing.T) {
 	c.Equal(s, settings.Load(path))
 }
 
-// TestMapOverlaysOfNoneIsNotTheDefault verifies that having turned every overlay off is told apart from a file that says
-// nothing about overlays, which gets the default ones.
+// TestMapOverlaysOfNoneIsNotTheDefault verifies that having turned every overlay off is told apart from a file that
+// says nothing about overlays, which gets the default ones.
 func TestMapOverlaysOfNoneIsNotTheDefault(t *testing.T) {
 	c := check.New(t)
 	path := filepath.Join(t.TempDir(), "prefs.json")

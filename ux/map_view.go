@@ -84,12 +84,8 @@ func NewMapView(frame *render.View, look style.Style, overlays render.Overlays) 
 	v.MouseDownCallback = v.mouseDown
 	v.MouseDragCallback = v.mouseDrag
 	v.MouseUpCallback = v.mouseUp
-	v.MouseMoveCallback = func(where geom.Point, _ mod.Modifiers) bool {
-		v.mouse = where
-		v.hovering = true
-		v.updateHover()
-		return true
-	}
+	v.MouseEnterCallback = v.mouseMove
+	v.MouseMoveCallback = v.mouseMove
 	v.MouseExitCallback = func() bool {
 		v.hovering = false
 		v.updateHover()
@@ -166,6 +162,13 @@ func (v *MapView) syncSize() {
 
 func (v *MapView) toPixels(where geom.Point) (px, py float64) {
 	return float64(where.X) * v.port.density, float64(where.Y) * v.port.density
+}
+
+func (v *MapView) mouseMove(where geom.Point, _ mod.Modifiers) bool {
+	v.mouse = where
+	v.hovering = true
+	v.updateHover()
+	return true
 }
 
 func (v *MapView) mouseDown(where geom.Point, button, _ int, _ mod.Modifiers) bool {

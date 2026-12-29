@@ -1,0 +1,122 @@
+// Copyright (c) 2026 by Richard A. Wilkes. All rights reserved.
+//
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, version 2.0. If a copy of the MPL was not distributed with
+// this file, You can obtain one at http://mozilla.org/MPL/2.0/.
+//
+// This Source Code Form is "Incompatible With Secondary Licenses", as
+// defined by the Mozilla Public License, version 2.0.
+
+package ux
+
+import (
+	"github.com/richardwilkes/toolbox/v3/geom"
+	"github.com/richardwilkes/toolbox/v3/i18n"
+	"github.com/richardwilkes/unison"
+	"github.com/richardwilkes/unison/enums/align"
+)
+
+// generationPanel shows how a generation is going, with a button to cancel it, or that there is no up-to-date map, with
+// a button to generate one. It is empty when there is nothing to say.
+type generationPanel struct {
+	unison.Panel
+	label    *unison.Label
+	bar      *unison.ProgressBar
+	cancel   *unison.Button
+	generate *unison.Button
+	focus    unison.Paneler
+}
+
+// newGenerationPanel creates an empty generationPanel. When the button that has the keyboard focus goes away, the focus
+// goes to the given panel.
+func newGenerationPanel(cancel, generate func(), focus unison.Paneler) *generationPanel {
+	p := &generationPanel{
+		label:    unison.NewLabel(),
+		bar:      unison.NewProgressBar(1),
+		cancel:   unison.NewButton(),
+		generate: unison.NewButton(),
+		focus:    focus,
+	}
+	p.Self = p
+	p.bar.Accessibility.Name = i18n.Text("Generation progress")
+	p.cancel.SetTitle(i18n.Text("Cancel"))
+	p.cancel.ClickCallback = cancel
+	p.generate.SetTitle(i18n.Text("Generate"))
+	p.generate.ClickCallback = generate
+	for _, child := range []unison.Paneler{p.label, p.bar, p.cancel, p.generate} {
+		child.AsPanel().SetLayoutData(&unison.FlexLayoutData{VAlign: align.Middle})
+	}
+	return p
+}
+
+// height returns how tall the panel is when it is not empty.
+func (p *generationPanel) height() float32 {
+	_, size, _ := p.cancel.Sizes(geom.Size{})
+	return size.Height
+}
+
+// showProgress shows the stage that is running and how much of the generation is done, from 0 to 1.
+func (p *generationPanel) showProgress(stage string, fraction float64) {
+	p.bar.SetCurrent(float32(fraction))
+	p.show(stageText(stage), p.label, p.bar, p.cancel)
+}
+
+// showStopped shows why there is no up-to-date map.
+func (p *generationPanel) showStopped(reason string) {
+	p.show(reason, p.label, p.generate)
+}
+
+// clear empties the panel.
+func (p *generationPanel) clear() {
+	p.show("")
+}
+
+func (p *generationPanel) show(text string, children ...unison.Paneler) {
+	if p.label.String() == text && len(p.Children()) == len(children) {
+		return
+	}
+	p.label.SetTitle(text)
+	if len(p.Children()) != len(children) {
+		if wnd := p.Window(); wnd != nil && unison.AncestorOrSelf[*generationPanel](wnd.CurrentFocus()) == p {
+			p.focus.AsPanel().RequestFocus()
+		}
+		p.RemoveAllChildren()
+		for _, child := range children {
+			p.AddChild(child)
+		}
+		p.SetLayout(&unison.FlexLayout{
+			Columns:  max(len(children), 1),
+			HSpacing: unison.StdHSpacing,
+		})
+	}
+	p.MarkForLayoutRecursivelyUpward()
+	p.MarkForRedraw()
+}
+
+// stageText returns what to call a stage of the generation, given its name.
+func stageText(stage string) string {
+	switch stage {
+	case "":
+		return i18n.Text("Generating…")
+	case "tectonics":
+		return i18n.Text("Generating the tectonic plates…")
+	case "elevation":
+		return i18n.Text("Generating the elevation…")
+	case "temperature":
+		return i18n.Text("Generating the temperature…")
+	case "winds":
+		return i18n.Text("Generating the winds…")
+	case "precipitation":
+		return i18n.Text("Generating the rainfall…")
+	case "hydrology":
+		return i18n.Text("Generating the rivers and lakes…")
+	case "biomes":
+		return i18n.Text("Generating the biomes…")
+	case "partition":
+		return i18n.Text("Generating the continents…")
+	case "names":
+		return i18n.Text("Generating the names…")
+	default:
+		return stage
+	}
+}

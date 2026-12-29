@@ -46,6 +46,12 @@ type KeyedDockable interface {
 	DockKey() string
 }
 
+// closeObserver is a unison.Dockable that needs to know when it has been closed.
+type closeObserver interface {
+	unison.Dockable
+	closed()
+}
+
 // InitWorkspace initializes the Workspace singleton.
 func InitWorkspace(wnd *unison.Window) {
 	Workspace.ready = false
@@ -288,5 +294,8 @@ func UpdateTitleForDockable(d unison.Dockable) {
 func closeDockable(d unison.Dockable) {
 	if dc := unison.Ancestor[*unison.DockContainer](d); dc != nil {
 		dc.Close(d)
+	}
+	if co, ok := d.(closeObserver); ok {
+		co.closed()
 	}
 }

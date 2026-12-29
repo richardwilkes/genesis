@@ -15,7 +15,7 @@ Each task is one commit.
       `../gcs/ux/workspace.go`.
 - [x] `ux`: the `.genesis` file type, with New World, Open, Save and Save As.
 - [x] `ux`: the map dockable. Draw the rendered map, drag to pan, wheel to zoom, and show the hover readout.
-- [ ] `ux`: the dockable's toolbar, with the style popup, overlay toggles and zoom.
+- [x] `ux`: the dockable's toolbar, with the style popup, overlay toggles and zoom.
 - [ ] `ux`: background generation with a progress display and cancel, returning results through `unison.InvokeTask`.
 - [ ] `ux`: the navigator, listing open worlds and their continents.
 - [ ] `ux`: the inspector dockable, with the seed, a randomize button and the world parameters. Edits go through undo
@@ -48,3 +48,5 @@ Each task is one commit.
 - The map stops at the date line, since the projection does. It does not wrap around.
 - The readout gives the level of a lake's surface, not of its bed, and names the largest river that crosses the cell
   under the mouse.
+- The style and overlays chosen in a toolbar are the defaults for every document opened afterward, whether new or from
+  a file. The other documents that are already open keep theirs.

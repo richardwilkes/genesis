@@ -113,6 +113,40 @@ func (v *MapView) SetMap(m *gen.Map) {
 	v.MarkForRedraw()
 }
 
+// Style returns the style the map is drawn in.
+func (v *MapView) Style() style.Style {
+	return v.wanted.look
+}
+
+// SetStyle sets the style to draw the map in.
+func (v *MapView) SetStyle(look style.Style) {
+	v.wanted.look = look
+	v.MarkForRedraw()
+}
+
+// Overlays returns the overlays drawn over the map.
+func (v *MapView) Overlays() render.Overlays {
+	return v.wanted.overlays
+}
+
+// SetOverlays sets the overlays to draw over the map.
+func (v *MapView) SetOverlays(overlays render.Overlays) {
+	v.wanted.overlays = overlays
+	v.MarkForRedraw()
+}
+
+// Zoom enlarges the map by the factor about the middle of the panel.
+func (v *MapView) Zoom(factor float64) {
+	v.zoomAbout(factor, float64(v.port.view.Width)/2, float64(v.port.view.Height)/2)
+}
+
+// ZoomToFit shows the part of the map the view was created to frame.
+func (v *MapView) ZoomToFit() {
+	v.port.fit()
+	v.updateHover()
+	v.MarkForRedraw()
+}
+
 func (v *MapView) zoomAbout(factor, px, py float64) {
 	v.port.zoom(factor, px, py)
 	v.updateHover()

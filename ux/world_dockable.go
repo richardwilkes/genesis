@@ -14,8 +14,6 @@ import (
 	"context"
 	"path/filepath"
 
-	"github.com/richardwilkes/genesis/model/enums/overlay"
-	"github.com/richardwilkes/genesis/model/enums/style"
 	"github.com/richardwilkes/genesis/model/gen"
 	"github.com/richardwilkes/genesis/model/jio"
 	"github.com/richardwilkes/genesis/model/render"
@@ -75,11 +73,13 @@ func newWorldDockable(s *spec.Spec, filePath string) *WorldDockable {
 	return d
 }
 
-// addContent adds the map and the status line below it. The map can take the keyboard focus, which is needed for commands
+// addContent adds the toolbar, the map and the status line. The map can take the keyboard focus, which is needed for commands
 // such as Save, since they are routed through the focus.
 func (d *WorldDockable) addContent() {
 	frame := render.Fit(render.Equirectangular{}, 2048, 1024)
-	d.mapView = NewMapView(&frame, style.DefaultStyle, render.NewOverlays(overlay.Rivers, overlay.Coastline))
+	global := settings.Global()
+	d.mapView = NewMapView(&frame, global.MapStyle, render.NewOverlays(global.MapOverlays...))
+	d.AddChild(newMapToolbar(d.mapView))
 	d.mapView.SetLayoutData(&unison.FlexLayoutData{
 		HAlign: align.Fill,
 		VAlign: align.Fill,

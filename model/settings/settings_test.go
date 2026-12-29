@@ -16,6 +16,8 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/richardwilkes/genesis/model/enums/overlay"
+	"github.com/richardwilkes/genesis/model/enums/style"
 	"github.com/richardwilkes/genesis/model/settings"
 	"github.com/richardwilkes/toolbox/v3/check"
 	"github.com/richardwilkes/toolbox/v3/geom"
@@ -43,8 +45,24 @@ func TestSaveThenLoad(t *testing.T) {
 	}
 	s.DocDockState = &unison.DockState{Type: unison.LayoutType, Divider: -1}
 	s.FocusedDockKey = "navigator"
+	s.MapOverlays = []overlay.Overlay{overlay.Graticule}
+	s.MapStyle = style.Plates
 	c.NoError(s.Save(path))
 	c.Equal(s, settings.Load(path))
+}
+
+// TestMapOverlaysOfNoneIsNotTheDefault verifies that having turned every overlay off is told apart from a file that says
+// nothing about overlays, which gets the default ones.
+func TestMapOverlaysOfNoneIsNotTheDefault(t *testing.T) {
+	c := check.New(t)
+	path := filepath.Join(t.TempDir(), "prefs.json")
+	s := settings.New()
+	s.MapOverlays = nil
+	c.NoError(s.Save(path))
+	c.Equal(0, len(settings.Load(path).MapOverlays))
+
+	c.NoError(os.WriteFile(path, []byte(`{"file_type": "settings", "version": 1}`), 0o600))
+	c.Equal(settings.New(), settings.Load(path))
 }
 
 // TestLoadFallsBackToDefaults verifies that a file that cannot be loaded yields the defaults and is kept under another

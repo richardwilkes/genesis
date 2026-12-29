@@ -19,6 +19,8 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/richardwilkes/genesis/model/enums/overlay"
+	"github.com/richardwilkes/genesis/model/enums/style"
 	"github.com/richardwilkes/genesis/model/jio"
 	"github.com/richardwilkes/toolbox/v3/errs"
 	"github.com/richardwilkes/toolbox/v3/geom"
@@ -58,6 +60,10 @@ type Settings struct {
 	DocDockState *unison.DockState `json:"doc_dock_state,omitzero"`
 	// FocusedDockKey is the key of the dockable that had the keyboard focus.
 	FocusedDockKey string `json:"focused_dock_key,omitzero"`
+	// MapOverlays holds the overlays a new view of a map starts with, which may be none.
+	MapOverlays []overlay.Overlay `json:"map_overlays"`
+	// MapStyle is the style a new view of a map starts with.
+	MapStyle style.Style `json:"map_style"`
 }
 
 // DefaultPath returns the path of the settings file within the user's application data directory.
@@ -67,21 +73,25 @@ func DefaultPath() string {
 
 // New returns the settings used when there is no usable settings file.
 func New() *Settings {
-	return &Settings{Header: jio.NewHeader(FileType)}
+	return &Settings{
+		Header:      jio.NewHeader(FileType),
+		MapOverlays: []overlay.Overlay{overlay.Rivers, overlay.Coastline},
+		MapStyle:    style.DefaultStyle,
+	}
 }
 
 // Load returns the settings in the file at path, or the defaults if it cannot be loaded. A file that exists but cannot
 // be loaded is logged and renamed with a ".bad" suffix, since the next save would otherwise overwrite it.
 func Load(path string) *Settings {
-	var s Settings
-	if err := jio.LoadFromFile(nil, path, FileType, &s); err != nil {
+	s := New() // A setting that is not in the file, such as one that is newer than it, keeps its default
+	if err := jio.LoadFromFile(nil, path, FileType, s); err != nil {
 		if !errors.Is(err, fs.ErrNotExist) {
 			errs.Log(errs.NewWithCause("unable to load the settings; using the defaults", err), "path", path)
 			setAside(path)
 		}
 		return New()
 	}
-	return &s
+	return s
 }
 
 func setAside(path string) {

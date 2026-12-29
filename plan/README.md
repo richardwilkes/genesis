@@ -15,12 +15,11 @@ checklist, and [backlog.md](backlog.md) holds ideas that are not yet scheduled.
 | [0](phase-0-scaffold.md)    | Repository, build tooling, an app that opens an empty workspace | done        |
 | [1](phase-1-foundations.md) | Enum generator, JSON I/O, seeds, noise, sphere mesh, spec       | done        |
 | [2](phase-2-world.md)       | World generation, rendering, the `-render` run mode             | done        |
-| [3](phase-3-app.md)         | Workspace, navigator, map and inspector dockables               | in review   |
-| [4](phase-4-continents.md)  | Continent refinement, regions, major cities                     | not started |
+| [3](phase-3-app.md)         | Workspace, navigator, map and inspector dockables               | done        |
+| [4](phase-4-continents.md)  | Continent refinement, regions, major cities                     | in progress |
 | [5](phase-5-regions.md)     | Region refinement, settlements, roads                           | not started |
 
-Phases 0–3 are built first. Phases 4–5 are designed so the foundations fit them, and are built after the world-level
-output has been reviewed.
+Phases 0–3 were built first, and Rich reviewed the world-level output on 2026-12-29. Phases 4–5 follow.
 
 ## Decisions
 
@@ -73,4 +72,4 @@ Made on 2026-12-28.
 - When the architecture changes, revise [design.md](design.md) in the commit that changes it, and note why in the
   phase file.
 - New ideas that are not part of the current phase go into [backlog.md](backlog.md).
-- The task lists for phases 4 and 5 are outlines. Detail them when those phases start.
+- The task list for phase 5 is an outline. Detail it when that phase starts.

@@ -1,6 +1,6 @@
 # Phase 3: the app
 
-Status: built, awaiting review
+Status: done
 
 Goal: the unison app, with a world you can generate, view, edit, save and reopen, and the plumbing for drilling down.
 
@@ -109,6 +109,7 @@ Each task is one commit.
 
 - Step 1: `./build.sh -a` passes.
 - Step 4: the headless tests in `ux/workspace_test.go` do each thing the step lists, in a session without a screen. The
-  application itself was run only to see that it starts, shows a world and quits cleanly, so how it feels in use,
-  and how fast the map is drawn on the GPU, are for the review to say.
+  application itself was run only to see that it starts, shows a world and quits cleanly.
+- Rich finished his review on 2026-12-29. What it asked for, the globe and the wrapping of the lines above and below
+  the map, is in the tasks and notes above.
 - Step 6: `git status` is clean.

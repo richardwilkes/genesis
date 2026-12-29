@@ -1,28 +1,69 @@
 # Phase 4: continents
 
-Status: not started
+Status: in progress
 
 Goal: opening a continent generates its own finer map, split into regions, with its major cities placed.
 
 See [design.md](design.md): "Sphere mesh and refinement" and "Continent and region stages".
 
-This is an outline. Detail the tasks when the phase starts, using the feedback from phase 3.
+## Approach
+
+Detailed on 2026-12-29, when the phase started.
+
+- A continent's map is a patch of the world's mesh: the continent's cells and a halo of the cells around them, refined
+  to the continent mesh level. Every stage is a pure function of the world's map, the continent's seed and the spec,
+  so generating one continent afresh cannot change another.
+- Each vertex of the patch knows the world triangle it lies in and its weights there, which come from the subdivision
+  itself rather than from a search. A layer is brought down from the world by blending, with those weights, the planes
+  that best fit the layer around each corner of the triangle. That is smooth across the world's edges and gives a world
+  vertex the value it has in the world.
+- Elevation is the world's, brought down that way, plus detail noise. The noise at the world's vertices is taken off
+  before the layer is brought down and the whole of it put back afterward, so only what the world's mesh could not
+  show is added and the world's vertices keep their heights. The detail is stronger where the world's relief is, and
+  fades out across the halo so that the patch meets the world's map around it without a seam.
+- Climate is not simulated again. Temperature is brought down as it would be at sea level and then cooled by the fine
+  elevation. Precipitation is brought down and then shifted toward the ground that stands above its surroundings.
+- Hydrology is the world's stage run on the patch with the world's lakes and rivers pinned. A world lake covers the
+  fine cells nearest its world cells, at its level. Each step of a world river from one world cell to the next becomes
+  a path of fine cells that the water must follow, cut down to an even grade. Everything else drains as the fine
+  terrain says, which is where the smaller rivers come from.
+- Regions grow outward from seeds placed across the continent, over a cost that is high up slopes and across large
+  rivers, so that their borders settle on ridges and rivers. Cities go to the best sites by fresh water, harbor,
+  climate and level ground, kept apart from one another.
+- A node is drawn from its own map where that reaches and from its parent's elsewhere.
 
 ## Tasks
 
-- [ ] Refine the continent's patch from the world mesh: interpolated parent values plus band-limited detail noise.
-- [ ] Downscale climate onto the fine elevation.
-- [ ] Recompute hydrology with the world's rivers pinned in place.
-- [ ] Recompute biomes at the fine resolution.
-- [ ] Split the continent into regions bounded by ridges, large rivers and coasts, with stable IDs and names.
-- [ ] Place major cities.
-- [ ] Render a continent from its own map, falling back to the world map outside the patch.
-- [ ] Show regions and cities in the navigator, the map dockable and the inspector.
-- [ ] Tests: parent values are preserved at shared vertices, and re-rolling one continent leaves the others unchanged.
+Each task is one commit. Tests are written with the stage they belong to.
+
+- [ ] `model/sphere`: the lineage of a refined mesh, which is the triangle of the mesh it was refined from that holds
+      each vertex and the vertex's weights there, and the lookup from a vertex of that mesh to where it was carried
+      over.
+- [ ] `model/gen`: the continent pipeline, `Map.Parent`, and the refine stage, which makes the patch and its elevation.
+      Parent values are preserved at shared vertices.
+- [ ] `model/render`: draw a node from its own map, falling back to its parent's map outside the patch and for a style
+      whose layers the node's map lacks. `-render -node` draws a continent from its own map.
+- [ ] Climate stage: temperature and precipitation downscaled onto the fine elevation.
+- [ ] Hydrology stage: the world's stage with the world's lakes and rivers pinned in place.
+- [ ] Biomes stage at the fine resolution.
+- [ ] Regions stage: regions bounded by ridges, large rivers and coasts, with stable IDs.
+- [ ] Cities stage: the major cities, each in a region, with a population.
+- [ ] Names stage: the regions, the cities and the lakes and rivers the world does not have, with the spec's name
+      overrides. Re-rolling one continent leaves the others unchanged.
+- [ ] `model/render`: overlays for the region borders and for the cities and their names.
+- [ ] `ux`: a continent's tab generates its own map, with progress and cancel, and shows it. The readout names the
+      region and the city under the mouse.
+- [ ] `ux`: regions and cities in the navigator and the inspector, and a region opened in a tab of its own, which until
+      phase 5 shows the continent's map framed on it.
+- [ ] Visual review: render every style for the continents of several seeds, tune the stages, and record what was
+      changed below.
 
 ## Done when
 
-To be set when the phase is detailed.
+- Verification steps 1, 2, 3, 4 and 6 in the design pass, with step 2 and 3 run for continents through `-node`.
+- A continent's map shows the world's coast, lakes and rivers where the world's map has them, in finer detail, along
+  with smaller rivers, regions whose borders follow the terrain, and cities at plausible sites.
+- Generating a continent takes seconds, not minutes.
 
 ## Notes and deviations
 

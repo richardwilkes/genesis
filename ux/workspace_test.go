@@ -1,0 +1,604 @@
+// Copyright (c) 2026 by Richard A. Wilkes. All rights reserved.
+//
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, version 2.0. If a copy of the MPL was not distributed with
+// this file, You can obtain one at http://mozilla.org/MPL/2.0/.
+//
+// This Source Code Form is "Incompatible With Secondary Licenses", as
+// defined by the Mozilla Public License, version 2.0.
+
+package ux_test
+
+import (
+	"bytes"
+	"image"
+	"image/png"
+	"math"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/richardwilkes/genesis/model/enums/overlay"
+	"github.com/richardwilkes/genesis/model/enums/style"
+	"github.com/richardwilkes/genesis/model/gen"
+	"github.com/richardwilkes/genesis/model/settings"
+	"github.com/richardwilkes/genesis/model/spec"
+	"github.com/richardwilkes/genesis/ux"
+	"github.com/richardwilkes/genesis/ux/uxtest"
+	"github.com/richardwilkes/toolbox/v3/check"
+	"github.com/richardwilkes/toolbox/v3/geom"
+	"github.com/richardwilkes/unison"
+	"github.com/richardwilkes/unison/enums/mod"
+	"github.com/richardwilkes/unison/enums/side"
+)
+
+func TestMain(m *testing.M) {
+	uxtest.Main(m)
+}
+
+// oceanField is the name of the inspector's field for the share of the world that is ocean, in percent.
+const oceanField = "Ocean (percent)"
+
+// session is a headless session along with what the tests do with one.
+type session struct {
+	check.Checker
+	*unison.HeadlessScreen
+	t *testing.T
+}
+
+func start(t *testing.T, files ...string) *session {
+	t.Helper()
+	return &session{Checker: check.New(t), HeadlessScreen: uxtest.Start(t, files...), t: t}
+}
+
+// writeWorld writes the file of a world that is quick to generate and returns its path.
+func writeWorld(t *testing.T, name string) string {
+	t.Helper()
+	s := spec.New(name, gen.Version)
+	s.World.MeshLevel.World = new(spec.MinWorldMeshLevel)
+	filePath := filepath.Join(t.TempDir(), name+spec.Extension)
+	check.New(t).NoError(s.Save(filePath))
+	return filePath
+}
+
+// onUI returns the result of calling f on the UI thread.
+func onUI[T any](s *session, f func() T) T {
+	s.t.Helper()
+	var result T
+	s.True(s.Do(func() { result = f() }), "the session has ended")
+	return result
+}
+
+// panel returns the panel of the given type within root that match accepts, which there must be exactly one of.
+func panel[T unison.Paneler](s *session, root unison.Paneler, match func(T) bool) T {
+	s.t.Helper()
+	found := onUI(s, func() []T {
+		return slices.DeleteFunc(uxtest.PanelsOfType[T](root), func(one T) bool { return !match(one) })
+	})
+	if len(found) != 1 {
+		s.t.Fatalf("expected 1 matching %T, found %d", *new(T), len(found))
+	}
+	return found[0]
+}
+
+func (s *session) titles() []string {
+	s.t.Helper()
+	return onUI(s, func() []string {
+		all := ux.AllDockables()
+		titles := make([]string, len(all))
+		for i, d := range all {
+			titles[i] = d.Title()
+		}
+		return titles
+	})
+}
+
+// document returns the document with the given title.
+func (s *session) document(title string) unison.Dockable {
+	s.t.Helper()
+	i := slices.Index(s.titles(), title)
+	if i < 0 {
+		s.t.Fatalf("there is no document with the title %q", title)
+	}
+	return onUI(s, ux.AllDockables)[i]
+}
+
+func (s *session) activeTitle() string {
+	s.t.Helper()
+	return onUI(s, func() string {
+		if d := ux.ActiveDocument(); d != nil {
+			return d.Title()
+		}
+		return ""
+	})
+}
+
+// active returns the active document, which must be one that shows a map, without waiting for the map.
+func (s *session) active() ux.MapDockable {
+	s.t.Helper()
+	d, ok := onUI(s, ux.ActiveDocument).(ux.MapDockable)
+	if !ok {
+		s.t.Fatal("the active document is not one with a map")
+	}
+	return d
+}
+
+// waitForMap waits for the active document to show its map as it is now, and returns the document and the map.
+func (s *session) waitForMap() (ux.MapDockable, *gen.Map) {
+	s.t.Helper()
+	d := s.active()
+	uxtest.WaitFor(s.t, s.HeadlessScreen, "the map to be generated and drawn",
+		func() bool { return !d.World().Generating() && d.MapView().Drawn() })
+	return d, onUI(s, d.MapView().Map)
+}
+
+func (s *session) activate(d unison.Dockable) {
+	s.t.Helper()
+	s.True(s.Do(func() { ux.ActivateDockable(d) }))
+}
+
+func (s *session) modified(d unison.Dockable) bool {
+	s.t.Helper()
+	return onUI(s, d.Modified)
+}
+
+func (s *session) press(key unison.KeyCode) {
+	s.KeyPress(key, mod.OSMenuCommand())
+}
+
+func (s *session) click(p unison.Paneler) {
+	s.Click(s.PanelCenter(p))
+}
+
+// enter enters the text in the inspector's field with the given name.
+func (s *session) enter(name, text string) {
+	s.t.Helper()
+	field := panel(s, ux.Workspace.Inspector, func(f *unison.Field) bool { return f.Accessibility.Name == name })
+	uxtest.EnterText(s.HeadlessScreen, field, text)
+}
+
+// pixels returns what the screen shows of the panel.
+func (s *session) pixels(p unison.Paneler) *image.NRGBA {
+	s.t.Helper()
+	size := onUI(s, func() geom.Size { return p.AsPanel().ContentRect(false).Size })
+	at := s.PanelPoint(p, geom.Point{})
+	whole := s.Capture()
+	area := image.NewNRGBA(image.Rect(0, 0, int(size.Width), int(size.Height)))
+	for y := range area.Rect.Dy() {
+		for x := range area.Rect.Dx() {
+			area.SetNRGBA(x, y, whole.NRGBAAt(int(at.X)+x, int(at.Y)+y))
+		}
+	}
+	return area
+}
+
+// cellPoint returns where on the screen the map view shows the middle of a cell of its map.
+func (s *session) cellPoint(view *ux.MapView, cell int) geom.Point {
+	s.t.Helper()
+	offset := onUI(s, func() geom.Point {
+		shown := view.View()
+		x, y, ok := shown.Projection.Forward(view.Map().Mesh.Pos[cell])
+		s.True(ok)
+		px, py := shown.Pixel(x, y)
+		return geom.NewPoint(float32(px), float32(py)).Div(s.Scale())
+	})
+	return s.PanelPoint(view, offset)
+}
+
+// highest returns the highest cell of the continent, and so one that is well clear of the sea.
+func highest(m *gen.Map, continent int) int {
+	best := -1
+	for i, one := range m.Continent {
+		if one == int32(continent) && m.Lake[i] == gen.None && (best < 0 || m.Elevation[i] > m.Elevation[best]) {
+			best = i
+		}
+	}
+	return best
+}
+
+func deepest(m *gen.Map) int {
+	return slices.Index(m.Elevation, slices.Min(m.Elevation))
+}
+
+func containsAll(text string, parts ...string) bool {
+	return !slices.ContainsFunc(parts, func(part string) bool { return !strings.Contains(text, part) })
+}
+
+func seaShare(m *gen.Map) float64 {
+	var sea, total float64
+	for i, height := range m.Elevation {
+		total += m.Mesh.Area[i]
+		if height < 0 {
+			sea += m.Mesh.Area[i]
+		}
+	}
+	return sea / total
+}
+
+// TestOpeningAFileShowsItOnce pins that a file opens in a tab that comes to show its map, and that opening it again
+// goes to that tab.
+func TestOpeningAFileShowsItOnce(t *testing.T) {
+	first := writeWorld(t, "first")
+	s := start(t, first, writeWorld(t, "second"))
+	s.Equal([]string{"first", "second"}, s.titles())
+	s.Equal("second", s.activeTitle())
+	s.True(s.Do(func() { ux.OpenFile(first) }))
+	s.Equal([]string{"first", "second"}, s.titles())
+	s.Equal("first", s.activeTitle())
+	d, m := s.waitForMap()
+	s.NotNil(m)
+	s.Equal(onUI(s, d.World().Spec).Params(), m.Params)
+	uxtest.Capture(t, s.HeadlessScreen, "open")
+}
+
+// TestSavingANewWorld pins that a new world goes from having no file to being the document of the one it is saved in.
+func TestSavingANewWorld(t *testing.T) {
+	s := start(t)
+	dir := t.TempDir()
+	s.True(s.Do(func() { settings.Global().SetLastDir(settings.WorldsLastDirKey, dir) }))
+	s.press(unison.KeyN)
+	world := s.active().World()
+	s.enter(oceanField, "55")
+	s.True(s.modified(world))
+	made := onUI(s, world.Spec)
+	s.press(unison.KeyS)
+	s.Equal(made.Seed+spec.Extension, uxtest.AnswerSaveDialog(t, s.HeadlessScreen, "mine"))
+	s.Nil(uxtest.Dialog(s.HeadlessScreen))
+
+	filePath := filepath.Join(dir, "mine"+spec.Extension)
+	saved, err := spec.Load(nil, filePath)
+	s.NoError(err)
+	s.Equal(made, saved)
+	s.Equal([]string{"mine"}, s.titles())
+	s.Equal(filePath, onUI(s, world.BackingFilePath))
+	s.False(s.modified(world))
+	s.click(world.MapView())
+	s.press(unison.KeyW) // Stops the generation, which at the default level of detail is slow
+	s.Equal(0, len(s.titles()))
+}
+
+// TestClosingAModifiedWorldAsksFirst pins what each answer to the question does to the tab and the file.
+func TestClosingAModifiedWorldAsksFirst(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		response int
+		open     bool
+		saved    bool
+	}{
+		{name: "cancel", response: unison.ModalResponseCancel, open: true},
+		{name: "discard", response: unison.ModalResponseDiscard},
+		{name: "save", response: unison.ModalResponseOK, saved: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			filePath := writeWorld(t, "world")
+			s := start(t, filePath)
+			d, _ := s.waitForMap()
+			s.enter(oceanField, "55")
+			s.click(d.MapView()) // The Close command is for the document with the focus
+			s.press(unison.KeyW)
+			uxtest.AnswerDialog(t, s.HeadlessScreen, tc.response)
+			if tc.open {
+				s.Equal([]string{"world"}, s.titles())
+				s.True(s.modified(d))
+			} else {
+				s.Equal(0, len(s.titles()))
+			}
+			onDisk, err := spec.Load(nil, filePath)
+			s.NoError(err)
+			s.Equal(tc.saved, onDisk.World.OceanFraction != nil)
+		})
+	}
+}
+
+// TestRestartingRestoresTheWorkspace pins that the documents, which of them was active, and the layout survive
+// quitting. The documents are side by side, since the layout alone says which tab is in front in each place.
+func TestRestartingRestoresTheWorkspace(t *testing.T) {
+	const width = 217
+	s := start(t, writeWorld(t, "first"), writeWorld(t, "second"), writeWorld(t, "third"))
+	third := s.document("third")
+	s.True(s.Do(func() {
+		ux.Workspace.TopDock.RootDockLayout().SetDividerPosition(width)
+		docs := ux.Workspace.DocumentDock
+		docs.DockTo(third, unison.Ancestor[*unison.DockContainer](third), side.Right)
+		ux.ActivateDockable(third)
+	}))
+	containers := func() int {
+		return onUI(s, func() int { return len(uxtest.PanelsOfType[*unison.DockContainer](ux.Workspace.DocumentDock)) })
+	}
+	s.Equal(2, containers())
+	s.True(s.Quit())
+
+	s = start(t)
+	s.Equal([]string{"first", "second", "third"}, s.titles())
+	s.Equal("third", s.activeTitle())
+	s.Equal(2, containers())
+	s.Equal(float32(width), onUI(s, ux.Workspace.TopDock.RootDockLayout().DividerPosition))
+	_, m := s.waitForMap()
+	s.NotNil(m)
+}
+
+// TestRestartingWithoutAFile pins that a document whose file has gone is stood in for by a tab that says so, rather
+// than by a dialog, and does not keep the others from being reopened.
+func TestRestartingWithoutAFile(t *testing.T) {
+	lost := writeWorld(t, "lost")
+	s := start(t, lost, writeWorld(t, "kept"))
+	s.True(s.Quit())
+	s.NoError(os.Remove(lost))
+
+	s = start(t)
+	s.Nil(uxtest.Dialog(s.HeadlessScreen))
+	s.Equal([]string{"Unavailable", "kept"}, s.titles())
+	d := s.document("Unavailable")
+	s.activate(d)
+	panel(s, d, func(l *unison.Label) bool { return l.String() == lost })
+	s.press(unison.KeyW)
+	s.Equal([]string{"kept"}, s.titles())
+}
+
+// TestInspectorEditsCanBeUndone pins that an edit made in the inspector, undoing it and redoing it each change the
+// spec, whether the document is modified, and the map.
+func TestInspectorEditsCanBeUndone(t *testing.T) {
+	s := start(t, writeWorld(t, "world"))
+	d, m := s.waitForMap()
+	original := onUI(s, d.World().Spec)
+	edited := original.Clone()
+	edited.World.OceanFraction = new(0.4)
+	verify := func(want *spec.Spec, modified bool) {
+		t.Helper()
+		s.Equal(want, onUI(s, d.World().Spec))
+		s.Equal(modified, s.modified(d))
+		previous := m
+		_, m = s.waitForMap()
+		s.True(m != previous, "the map was not generated again")
+		s.True(math.Abs(seaShare(m)-want.Params().OceanFraction) < 0.02, "the map is not that of the spec")
+	}
+	s.enter(oceanField, "40")
+	verify(edited, true)
+	s.press(unison.KeyZ)
+	verify(original, false)
+	s.press(unison.KeyY)
+	verify(edited, true)
+}
+
+// TestNavigatorOpensContinents pins that the navigator lists a world's continents once there are any, that activating
+// one goes to its only tab, and that the tab closes along with the world.
+func TestNavigatorOpensContinents(t *testing.T) {
+	s := start(t, writeWorld(t, "world"), writeWorld(t, "zebra"))
+	_, other := s.waitForMap()
+	world := s.document("world")
+	s.activate(world)
+	_, m := s.waitForMap()
+	table := onUI(s, ux.Workspace.Navigator.Table)
+	want := make([]string, 0, 2+len(m.Continents)+len(other.Continents))
+	want = append(want, "world")
+	for i := range m.Continents {
+		want = append(want, m.Continents[i].Name)
+	}
+	want = append(want, "zebra")
+	for i := range other.Continents {
+		want = append(want, other.Continents[i].Name)
+	}
+	s.Equal(want, onUI(s, func() []string {
+		rows := make([]string, table.LastRowIndex()+1)
+		for i := range rows {
+			rows[i] = table.RowFromIndex(i).CellDataForSort(0)
+		}
+		return rows
+	}))
+
+	name := m.Continents[1].Name
+	for range 2 {
+		row := onUI(s, func() geom.Rect { return table.CellFrame(2, 0) })
+		s.DoubleClick(s.PanelPoint(table, row.Center()))
+		s.Equal([]string{"world", name, "zebra"}, s.titles())
+		s.Equal(name, s.activeTitle())
+		uxtest.Capture(t, s.HeadlessScreen, "continent")
+		s.activate(world)
+	}
+
+	s.press(unison.KeyW)
+	s.Equal([]string{"zebra"}, s.titles())
+}
+
+// TestDoubleClickingTheMapOpensContinents pins that double-clicking opens the continent under the mouse, if any.
+func TestDoubleClickingTheMapOpensContinents(t *testing.T) {
+	s := start(t, writeWorld(t, "world"))
+	d, m := s.waitForMap()
+	s.DoubleClick(s.cellPoint(d.MapView(), deepest(m)))
+	s.Equal([]string{"world"}, s.titles())
+	s.DoubleClick(s.cellPoint(d.MapView(), highest(m, 1)))
+	s.Equal([]string{"world", m.Continents[1].Name}, s.titles())
+	s.Equal(spec.WorldPath.Child(m.Continents[1].ID), s.active().NodePath())
+}
+
+// TestContinentTabsFollowTheirWorld pins that the tab of a continent shows the new map once its world is generated
+// again, and closes if the continent is no longer there.
+func TestContinentTabsFollowTheirWorld(t *testing.T) {
+	s := start(t, writeWorld(t, "world"))
+	world, before := s.waitForMap()
+	s.True(s.Do(func() { world.World().OpenNode(spec.WorldPath.Child(before.Continents[0].ID)) }))
+	tab, _ := s.waitForMap()
+	s.True(tab != world)
+	s.enter(oceanField, "65")
+	still, after := s.waitForMap()
+	s.True(still == tab, "the tab of the continent is no longer the active one")
+	s.True(after != before)
+	s.True(after == onUI(s, world.MapView().Map))
+
+	s.enter(oceanField, "100")
+	uxtest.WaitFor(t, s.HeadlessScreen, "the world to be generated", func() bool { return !world.World().Generating() })
+	s.Equal([]string{"world"}, s.titles())
+}
+
+// TestToolbarLooksCarryOver pins that the toolbar changes what its own map view draws, and what the views of documents
+// opened later start with, but not those of the ones already open.
+func TestToolbarLooksCarryOver(t *testing.T) {
+	s := start(t, writeWorld(t, "other"), writeWorld(t, "world"))
+	d, _ := s.waitForMap()
+	view := d.MapView()
+	started := s.pixels(view)
+
+	popup := panel(s, d, func(*unison.PopupMenu[style.Style]) bool { return true })
+	uxtest.ChoosePopupItem(t, s.HeadlessScreen, popup, slices.Index(style.Styles, style.Elevation))
+	s.waitForMap()
+	restyled := s.pixels(view)
+	s.False(bytes.Equal(started.Pix, restyled.Pix), "the map looks the same in another style")
+
+	s.click(panel(s, d, func(b *unison.CheckBox) bool { return b.Text.String() == overlay.Graticule.String() }))
+	s.waitForMap()
+	s.False(bytes.Equal(restyled.Pix, s.pixels(view).Pix), "the overlay is not drawn")
+	uxtest.Capture(t, s.HeadlessScreen, "toolbar")
+
+	later := writeWorld(t, "later")
+	s.True(s.Do(func() { ux.OpenFile(later) }))
+	s.True(onUI(s, func() bool {
+		next := s.active().MapView()
+		return next.Style() == style.Elevation && next.Overlays() == view.Overlays() &&
+			next.Overlays().Has(overlay.Graticule)
+	}))
+	other, ok := s.document("other").(ux.MapDockable)
+	s.True(ok)
+	s.True(onUI(s, func() bool {
+		return other.MapView().Style() == style.DefaultStyle && !other.MapView().Overlays().Has(overlay.Graticule)
+	}))
+}
+
+// TestToolbarZooms pins what the zoom buttons do to the view.
+func TestToolbarZooms(t *testing.T) {
+	s := start(t, writeWorld(t, "world"))
+	d, _ := s.waitForMap()
+	view := d.MapView()
+	press := func(title string) {
+		t.Helper()
+		s.click(panel(s, d, func(b *unison.Button) bool { return b.Text.String() == title }))
+	}
+	fitted := onUI(s, view.View)
+	press("+")
+	press("+")
+	zoomed := onUI(s, view.View)
+	s.True(math.Abs(zoomed.Scale/fitted.Scale-2.25) < 1e-9)
+	press("−")
+	s.True(math.Abs(onUI(s, view.View).Scale/fitted.Scale-1.5) < 1e-9)
+	press("Fit")
+	s.Equal(fitted, onUI(s, view.View))
+}
+
+// TestMouseMovesTheMap pins that the wheel zooms about the mouse and that dragging takes the map along with it.
+func TestMouseMovesTheMap(t *testing.T) {
+	s := start(t, writeWorld(t, "world"))
+	d, _ := s.waitForMap()
+	view := d.MapView()
+	// Close enough in that the limits on panning don't come into it.
+	s.True(s.Do(func() { view.Zoom(8) }))
+	under := func(offset geom.Point) (x, y float64) {
+		shown := onUI(s, view.View)
+		return shown.Plane(float64(offset.X*s.Scale()), float64(offset.Y*s.Scale()))
+	}
+	near := func(x1, y1, x2, y2 float64) bool { return math.Hypot(x2-x1, y2-y1) < 1e-6 }
+
+	at := geom.NewPoint(150, 120)
+	x, y := under(at)
+	scale := onUI(s, view.View).Scale
+	s.Wheel(s.PanelPoint(view, at), geom.NewPoint(0, 1), mod.None)
+	zoomedX, zoomedY := under(at)
+	s.True(onUI(s, view.View).Scale > scale, "turning the wheel up should enlarge the map")
+	s.True(near(x, y, zoomedX, zoomedY), "the wheel moved what is under the mouse")
+
+	to := geom.NewPoint(230, 90)
+	s.Drag(s.PanelPoint(view, at), s.PanelPoint(view, to), 4)
+	draggedX, draggedY := under(to)
+	s.True(near(x, y, draggedX, draggedY), "the map did not follow the mouse")
+}
+
+// TestReadoutFollowsTheMouse pins that the line below the map describes what is under the mouse, and only while the
+// mouse is over the map.
+func TestReadoutFollowsTheMouse(t *testing.T) {
+	s := start(t, writeWorld(t, "world"))
+	d, m := s.waitForMap()
+	s.MouseMove(s.cellPoint(d.MapView(), highest(m, 0)), mod.None)
+	name := m.Continents[0].Name
+	readout := panel(s, d, func(l *unison.Label) bool { return containsAll(l.String(), "°", name) })
+	uxtest.Capture(t, s.HeadlessScreen, "readout")
+	sea := deepest(m)
+	s.MouseMove(s.cellPoint(d.MapView(), sea), mod.None)
+	text := onUI(s, readout.String)
+	s.True(containsAll(text, "°", m.Biome[sea].String()), text)
+	s.False(containsAll(text, name), text)
+	s.MouseMove(s.PanelCenter(ux.Workspace.Navigator), mod.None)
+	s.Equal("", onUI(s, readout.String))
+}
+
+// TestExportImage pins that the command writes what the tab shows, at the size it is shown, for a continent as well as
+// a world, and that it remembers the directory apart from the one for worlds.
+func TestExportImage(t *testing.T) {
+	s := start(t, writeWorld(t, "world"))
+	dir := t.TempDir()
+	s.NoError(os.Mkdir(filepath.Join(dir, "maps"), 0o700))
+	s.True(s.Do(func() { settings.Global().SetLastDir(settings.ImagesLastDirKey, dir) }))
+	world, m := s.waitForMap()
+	worldsDir := onUI(s, func() string { return settings.Global().LastDir(settings.WorldsLastDirKey) })
+	export := func(name, offer string) {
+		t.Helper()
+		d, _ := s.waitForMap()
+		uxtest.ChooseMenuItem(t, s.HeadlessScreen, ux.Workspace.Window, ux.ExportImageItemID)
+		s.Equal(offer+".png", uxtest.AnswerSaveDialog(t, s.HeadlessScreen, name))
+		s.Nil(uxtest.Dialog(s.HeadlessScreen))
+		f, err := os.Open(filepath.Join(dir, "maps", filepath.Base(name)+".png"))
+		s.NoError(err)
+		config, err := png.DecodeConfig(f)
+		s.NoError(err)
+		s.NoError(f.Close())
+		view := onUI(s, d.MapView().View)
+		s.True(view.Width > 100 && view.Height > 100)
+		s.Equal(image.Pt(view.Width, view.Height), image.Pt(config.Width, config.Height))
+	}
+	export("maps/whole", "world")
+	s.Equal(filepath.Join(dir, "maps"),
+		onUI(s, func() string { return settings.Global().LastDir(settings.ImagesLastDirKey) }))
+	s.Equal(worldsDir, onUI(s, func() string { return settings.Global().LastDir(settings.WorldsLastDirKey) }))
+
+	s.True(s.Do(func() { world.World().OpenNode(spec.WorldPath.Child(m.Continents[0].ID)) }))
+	export("part", m.Continents[0].Name)
+}
+
+// TestExportImageNeedsAMap pins that the command does nothing while the active document has no map.
+func TestExportImageNeedsAMap(t *testing.T) {
+	s := start(t)
+	s.press(unison.KeyN) // At the default level of detail, so that there is ample time to cancel it
+	d := s.active()
+	s.click(panel(s, d, func(b *unison.Button) bool { return b.Text.String() == "Cancel" }))
+	s.False(onUI(s, d.World().Generating))
+	s.Nil(onUI(s, d.MapView().Map))
+	uxtest.ChooseMenuItem(t, s.HeadlessScreen, ux.Workspace.Window, ux.ExportImageItemID)
+	s.Nil(uxtest.Dialog(s.HeadlessScreen))
+}
+
+// TestSavingUpdatesTheGeneratorVersion pins that a world from another version of the generator says so until it is
+// saved, which records this version, and that it is not taken for a change the user made.
+func TestSavingUpdatesTheGeneratorVersion(t *testing.T) {
+	filePath := writeWorld(t, "world")
+	c := check.New(t)
+	old, err := spec.Load(nil, filePath)
+	c.NoError(err)
+	old.GenVersion = gen.Version + 1
+	c.NoError(old.Save(filePath))
+
+	s := start(t, filePath)
+	d, _ := s.waitForMap()
+	notices := func() int {
+		return onUI(s, func() int {
+			return len(slices.DeleteFunc(uxtest.PanelsOfType[*unison.Label](d),
+				func(l *unison.Label) bool { return !containsAll(l.String(), "different version of the generator") }))
+		})
+	}
+	uxtest.Capture(t, s.HeadlessScreen, "notice")
+	s.Equal(1, notices())
+	s.False(s.modified(d))
+	s.press(unison.KeyS)
+	s.Equal(0, notices())
+	saved, err := spec.Load(nil, filePath)
+	s.NoError(err)
+	s.Equal(gen.Version, saved.GenVersion)
+}

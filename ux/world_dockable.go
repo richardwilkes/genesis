@@ -228,6 +228,16 @@ func (d *WorldDockable) generated(m *gen.Map, err error) {
 	documentsChanged()
 }
 
+// Generating returns true while the world is being generated.
+func (d *WorldDockable) Generating() bool {
+	return d.generator.current != nil
+}
+
+// Spec returns a copy of the world's spec.
+func (d *WorldDockable) Spec() *spec.Spec {
+	return d.spec.Clone()
+}
+
 // World implements MapDockable.
 func (d *WorldDockable) World() *WorldDockable {
 	return d

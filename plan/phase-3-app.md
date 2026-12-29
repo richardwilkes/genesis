@@ -23,7 +23,7 @@ Each task is one commit.
 - [x] `ux`: opening a child node in its own tab. Until phase 4 a continent tab shows the world map framed on that
       continent through the local projection.
 - [x] `ux`: Export Image.
-- [ ] `ux/uxtest` and the headless tests for behavior that needs the real UI.
+- [x] `ux/uxtest` and the headless tests for behavior that needs the real UI.
 
 ## Done when
 
@@ -84,3 +84,5 @@ Each task is one commit.
   continent that has a far-off island was framed so widely that its tab showed most of the globe.
 - An exported image is transparent where there is no map, such as around the globe of a continent's tab. The name the
   dialog offers is the title of the tab.
+- The headless tests write screenshots of what they are doing to the directory that `GENESIS_HEADLESS_CAPTURE_DIR`
+  names, if it is set. What only the tests need from `ux` is in `ux/export_test.go`.

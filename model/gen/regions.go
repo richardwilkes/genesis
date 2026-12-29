@@ -80,15 +80,17 @@ func regions(ctx *StageCtx) error {
 		return errs.New(i18n.Text("the world has no %q", string(m.Path)))
 	}
 
-	// The continent's land is what lies nearer to its cells of the world than to those of another continent.
+	// A cell of the land is of the continent that the nearest of the world's cells of land around it is of. Where the
+	// world has only sea around it, it is of the continent that the nearest cell settled that way is of, or of this
+	// one if there is no such cell in its part of the map.
 	lineage := mesh.Lineage()
-	own := make([]bool, count)
+	holder := make([]int32, count)
 	parallel(count, func(start, end int) {
 		for i := start; i < end; i++ {
+			holder[i] = None
 			if m.Elevation[i] < 0 {
 				continue
 			}
-			holder := continent
 			var most float64
 			for k, corner := range lineage.Corners[i] {
 				if corner == sphere.NoVertex {
@@ -96,12 +98,30 @@ func regions(ctx *StageCtx) error {
 				}
 				if on := parent.Continent[mesh.Source[corner]]; on != None && lineage.Weights[i][k] > most {
 					most = lineage.Weights[i][k]
-					holder = on
+					holder[i] = on
 				}
 			}
-			own[i] = holder == continent
 		}
 	})
+	settled := make([]int32, 0, count)
+	for i, on := range holder {
+		if on != None {
+			settled = append(settled, int32(i))
+		}
+	}
+	for at := 0; at < len(settled); at++ {
+		cell := settled[at]
+		for _, neighbor := range mesh.Neighbors(cell) {
+			if holder[neighbor] == None {
+				holder[neighbor] = holder[cell]
+				settled = append(settled, neighbor)
+			}
+		}
+	}
+	own := make([]bool, count)
+	for i, on := range holder {
+		own[i] = m.Elevation[i] >= 0 && (on == continent || on == None)
+	}
 
 	seats := regionSeats(ctx, parent, continent)
 	if err := ctx.Canceled(); err != nil {

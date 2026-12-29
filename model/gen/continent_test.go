@@ -307,6 +307,31 @@ func TestRegions(t *testing.T) {
 			t.Fatalf("cell %d of the world, which is not of the continent, is in region %d", source, m.Region[i])
 		}
 	}
+	// Land that the world's map has only sea around is of the continent that the land beside it is of.
+	lineage := mesh.Lineage()
+	holder := func(cell int32) int32 {
+		for _, corner := range lineage.Corners[cell] {
+			if corner != sphere.NoVertex && world.Continent[mesh.Source[corner]] != None {
+				return world.Continent[mesh.Source[corner]]
+			}
+		}
+		return None
+	}
+	for i, at := range m.Region {
+		if at == None || holder(int32(i)) != None {
+			continue
+		}
+		ours, theirs := false, false
+		for _, neighbor := range mesh.Neighbors(int32(i)) {
+			if on := holder(neighbor); m.Elevation[neighbor] >= 0 && on != None {
+				ours = ours || on == 0
+				theirs = theirs || on != 0
+			}
+		}
+		if theirs && !ours {
+			t.Fatalf("cell %d is in region %d, though the land beside it is another continent's", i, at)
+		}
+	}
 	c.True(total > 0.85*continent.Area && total < 1.15*continent.Area, "the regions cover %v of a continent of %v", total,
 		continent.Area)
 	wanted := continent.Area * kmPerRadian * kmPerRadian / regionArea

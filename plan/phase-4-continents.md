@@ -130,3 +130,6 @@ Each task is one commit. Tests are written with the stage they belong to.
   rather than 80 for it. It is 6371.0 now.
 - A continent's map names nothing on the land of another continent that it happens to show, not even a river that the
   world's map names, since generating that continent afresh renames it and may not change this one's map.
+- Land that the world's map has only sea around, which the detail can raise anywhere in the shallows, was taken to be
+  the continent's own wherever it lay, so a strip of another continent's coast could end up in a region. It now goes
+  with the nearest land that the world's map does have.

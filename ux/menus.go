@@ -14,7 +14,7 @@ import "github.com/richardwilkes/unison"
 // SetupMenuBar installs the application's menu bar for the window.
 func SetupMenuBar(wnd *unison.Window) {
 	unison.DefaultMenuFactory().BarForWindow(wnd, func(bar unison.Menu) {
-		unison.InsertStdMenus(bar, nil, nil, nil)
+		unison.InsertStdMenus(bar, ShowAbout, nil, nil)
 		if std := bar.Item(unison.PreferencesItemID); std != nil {
 			std.Menu().RemoveItem(std.Index())
 		}

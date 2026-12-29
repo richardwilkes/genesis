@@ -11,7 +11,7 @@ See [design.md](design.md): "App", "Reuse" and "Verification".
 Each task is one commit.
 
 - [x] `model/settings`: app preferences, loaded at startup and saved on change.
-- [ ] `ux`: the workspace window with a navigator area and a document dock, menus and the about window, following
+- [x] `ux`: the workspace window with a navigator area and a document dock, menus and the about window, following
       `../gcs/ux/workspace.go`.
 - [ ] `ux`: the `.genesis` file type, with New World, Open, Save and Save As.
 - [ ] `ux`: the map dockable. Draw the rendered map, drag to pan, wheel to zoom, and show the hover readout.
@@ -34,3 +34,5 @@ Each task is one commit.
 
 - The settings file is `genesis_prefs.json` in the user's application data directory. As in GCS, a `-settings` flag
   names another file to use in its place.
+- The navigator is an empty container until its own task fills it. The about window has no icon, since the app has none
+  yet, and dockables cannot be moved to windows of their own as they can in GCS.

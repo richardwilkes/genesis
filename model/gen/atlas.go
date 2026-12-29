@@ -120,6 +120,7 @@ func (a *Atlas) generate(ctx context.Context, path spec.Path, progress Progress)
 		}
 		stageCtx := &StageCtx{
 			Context: ctx,
+			Spec:    a.spec,
 			Map:     m,
 			Parent:  parent,
 			Seed:    m.Seed.Derive(stage.Name),

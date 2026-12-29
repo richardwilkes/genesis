@@ -646,3 +646,50 @@ func TestPartition(t *testing.T) {
 	c.Equal(int32(0), m.Continent[northern])
 	c.Equal(int32(1), m.Continent[southern])
 }
+
+func TestNames(t *testing.T) {
+	c := check.New(t)
+	s := smallWorld("hydrology")
+	m := generateThrough(t, s, "names")
+	c.True(m.Name != "", "the world has no name")
+	c.True(len(m.Continents) > 1, "the world has %d continents", len(m.Continents))
+	c.True(len(m.Rivers) > 0 && len(m.Lakes) > 0, "the world has %d rivers and %d lakes", len(m.Rivers), len(m.Lakes))
+	// names returns the names of a continent and of the lakes and rivers on it, in a fixed order.
+	names := func(m *Map, continent int32) []string {
+		all := []string{m.Continents[continent].Name}
+		for i := range m.Lakes {
+			if m.Continent[m.Lakes[i].Cells[0]] == continent {
+				all = append(all, m.Lakes[i].Name)
+			}
+		}
+		for i := range m.Rivers {
+			if m.Continent[m.Rivers[i].Cells[0]] == continent {
+				all = append(all, m.Rivers[i].Name)
+			}
+		}
+		return all
+	}
+	// Nothing goes unnamed, and no name is used twice on one continent.
+	for i := range m.Continents {
+		seen := make(map[string]bool)
+		for _, name := range names(m, int32(i)) {
+			c.True(name != "" && !seen[name], "continent %d has the name %q twice or not at all", i, name)
+			seen[name] = true
+		}
+	}
+
+	// A name given in the spec replaces the generated one, and leaves every other name as it was.
+	s.SetNode("c1", spec.Node{Name: "Ardenmark"})
+	renamed := generateThrough(t, s, "names")
+	c.Equal("Ardenmark", renamed.Continents[0].Name)
+	c.Equal(names(m, 0)[1:], names(renamed, 0)[1:])
+	c.Equal(names(m, 1), names(renamed, 1))
+
+	// Generating a continent afresh renames it and everything on it, and nothing on any other continent.
+	s.SetNode("c1", spec.Node{Reroll: 1})
+	rerolled := generateThrough(t, s, "names")
+	c.NotEqual(m.Continents[0].Name, rerolled.Continents[0].Name)
+	c.NotEqual(names(m, 0), names(rerolled, 0))
+	c.Equal(names(m, 1), names(rerolled, 1))
+	c.Equal(m.Name, rerolled.Name)
+}

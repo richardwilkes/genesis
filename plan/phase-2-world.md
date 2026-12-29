@@ -25,7 +25,7 @@ Each task is one commit. Rendering comes early in the order so that every later 
 - [x] `model/render`: overlays for rivers, coastline and graticule.
 - [x] Biomes stage: the biome enum and lookup table, elevation zones, ice and wetland rules. Add the biome style.
 - [x] Partition stage: landmasses and continents with stable IDs.
-- [ ] `model/naming` and the names stage: one phonology per continent.
+- [x] `model/naming` and the names stage: one phonology per continent.
 - [ ] Determinism tests, a golden hash per stage, and the invariants listed under "Tests" in the design.
 - [ ] Visual review: render every style for several seeds, tune the stages, and record what was changed below.
 
@@ -58,3 +58,8 @@ Each task is one commit. Rendering comes early in the order so that every later 
 - A river needs a drainage basin of 25,000 km² as well as a flow of 400 m³/s. Flow alone gave every cell of a
   rain-soaked mountainside a short, straight river of its own.
 - The base layer draws the lakes, so that they show whether or not the coastline overlay is on.
+- The names stage also names the world, the lakes and the rivers. A lake or river is named in the language of the
+  continent it starts on, from that continent's seed and the ID of its first cell, and a name is only kept unique
+  within one continent, so that re-rolling a continent cannot rename anything on another.
+- `model/naming` rejects names that hold one of a short list of crude English words. About one name in 750 did.
+- `StageCtx` carries the spec, which the names stage reads the name overrides and node seeds from.

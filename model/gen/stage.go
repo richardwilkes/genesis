@@ -16,6 +16,7 @@ import (
 
 	"github.com/richardwilkes/genesis/model/enums/level"
 	"github.com/richardwilkes/genesis/model/seed"
+	"github.com/richardwilkes/genesis/model/spec"
 )
 
 // Version identifies the generation algorithms. It is raised whenever a change to them alters what a spec generates,
@@ -35,6 +36,8 @@ type Stage struct {
 type StageCtx struct {
 	// Context is done when generation has been canceled. A stage should check Canceled between its long steps.
 	Context context.Context
+	// Spec is the spec of the world being generated. Stages must not change it.
+	Spec *spec.Spec
 	// Map is the map being generated.
 	Map *Map
 	// Parent is the map of the node that holds this one, or nil for the world.
@@ -67,6 +70,7 @@ var pipelines = map[level.Level][]Stage{
 		{Name: "hydrology", Run: hydrology},
 		{Name: "biomes", Run: biomes},
 		{Name: "partition", Run: partition},
+		{Name: "names", Run: names},
 	},
 }
 

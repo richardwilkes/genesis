@@ -201,6 +201,7 @@ func Render(opts *Options, files []string, stats io.Writer) error {
 	}
 
 	if opts.Stats {
+		fmt.Fprintf(stats, "world:       %s\n", m.Name)
 		fmt.Fprintf(stats, "seed:        %q\n", s.Seed)
 		fmt.Fprintf(stats, "gen version: %d\n", gen.Version)
 		fmt.Fprintf(stats, "cells:       %d\n", len(m.Mesh.Pos))
@@ -255,10 +256,13 @@ func Render(opts *Options, files []string, stats io.Writer) error {
 		fmt.Fprintf(stats, "continents:  %d\n", len(m.Continents))
 		for i := range m.Continents {
 			one := &m.Continents[i]
-			fmt.Fprintf(stats, "  %-26s %4.1f%% of the land\n", one.ID+":", 100*one.Area/land)
+			fmt.Fprintf(stats, "  %-26s %4.1f%% of the land\n", one.ID+" "+one.Name+":", 100*one.Area/land)
 		}
 		fmt.Fprintf(stats, "lakes:       %d\n", len(m.Lakes))
 		fmt.Fprintf(stats, "rivers:      %d\n", len(m.Rivers))
+		for i := range min(len(m.Rivers), 5) {
+			fmt.Fprintf(stats, "  %-26s %.0f m³/s\n", m.Rivers[i].Name+":", m.Rivers[i].Flow)
+		}
 		fmt.Fprintf(stats, "generated:   %v\n", generated.Round(time.Millisecond))
 		for _, one := range timings {
 			fmt.Fprintf(stats, "  %-14s %v\n", one.stage+":", one.took.Round(time.Millisecond))

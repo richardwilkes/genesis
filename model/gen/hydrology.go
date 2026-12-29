@@ -43,6 +43,8 @@ const (
 
 // Lake is a body of fresh or salt water that lies on the land.
 type Lake struct {
+	// Name is the lake's name.
+	Name string
 	// Cells holds the cells the lake covers, in ascending order.
 	Cells []int32
 	// Level is the height of the lake's surface above sea level, in meters.
@@ -53,6 +55,8 @@ type Lake struct {
 
 // River is one river, from its source to where it ends.
 type River struct {
+	// Name is the river's name.
+	Name string
 	// Cells holds the cells the river runs through, from its source to the cell it ends in, which is a cell of the
 	// sea, of a lake or of the river it joins. A river that drains a lake starts at the lake's outlet.
 	Cells []int32

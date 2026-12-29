@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 
+	"github.com/richardwilkes/genesis/model/naming"
 	"github.com/richardwilkes/genesis/model/sphere"
 )
 
@@ -25,6 +26,10 @@ const continentArea = 5e6
 type Continent struct {
 	// ID identifies the continent within its world. The largest is "c1", the next largest "c2" and so on.
 	ID string
+	// Name is the continent's name.
+	Name string
+	// Language is the language that names the continent and everything on it.
+	Language *naming.Language
 	// Cells holds the cells of the continent and its islands, in ascending order.
 	Cells []int32
 	// Area is the area of those cells, in steradians.

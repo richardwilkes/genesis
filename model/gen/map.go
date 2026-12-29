@@ -24,6 +24,8 @@ import (
 type Map struct {
 	// Path is the node the map belongs to.
 	Path spec.Path
+	// Name is the node's name.
+	Name string
 	// Params holds the world parameters the map was generated with.
 	Params spec.Params
 	// Seed is the node's seed.

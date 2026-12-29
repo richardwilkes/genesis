@@ -109,7 +109,7 @@ func installSaveHandlers(p *unison.Panel, world func() *WorldDockable) {
 // needsSave returns true if saving the world would do anything.
 func (d *WorldDockable) needsSave() bool {
 	// Saving a world from another version of the generator records that it is now a world of this one.
-	return d.path == "" || d.Modified() || d.spec.GenVersion != gen.Version || Workspace.Inspector.pending()
+	return d.Modified() || d.spec.GenVersion != gen.Version || Workspace.Inspector.pending()
 }
 
 // addContent adds the toolbar, the map and the status row. The map can take the keyboard focus, which is needed for
@@ -578,9 +578,10 @@ func (d *WorldDockable) Tooltip() string {
 	return d.path
 }
 
-// Modified implements unison.Dockable.
+// Modified implements unison.Dockable. A world that has never been saved counts as modified, since closing it would
+// lose it.
 func (d *WorldDockable) Modified() bool {
-	return !bytes.Equal(d.savedData, d.data())
+	return d.path == "" || !bytes.Equal(d.savedData, d.data())
 }
 
 func (d *WorldDockable) data() []byte {

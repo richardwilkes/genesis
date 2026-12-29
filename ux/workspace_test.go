@@ -277,19 +277,30 @@ func TestSavingANewWorld(t *testing.T) {
 	s.Equal(0, len(s.titles()))
 }
 
-// TestClosingAModifiedWorldAsksFirst pins what each answer to the question does to the tab and the file.
-func TestClosingAModifiedWorldAsksFirst(t *testing.T) {
+// TestClosingAnUnsavedWorldAsksFirst pins what each answer to the question does to the tab and the file, and that a
+// world that has never been saved is asked about even if nothing in it has been changed.
+func TestClosingAnUnsavedWorldAsksFirst(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
 		response int
+		fresh    bool
 		open     bool
 		saved    bool
 	}{
 		{name: "cancel", response: unison.ModalResponseCancel, open: true},
 		{name: "discard", response: unison.ModalResponseDiscard},
 		{name: "save", response: unison.ModalResponseOK, saved: true},
+		{name: "never saved", response: unison.ModalResponseDiscard, fresh: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			if tc.fresh {
+				s := start(t)
+				s.press(unison.KeyN)
+				s.press(unison.KeyW)
+				uxtest.AnswerDialog(t, s.HeadlessScreen, tc.response)
+				s.Equal(0, len(s.titles()))
+				return
+			}
 			filePath := writeWorld(t, "world")
 			s := start(t, filePath)
 			d, _ := s.waitForMap()

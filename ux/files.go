@@ -76,7 +76,11 @@ func attemptSaveIfModified(d FileBackedDockable) bool {
 	if !d.Modified() {
 		return true
 	}
-	switch unison.YesNoCancelDialog(i18n.Text("Save changes made to\n%s?", d.Title()), "") {
+	question := i18n.Text("Save changes made to\n%s?", d.Title())
+	if d.BackingFilePath() == "" {
+		question = i18n.Text("Save\n%s?", d.Title())
+	}
+	switch unison.YesNoCancelDialog(question, "") {
 	case unison.ModalResponseDiscard:
 		return true
 	case unison.ModalResponseOK:

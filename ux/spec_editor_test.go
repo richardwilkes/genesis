@@ -19,7 +19,8 @@ import (
 
 func TestSpecEditor(t *testing.T) {
 	c := check.New(t)
-	d := &WorldDockable{spec: spec.New("demo", 1)}
+	// The world has a file, since one that has never been saved always counts as modified.
+	d := &WorldDockable{spec: spec.New("demo", 1), path: "demo.genesis"}
 	changes := 0
 	e := specEditor{
 		spec:    d.spec,

@@ -38,8 +38,9 @@ Each task is one commit.
   names another file to use in its place.
 - The about window has no icon, since the app has none yet, and dockables cannot be moved to windows of their own as
   they can in GCS.
-- A world that has never been saved goes by its seed, both in its tab and as the file name Save offers. As in GCS, one
-  that has not been changed since it was created is closed without asking.
+- A world that has never been saved goes by its seed, both in its tab and as the file name Save offers. It counts as
+  modified until it is saved, so closing it asks first, even if nothing in it has been changed: its seed is drawn at
+  random, and closing it would lose it. At first it was closed without asking, as an unchanged new sheet is in GCS.
 - Canceling a save prompt while quitting leaves every document open, where GCS may have closed some by then.
 - The map's overlays are drawn into the cached picture along with the base layer, on the goroutine that makes it, not
   each time the panel is drawn. Outlining the coasts of a world 2800 pixels wide took a tenth of a second when drawn by

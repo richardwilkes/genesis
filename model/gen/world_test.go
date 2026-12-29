@@ -12,6 +12,7 @@ package gen
 import (
 	"math"
 	"slices"
+	"strconv"
 	"testing"
 
 	"github.com/richardwilkes/genesis/model/enums/biome"
@@ -590,4 +591,58 @@ func TestBiomes(t *testing.T) {
 			t.Errorf("%s is %v, not %v", places[i].name, m.Biome[i], places[i].want)
 		}
 	}
+}
+
+func TestPartition(t *testing.T) {
+	c := check.New(t)
+	// Every cell of the land is in one continent, and no cell of the sea is in any.
+	inOne := func(m *Map) {
+		holders := make([]int, len(m.Mesh.Pos))
+		for i := range m.Continents {
+			continent := &m.Continents[i]
+			c.Equal("c"+strconv.Itoa(i+1), continent.ID)
+			var area float64
+			for _, cell := range continent.Cells {
+				holders[cell]++
+				area += m.Mesh.Area[cell]
+				if m.Continent[cell] != int32(i) {
+					t.Fatalf("cell %d of continent %d is marked as in %d", cell, i, m.Continent[cell])
+				}
+				if far := continent.Center.AngleTo(m.Mesh.Pos[cell]); far > continent.Radius+1e-12 {
+					t.Fatalf("cell %d is %v from the center of continent %d, whose radius is %v", cell, far, i, continent.Radius)
+				}
+			}
+			c.True(math.Abs(area-continent.Area) < 1e-9, "continent %d has area %v, not %v", i, area, continent.Area)
+		}
+		for i, height := range m.Elevation {
+			want := 1
+			if height < 0 {
+				want = 0
+				c.Equal(int32(None), m.Continent[i])
+			}
+			if holders[i] != want {
+				t.Fatalf("cell %d is in %d continents", i, holders[i])
+			}
+		}
+	}
+	inOne(generateThrough(t, smallWorld("partition"), "partition"))
+
+	// A large land around the north pole, a smaller one around the south pole, and an island off each.
+	mesh := sphere.NewIcosphere(4)
+	m := &Map{Mesh: mesh, Elevation: make([]float64, len(mesh.Pos))}
+	northern := mesh.Nearest(sphere.FromLatLon(40, 0), 0)
+	southern := mesh.Nearest(sphere.FromLatLon(-45, 90), 0)
+	for i, p := range mesh.Pos {
+		m.Elevation[i] = -1000
+		if p.Z > 0.8 || p.Z < -0.9 || int32(i) == northern || int32(i) == southern {
+			m.Elevation[i] = 100
+		}
+	}
+	c.NoError(partition(&StageCtx{Context: t.Context(), Map: m}))
+	inOne(m)
+	c.Equal(2, len(m.Continents))
+	c.Equal(int32(0), m.Continent[mesh.Nearest(sphere.Vec3{Z: 1}, 0)])
+	c.Equal(int32(1), m.Continent[mesh.Nearest(sphere.Vec3{Z: -1}, 0)])
+	c.Equal(int32(0), m.Continent[northern])
+	c.Equal(int32(1), m.Continent[southern])
 }

@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/richardwilkes/genesis/model/enums/biome"
+	"github.com/richardwilkes/genesis/model/enums/level"
 	"github.com/richardwilkes/genesis/model/enums/overlay"
 	"github.com/richardwilkes/genesis/model/enums/style"
 	"github.com/richardwilkes/genesis/model/gen"
@@ -35,6 +36,9 @@ func init() {
 	runmode.Factories = append(runmode.Factories, newRenderRunMode)
 }
 
+// frameMargin is how much further than its farthest cell the picture of a node reaches, as a multiple.
+const frameMargin = 1.08
+
 // DefaultOverlays holds the keys of the overlays the render run mode draws unless told otherwise.
 const DefaultOverlays = "rivers,coastline"
 
@@ -44,6 +48,8 @@ type Options struct {
 	Output string
 	// Seed is the seed of the world to generate, when no spec file is given.
 	Seed string
+	// Node is the path of the node to draw, which is empty for the world.
+	Node string
 	// Style is the key of the style to draw the map in.
 	Style string
 	// Overlays holds the keys of the overlays to draw over the map, separated by commas.
@@ -67,6 +73,7 @@ func newRenderRunMode(flagSet *flag.FlagSet) runmode.Mode {
 	}
 	flagSet.StringVar(&opts.Output, "render", "", i18n.Text("Write a map of a world to the PNG `file` and exit. The world is the one in the %s file named on the command line, or the one -seed generates", spec.Extension))
 	flagSet.StringVar(&opts.Seed, "seed", "", i18n.Text("The seed `text` of the world -render generates when no file is named"))
+	flagSet.StringVar(&opts.Node, "node", "", i18n.Text("The `path` of the part of the world -render draws, such as c2 for its second largest continent. The whole world is drawn when this is empty"))
 	flagSet.StringVar(&opts.Style, "style", style.DefaultStyle.Key(), i18n.Text("The style -render draws the map in. Valid values are: %s", strings.Join(keys, ", ")))
 	keys = make([]string, len(overlay.Overlays))
 	for i, one := range overlay.Overlays {
@@ -120,6 +127,13 @@ func Render(opts *Options, files []string, stats io.Writer) error {
 			which = which.With(kind, true)
 		}
 	}
+	node := spec.Path(opts.Node)
+	if err := node.Validate(); err != nil {
+		return err
+	}
+	if node.Level() > level.Continent {
+		return errs.New(i18n.Text("only the world and its continents can be drawn"))
+	}
 	if opts.Size < 16 || opts.Size > 16384 {
 		return errs.New(i18n.Text("the size must be from %d to %d", 16, 16384))
 	}
@@ -162,6 +176,14 @@ func Render(opts *Options, files []string, stats io.Writer) error {
 
 	started = time.Now()
 	view := Fit(Equirectangular{}, opts.Size, opts.Size)
+	if node != spec.WorldPath {
+		// Until continents have maps of their own, one is drawn as the part of the world's map that it covers.
+		i := slices.IndexFunc(m.Continents, func(one gen.Continent) bool { return one.ID == node.ID() })
+		if i < 0 {
+			return errs.New(i18n.Text("the world has no %q", opts.Node))
+		}
+		view = Frame(m.Continents[i].Center, m.Continents[i].Radius*frameMargin, opts.Size)
+	}
 	img, err := Picture(m, look, &view, which)
 	if err != nil {
 		return err
@@ -220,7 +242,8 @@ func Render(opts *Options, files []string, stats io.Writer) error {
 		if sea > 0 {
 			fmt.Fprintf(stats, "sea:         %.0f mm a year\n", seaRain/sea)
 		}
-		if land := total - sea; land > 0 {
+		land := total - sea
+		if land > 0 {
 			shares := make([]float64, len(biome.Biomes))
 			for i, kind := range m.Biome {
 				shares[kind] += m.Mesh.Area[i]
@@ -228,6 +251,11 @@ func Render(opts *Options, files []string, stats io.Writer) error {
 			for _, kind := range biome.Biomes[biome.Lake:] {
 				fmt.Fprintf(stats, "  %-26s %4.1f%% of the land\n", kind.Key()+":", 100*shares[kind]/land)
 			}
+		}
+		fmt.Fprintf(stats, "continents:  %d\n", len(m.Continents))
+		for i := range m.Continents {
+			one := &m.Continents[i]
+			fmt.Fprintf(stats, "  %-26s %4.1f%% of the land\n", one.ID+":", 100*one.Area/land)
 		}
 		fmt.Fprintf(stats, "lakes:       %d\n", len(m.Lakes))
 		fmt.Fprintf(stats, "rivers:      %d\n", len(m.Rivers))

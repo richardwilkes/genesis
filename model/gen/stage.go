@@ -66,6 +66,7 @@ var pipelines = map[level.Level][]Stage{
 		{Name: "precipitation", Run: precipitation},
 		{Name: "hydrology", Run: hydrology},
 		{Name: "biomes", Run: biomes},
+		{Name: "partition", Run: partition},
 	},
 }
 

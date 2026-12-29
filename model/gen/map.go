@@ -69,6 +69,10 @@ type Map struct {
 	Rivers []River
 	// Biome holds what covers each cell.
 	Biome []biome.Biome
+	// Continents holds the continents, largest first.
+	Continents []Continent
+	// Continent holds the index in Continents of the continent each cell of the land belongs to, and None for the sea.
+	Continent []int32
 }
 
 // The seasons climate is worked out for, named for what the northern hemisphere has. The southern hemisphere has the

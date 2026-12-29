@@ -24,7 +24,7 @@ Each task is one commit. Rendering comes early in the order so that every later 
 - [x] Hydrology stage: depression filling, flow, accumulation, rivers, lakes.
 - [x] `model/render`: overlays for rivers, coastline and graticule.
 - [x] Biomes stage: the biome enum and lookup table, elevation zones, ice and wetland rules. Add the biome style.
-- [ ] Partition stage: landmasses and continents with stable IDs.
+- [x] Partition stage: landmasses and continents with stable IDs.
 - [ ] `model/naming` and the names stage: one phonology per continent.
 - [ ] Determinism tests, a golden hash per stage, and the invariants listed under "Tests" in the design.
 - [ ] Visual review: render every style for several seeds, tune the stages, and record what was changed below.
@@ -41,8 +41,10 @@ Each task is one commit. Rendering comes early in the order so that every later 
   inverts the projection and finds the triangle that holds that point with `Mesh.Locate`, which walks from the
   previous pixel's cell. That needs no special cases for triangles that cross the date line or cover a pole, draws
   only the pixels a view shows however far it is zoomed in, and takes about 10 ms for a 2048-pixel world map.
-- `-render` has no `-node` option yet. It arrives with the partition stage, since there are no continents to name before
-  then.
+- `-render` gained its `-node` option with the partition stage, since there were no continents to name before then.
+  Until phase 4 a continent is drawn as the part of the world's map it covers, in the local projection.
+- A landmass is a continent if it covers 5 million km², and the largest always is. The rest are islands, each of the
+  continent that is the shortest way from it over the mesh.
 - Precipitation is its own stage, and it retuned the winds stage: the pull of warm land on the wind is weaker than it
   first was, since at full strength it emptied the continental interiors of moisture.
 - Hydrology changes the elevation layer. A hollow less than 150 m deep is leveled to its rim, as if filled with

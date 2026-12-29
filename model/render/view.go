@@ -9,6 +9,12 @@
 
 package render
 
+import (
+	"math"
+
+	"github.com/richardwilkes/genesis/model/sphere"
+)
+
 // View says which part of a projection's plane an image shows.
 type View struct {
 	// Projection maps the sphere onto the plane.
@@ -33,6 +39,20 @@ func Fit(projection Projection, width, height int) View {
 		Scale:      scale,
 		Width:      max(int(2*halfWidth*scale+0.5), 1),
 		Height:     max(int(2*halfHeight*scale+0.5), 1),
+	}
+}
+
+// Frame returns the view that shows the part of the sphere within an angle, in radians, of a point of it, in a square
+// image of the given size. The map is centered on the point and true in area.
+func Frame(center sphere.Vec3, radius float64, size int) View {
+	// A point at an angle from the center of the projection lies twice the sine of half that angle from the middle of
+	// the plane.
+	reach := 2 * math.Sin(min(radius, math.Pi)/2)
+	return View{
+		Projection: NewLambert(center),
+		Scale:      float64(size) / (2 * reach),
+		Width:      size,
+		Height:     size,
 	}
 }
 

@@ -98,30 +98,8 @@ func settlements(ctx *StageCtx) error {
 		return errs.New(i18n.Text("the continent has no %q", string(m.Path)))
 	}
 	region := &parent.Regions[at]
-
-	// A cell is the region's if the nearest of the continent's cells around it is. home holds that cell, or None for a
-	// cell that is another region's, in the sea or at the edge of the map.
 	lineage := mesh.Lineage()
-	home := make([]int32, count)
-	parallel(count, func(start, end int) {
-		for i := start; i < end; i++ {
-			home[i] = None
-			if m.Elevation[i] < 0 || !mesh.Complete(int32(i)) {
-				continue
-			}
-			var most float64
-			nearest := None
-			for k, corner := range lineage.Corners[i] {
-				if corner != sphere.NoVertex && lineage.Weights[i][k] > most {
-					most = lineage.Weights[i][k]
-					nearest = int(mesh.Source[corner])
-				}
-			}
-			if parent.Region[nearest] == int32(at) {
-				home[i] = int32(nearest)
-			}
-		}
-	})
+	home := regionHome(m, int32(at))
 	feeds, worth := habitat(m, func(cell int) bool { return home[cell] != None })
 	if err := ctx.Canceled(); err != nil {
 		return err
@@ -339,7 +317,9 @@ func settlements(ctx *StageCtx) error {
 	m.Settlements = cities
 	rest := placed
 	for i := range towns {
-		if !ctx.Spec.Nodes[m.Path.Child(towns[i].ID)].Removed && !crowded(towns[i].Cell) {
+		if ctx.Spec.Nodes[m.Path.Child(towns[i].ID)].Removed || crowded(towns[i].Cell) {
+			m.Dropped = append(m.Dropped, towns[i])
+		} else {
 			rest = append(rest, towns[i])
 		}
 	}
@@ -367,4 +347,33 @@ func settlements(ctx *StageCtx) error {
 // apart returns how far, in kilometers, a place of the given number of people keeps other places away.
 func apart(people float64) float64 {
 	return min(settleNear*math.Pow(max(people/settleLeast, 1), settleSpread), settleNearMost)
+}
+
+// regionHome returns, for each cell of a region's map that is on the region's land, the cell of the continent's map
+// that it is nearest to, and None for a cell that is another region's, in the sea or at the edge of the map. at is
+// the region's index in the continent's Regions.
+func regionHome(m *Map, at int32) []int32 {
+	mesh := m.Mesh
+	lineage := mesh.Lineage()
+	home := make([]int32, len(mesh.Pos))
+	parallel(len(home), func(start, end int) {
+		for i := start; i < end; i++ {
+			home[i] = None
+			if m.Elevation[i] < 0 || !mesh.Complete(int32(i)) {
+				continue
+			}
+			var most float64
+			nearest := None
+			for k, corner := range lineage.Corners[i] {
+				if corner != sphere.NoVertex && lineage.Weights[i][k] > most {
+					most = lineage.Weights[i][k]
+					nearest = int(mesh.Source[corner])
+				}
+			}
+			if m.Parent.Region[nearest] == at {
+				home[i] = int32(nearest)
+			}
+		}
+	})
+	return home
 }

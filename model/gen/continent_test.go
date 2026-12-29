@@ -768,3 +768,120 @@ func TestContinentNames(t *testing.T) {
 	want[len(m.Regions)] = "Highgate"
 	c.Equal(want, names(generateNodeThrough(t, s, "c1", "names")))
 }
+
+func TestRegionNames(t *testing.T) {
+	c := check.New(t)
+	s := smallWorld("hydrology")
+	// The region is the first with several cities.
+	at := -1
+	generate := func() *Map {
+		atlas := NewAtlas(s)
+		continent, err := atlas.Node(t.Context(), "c1", nil)
+		c.NoError(err)
+		if at < 0 {
+			at = slices.IndexFunc(continent.Regions, func(one Region) bool { return len(one.Cities) > 2 })
+		}
+		m, err := atlas.Node(t.Context(), spec.Path("c1").Child(continent.Regions[at].ID), nil)
+		c.NoError(err)
+		return m
+	}
+	m := generate()
+	continent := m.Parent
+	// names returns the names of the region's settlements, lakes and rivers, in a fixed order.
+	names := func(m *Map) []string {
+		all := make([]string, 0, len(m.Settlements)+len(m.Lakes)+len(m.Rivers))
+		for i := range m.Settlements {
+			all = append(all, m.Settlements[i].Name)
+		}
+		for i := range m.Lakes {
+			all = append(all, m.Lakes[i].Name)
+		}
+		for i := range m.Rivers {
+			all = append(all, m.Rivers[i].Name)
+		}
+		return all
+	}
+
+	// A city is called what it is on the continent's map. A town or a village has a name that nothing on that map
+	// has, and that no other place in the region has.
+	seen := map[string]bool{continent.Name: true}
+	for i := range continent.Regions {
+		seen[continent.Regions[i].Name] = true
+	}
+	for i := range continent.Cities {
+		seen[continent.Cities[i].Name] = true
+	}
+	there := make(map[string]bool)
+	for i := range continent.Lakes {
+		there[continent.Lakes[i].Name] = true
+	}
+	for i := range continent.Rivers {
+		there[continent.Rivers[i].Name] = true
+	}
+	fresh := func(kind string, i int, name string) {
+		c.True(name != "" && !seen[name] && !there[name], "%s %d has the name %q, which is another's or none", kind, i, name)
+		seen[name] = true
+	}
+	for i := range m.Settlements {
+		if one := &m.Settlements[i]; one.City != None {
+			c.Equal(continent.Cities[one.City].Name, one.Name)
+		} else {
+			fresh("settlement", i, one.Name)
+		}
+	}
+	// A lake or a river that the continent's map has is called what it is there. Of the rest, one that starts on the
+	// region's land has a name of its own, and one that starts elsewhere has none.
+	home := regionHome(m, int32(at))
+	kept, own, nameless := 0, 0, 0
+	for i := range m.Lakes {
+		lake := &m.Lakes[i]
+		switch {
+		case lake.Parent != None:
+			c.Equal(continent.Lakes[lake.Parent].Name, lake.Name)
+			kept++
+		case home[lake.Cells[0]] == None:
+			c.Equal("", lake.Name)
+			nameless++
+		default:
+			fresh("lake", i, lake.Name)
+			own++
+		}
+	}
+	named := make(map[int32]bool)
+	for i := range m.Rivers {
+		river := &m.Rivers[i]
+		switch {
+		case river.Parent != None && !named[river.Parent]:
+			named[river.Parent] = true
+			c.Equal(continent.Rivers[river.Parent].Name, river.Name)
+			kept++
+		case home[river.Cells[0]] == None:
+			c.Equal("", river.Name)
+			nameless++
+		default:
+			fresh("river", i, river.Name)
+			own++
+		}
+	}
+	c.True(kept > 0 && own > 0 && nameless > 0, "%d lakes and rivers are the continent's, %d the region's and %d another's",
+		kept, own, nameless)
+
+	// A name given in the spec replaces the generated one, and leaves every other name as it was. A place that the
+	// spec adds has the name it is given there, or one of its own.
+	renamed := len(m.Settlements) - 3
+	s.SetNode(m.Path.Child(m.Settlements[renamed].ID), spec.Node{Name: "Highgate"})
+	want := names(m)
+	want[renamed] = "Highgate"
+	c.Equal(want, names(generate()))
+
+	lat, lon := m.Mesh.Pos[m.Settlements[renamed].Cell].LatLon()
+	s.SetNode(m.Path, spec.Node{Settlements: []spec.Placed{
+		{ID: "p1", Name: "Lowgate", Lat: lat, Lon: lon, Population: 20},
+		{ID: "p2", Lat: lat + 0.5, Lon: lon, Population: 10},
+	}})
+	added := generate().Settlements
+	count := len(added)
+	c.Equal("Lowgate", added[count-2].Name)
+	c.True(added[count-1].ID == "p2" && added[count-1].Name != "" && !seen[added[count-1].Name],
+		"the place that was added is called %q", added[count-1].Name)
+}

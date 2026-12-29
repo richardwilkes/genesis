@@ -59,6 +59,9 @@ func (c *StageCtx) Canceled() error {
 	return c.Context.Err()
 }
 
+// namesStage is the name of the stage that names what a map shows, which the maps of every level end with.
+const namesStage = "names"
+
 // pipelines holds the stages that generate a map of each level, in the order they run.
 var pipelines = map[level.Level][]Stage{
 	level.World: {
@@ -70,15 +73,16 @@ var pipelines = map[level.Level][]Stage{
 		{Name: "hydrology", Run: hydrology},
 		{Name: "biomes", Run: biomes},
 		{Name: "partition", Run: partition},
-		{Name: "names", Run: names},
+		{Name: namesStage, Run: names},
 	},
 	level.Continent: append(refined(refineContinent),
 		Stage{Name: "regions", Run: regions},
 		Stage{Name: "cities", Run: cities},
-		Stage{Name: "names", Run: nameContinent},
+		Stage{Name: namesStage, Run: nameContinent},
 	),
 	level.Region: append(refined(refineRegion),
 		Stage{Name: "settlements", Run: settlements},
+		Stage{Name: namesStage, Run: nameRegion},
 	),
 }
 

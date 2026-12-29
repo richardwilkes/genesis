@@ -122,6 +122,8 @@ func stageText(stage string) string {
 		return i18n.Text("Generating the regions…")
 	case "cities":
 		return i18n.Text("Generating the cities…")
+	case "settlements":
+		return i18n.Text("Generating the towns and villages…")
 	case "names":
 		return i18n.Text("Generating the names…")
 	default:

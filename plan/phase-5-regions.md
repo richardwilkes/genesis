@@ -32,7 +32,7 @@ See [design.md](design.md): "Continent and region stages" and "Spec and override
       settlement, their spacing and their rank-size populations; the continent's cities kept as they are; a type and
       the traits of its site for each.
 - [x] `model/spec` and `model/gen`: settlement overrides: add one at a place, remove one and rename one.
-- [ ] `model/gen`: names for the settlements and for the lakes and rivers that the continent's map lacks.
+- [x] `model/gen`: names for the settlements and for the lakes and rivers that the continent's map lacks.
 - [ ] `model/gen`: roads between settlements by least-cost path, in classes.
 - [ ] `model/render`: overlays for the roads and for the settlements and their names.
 - [ ] `ux`: a region's tab generates its own map, with progress and cancel, and shows it. The readout names the
@@ -81,7 +81,10 @@ one region afresh leaves the others as they were.
 - A settlement that the spec adds has an ID of its own kind, `p1` rather than `s1`, which the spec gives it, so that
   adding one renumbers nothing. Its path is valid, but all that the spec says of it is in its region's entry, and an
   entry of its own is refused.
-- Renaming is not part of this task: a region's settlements get their names in the next one, where a name that the
-  spec gives is honored.
+- A name that the spec gives a town or a village replaces the one generated for it, as for a city.
+- A region's map keeps the towns and villages that the spec drops to one side, as a continent's does its cities. They
+  are named with the rest, in the order of their numbers, so that dropping one cannot hand its name to another.
+- Two regions can each have a village of the same name. A region knows the names on its continent's map, not those on
+  the maps of the regions beside it.
 - The relief shading of a region is rougher than that of the continent's map around it, since the same slopes are
   seen closer. It is left for the visual review.

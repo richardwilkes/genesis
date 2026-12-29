@@ -177,7 +177,10 @@ backlog.
   chosen. Populations follow a rank-size curve from the continent's total. A city is numbered within its region,
   largest first, so the largest city of `c2/r5` is `c2/r5/s1`.
 - Names: regions, cities and the lakes and rivers that the world's map lacks are named in the continent's language. A
-  lake or river of the world's keeps its name. Whatever the map shows of another continent goes unnamed.
+  lake or river of the world's keeps its name. Whatever the map shows of another continent goes unnamed. A region's
+  towns and villages, and the lakes and rivers that its continent's map lacks, are named the same way, in the same
+  language, with no name that the continent's map uses. A lake or river that a region's map has on land that is not
+  the region's goes unnamed, since the map of the region whose land it is has that land differently.
 - Region: refine again and fit the climate, water and biomes as for a continent, then place the settlements. The
   continent's cities that are in the region come first, with the names, numbers and people they have there. The
   continent's map places a city only to the nearest of its cells, so each takes the best site about that cell or one

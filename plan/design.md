@@ -158,6 +158,8 @@ backlog.
   ground add. The best site is taken first, and each city after it is the best of the sites far enough from those
   chosen. Populations follow a rank-size curve from the continent's total. A city is numbered within its region,
   largest first, so the largest city of `c2/r5` is `c2/r5/s1`.
+- Names: regions, cities and the lakes and rivers that the world's map lacks are named in the continent's language. A
+  lake or river of the world's keeps its name. Whatever the map shows of another continent goes unnamed.
 - Region: refine again, then score cells for habitability (fertility, fresh water, harbors, river crossings, slope),
   derive a population from carrying capacity, place settlements by tier with minimum spacing and a rank-size population
   curve, honor the continent's cities and any pinned settlements, and route roads by least-cost path.

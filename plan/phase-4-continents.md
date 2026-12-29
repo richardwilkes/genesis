@@ -48,7 +48,7 @@ Each task is one commit. Tests are written with the stage they belong to.
 - [x] Biomes stage at the fine resolution.
 - [x] Regions stage: regions bounded by ridges, large rivers and coasts, with stable IDs.
 - [x] Cities stage: the major cities, each in a region, with a population.
-- [ ] Names stage: the regions, the cities and the lakes and rivers the world does not have, with the spec's name
+- [x] Names stage: the regions, the cities and the lakes and rivers the world does not have, with the spec's name
       overrides. Re-rolling one continent leaves the others unchanged.
 - [ ] `model/render`: overlays for the region borders and for the cities and their names.
 - [ ] `ux`: a continent's tab generates its own map, with progress and cancel, and shows it. The readout names the
@@ -128,3 +128,5 @@ Each task is one commit. Tests are written with the stage they belong to.
 - `kmPerRadian` was a whole number as far as the compiler was concerned, so dividing it by another whole number
   dropped the remainder. The stretches of country that make the going for regions rougher or easier were 80.6 km wide
   rather than 80 for it. It is 6371.0 now.
+- A continent's map names nothing on the land of another continent that it happens to show, not even a river that the
+  world's map names, since generating that continent afresh renames it and may not change this one's map.

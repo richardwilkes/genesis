@@ -388,3 +388,79 @@ func TestCities(t *testing.T) {
 	watered /= float64(len(m.Cities))
 	c.True(watered > 1.5*share, "%v of the cities are by water, and %v of the land", watered, share)
 }
+
+func TestContinentNames(t *testing.T) {
+	c := check.New(t)
+	s := smallWorld("hydrology")
+	m := generateNodeThrough(t, s, "c1", "names")
+	world := m.Parent
+	// names returns the names of the continent's regions, cities, lakes and rivers, in a fixed order.
+	names := func(m *Map) []string {
+		all := make([]string, 0, len(m.Regions)+len(m.Cities)+len(m.Lakes)+len(m.Rivers))
+		for i := range m.Regions {
+			all = append(all, m.Regions[i].Name)
+		}
+		for i := range m.Cities {
+			all = append(all, m.Cities[i].Name)
+		}
+		for i := range m.Lakes {
+			all = append(all, m.Lakes[i].Name)
+		}
+		for i := range m.Rivers {
+			all = append(all, m.Rivers[i].Name)
+		}
+		return all
+	}
+
+	// Everything on the continent's land has a name, and none of them the continent's or another's.
+	seen := map[string]bool{m.Name: true}
+	fresh := func(kind string, i int, name string) {
+		c.True(name != "" && !seen[name], "%s %d has the name %q, which is another's or none", kind, i, name)
+		seen[name] = true
+	}
+	for i := range m.Regions {
+		fresh("region", i, m.Regions[i].Name)
+	}
+	for i := range m.Cities {
+		fresh("city", i, m.Cities[i].Name)
+	}
+	// A lake or river that the world's map has is called what it is there, and one on another continent's land has no
+	// name.
+	kept, nameless := 0, 0
+	for i := range m.Lakes {
+		lake := &m.Lakes[i]
+		switch {
+		case m.Region[lake.Cells[0]] == None:
+			c.Equal("", lake.Name)
+			nameless++
+			continue
+		case lake.Parent != None:
+			c.Equal(world.Lakes[lake.Parent].Name, lake.Name)
+			kept++
+		}
+		fresh("lake", i, lake.Name)
+	}
+	for i := range m.Rivers {
+		river := &m.Rivers[i]
+		switch {
+		case m.Region[river.Cells[0]] == None:
+			c.Equal("", river.Name)
+			nameless++
+			continue
+		case river.Parent != None:
+			c.Equal(world.Rivers[river.Parent].Name, river.Name)
+			kept++
+		}
+		fresh("river", i, river.Name)
+	}
+	c.True(kept > 0 && nameless > 0, "%d lakes and rivers are the world's and %d another continent's", kept, nameless)
+
+	// A name given in the spec replaces the generated one, and leaves every other name as it was.
+	city := &m.Cities[0]
+	s.SetNode(m.Path.Child(m.Regions[1].ID), spec.Node{Name: "Westmarch"})
+	s.SetNode(m.Path.Child(m.Regions[city.Region].ID).Child(city.ID), spec.Node{Name: "Highgate"})
+	want := names(m)
+	want[1] = "Westmarch"
+	want[len(m.Regions)] = "Highgate"
+	c.Equal(want, names(generateNodeThrough(t, s, "c1", "names")))
+}

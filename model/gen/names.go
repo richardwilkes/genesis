@@ -10,8 +10,12 @@
 package gen
 
 import (
+	"slices"
+
 	"github.com/richardwilkes/genesis/model/naming"
 	"github.com/richardwilkes/genesis/model/seed"
+	"github.com/richardwilkes/toolbox/v3/errs"
+	"github.com/richardwilkes/toolbox/v3/i18n"
 )
 
 // names gives the world, its continents and their lakes and rivers their names. Each continent has a language of its
@@ -59,6 +63,101 @@ func names(ctx *StageCtx) error {
 	}
 	for i := range m.Rivers {
 		m.Rivers[i].Name = name("river", m.Rivers[i].Cells[0])
+	}
+	return nil
+}
+
+// nameContinent names a continent's regions and cities, and those of its lakes and rivers that the world's map does not
+// have, in the continent's language. A lake or river that the world's map has keeps its name from there. Those on land
+// that is another continent's are left without one, so that nothing about the map depends on that continent's seed. A
+// name the spec gives a region or a city replaces the generated one.
+func nameContinent(ctx *StageCtx) error {
+	m := ctx.Map
+	parent := ctx.Parent
+	mesh := m.Mesh
+	continent := int32(slices.IndexFunc(parent.Continents, func(one Continent) bool { return one.ID == m.Path.ID() }))
+	if continent < 0 {
+		return errs.New(i18n.Text("the world has no %q", string(m.Path)))
+	}
+	language := parent.Continents[continent].Language
+
+	// No name is used twice on the continent, counting those the world's map has there and those the spec gives.
+	used := map[string]bool{m.Name: true}
+	for i := range parent.Lakes {
+		if parent.Continent[parent.Lakes[i].Cells[0]] == continent {
+			used[parent.Lakes[i].Name] = true
+		}
+	}
+	for i := range parent.Rivers {
+		if parent.Continent[parent.Rivers[i].Cells[0]] == continent {
+			used[parent.Rivers[i].Name] = true
+		}
+	}
+	given := func(region *Region, city *City) string {
+		path := m.Path.Child(region.ID)
+		if city != nil {
+			path = path.Child(city.ID)
+		}
+		return ctx.Spec.Nodes[path].Name
+	}
+	for i := range m.Regions {
+		used[given(&m.Regions[i], nil)] = true
+	}
+	for i := range m.Cities {
+		used[given(&m.Regions[m.Cities[i].Region], &m.Cities[i])] = true
+	}
+	name := func(from seed.Seed) string {
+		for attempt := uint64(0); ; attempt++ {
+			if one := language.Name(from.DeriveN(attempt)); !used[one] {
+				used[one] = true
+				return one
+			}
+		}
+	}
+
+	regions := ctx.Seed.Derive("region")
+	for i := range m.Regions {
+		region := &m.Regions[i]
+		if region.Name = given(region, nil); region.Name == "" {
+			region.Name = name(regions.Derive(region.ID))
+		}
+	}
+	// A city, a lake or a river is known by the ID of the cell it stands in or starts at, so that its name does not
+	// depend on what else there is.
+	towns := ctx.Seed.Derive("city")
+	for i := range m.Cities {
+		city := &m.Cities[i]
+		if city.Name = given(&m.Regions[city.Region], city); city.Name == "" {
+			city.Name = name(towns.DeriveN(mesh.IDs[city.Cell]))
+		}
+	}
+	if err := ctx.Canceled(); err != nil {
+		return err
+	}
+	lakes := ctx.Seed.Derive("lake")
+	for i := range m.Lakes {
+		lake := &m.Lakes[i]
+		switch {
+		case m.Region[lake.Cells[0]] == None:
+		case lake.Parent != None:
+			lake.Name = parent.Lakes[lake.Parent].Name
+		default:
+			lake.Name = name(lakes.DeriveN(mesh.IDs[lake.Cells[0]]))
+		}
+	}
+	// Where the world's river has become more than one, the largest of them keeps its name.
+	rivers := ctx.Seed.Derive("river")
+	kept := make([]bool, len(parent.Rivers))
+	for i := range m.Rivers {
+		river := &m.Rivers[i]
+		switch {
+		case m.Region[river.Cells[0]] == None:
+		case river.Parent != None && !kept[river.Parent]:
+			kept[river.Parent] = true
+			river.Name = parent.Rivers[river.Parent].Name
+		default:
+			river.Name = name(rivers.DeriveN(mesh.IDs[river.Cells[0]]))
+		}
 	}
 	return nil
 }

@@ -108,6 +108,29 @@ func lineage(m *gen.Map) []*gen.Map {
 	return chain
 }
 
+// Finder finds the points of the sphere in a map and, where that does not reach, in the maps above it. Each search
+// starts from where the last one ended, so it is quick for points that lie close to one another. It is not safe for
+// concurrent use.
+type Finder struct {
+	find *finder
+}
+
+// NewFinder returns a Finder for a map.
+func NewFinder(m *gen.Map) *Finder {
+	return &Finder{find: newFinder(lineage(m))}
+}
+
+// Find returns the first of the map and the maps above it that holds the point p within a whole cell, along with the
+// triangle of its cells around the point and their weights there, as sphere.Mesh.Locate gives them. ok is false if
+// none does.
+func (f *Finder) Find(p sphere.Vec3) (m *gen.Map, cells [3]int32, weights [3]float64, ok bool) {
+	var level int
+	if cells, weights, level, ok = f.find.locate(p, 0); ok {
+		m = f.find.chain[level]
+	}
+	return m, cells, weights, ok
+}
+
 // finder finds the points of the sphere in a chain of maps, each of which is refined from part of the next.
 type finder struct {
 	chain []*gen.Map

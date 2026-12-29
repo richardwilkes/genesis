@@ -50,6 +50,7 @@ type WorldDockable struct {
 	status    *generationPanel
 	notice    *unison.Panel // Shown while the file was saved by another version of the generator, until dismissed
 	path      string        // Empty until the world has been saved
+	current   bool          // True once the map shown is of the world as the spec describes it now
 	// savedData is the spec as it was when created, loaded or last saved, in the form it is saved in.
 	savedData []byte
 }
@@ -123,8 +124,13 @@ func (d *WorldDockable) addContent() {
 	}
 	d.AddChild(d.mapView)
 	d.status = newGenerationPanel(func() {
+		// The maps of the world's nodes cannot be generated without the world's.
+		reason := i18n.Text("Generation was canceled")
 		d.generator.cancel()
-		d.status.showStopped(i18n.Text("Generation was canceled"))
+		d.status.showStopped(reason)
+		for _, tab := range d.nodeTabs() {
+			tab.cancelGeneration(reason)
+		}
 	}, d.Regenerate, d.mapView)
 	d.generator = generator{
 		post:     unison.InvokeTask,
@@ -227,15 +233,29 @@ func newWrappingLabel(minHeight float32) *unison.Label {
 	return label
 }
 
-// Regenerate generates the world from the spec as it is now and shows the result once it is ready, abandoning any
-// generation that is already running.
+// Regenerate generates the world from the spec as it is now, and the nodes of it that have tabs, and shows the results
+// as they are ready, abandoning any generation that is already running.
 func (d *WorldDockable) Regenerate() {
 	atlas := gen.NewAtlas(d.spec)
 	d.atlas = atlas
+	d.current = false
 	d.generator.start(func(ctx context.Context, progress gen.Progress) (*gen.Map, error) {
 		return atlas.Node(ctx, spec.WorldPath, progress)
 	})
 	d.status.showProgress("", 0)
+	for _, tab := range d.nodeTabs() {
+		tab.regenerate()
+	}
+}
+
+// regenerateNode generates the map of a node's tab again. If the world's own map is neither up to date nor on its way,
+// that is generated too, since the tab shows the world's map around the node's.
+func (d *WorldDockable) regenerateNode(tab *NodeDockable) {
+	if d.current || d.Generating() {
+		tab.regenerate()
+	} else {
+		d.Regenerate()
+	}
 }
 
 func (d *WorldDockable) generated(m *gen.Map, err error) {
@@ -245,6 +265,7 @@ func (d *WorldDockable) generated(m *gen.Map, err error) {
 		return
 	}
 	d.status.clear()
+	d.current = true
 	d.mapView.SetMap(m)
 	for _, tab := range d.nodeTabs() {
 		if tab.update() {
@@ -256,7 +277,7 @@ func (d *WorldDockable) generated(m *gen.Map, err error) {
 	documentsChanged()
 }
 
-// Generating returns true while the world is being generated.
+// Generating implements MapDockable.
 func (d *WorldDockable) Generating() bool {
 	return d.generator.current != nil
 }

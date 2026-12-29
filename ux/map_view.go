@@ -33,6 +33,9 @@ const (
 	wheelZoomRate = 0.003
 	// maxWheelZoom is the largest factor a single turn of the mouse wheel can zoom by.
 	maxWheelZoom = 2.0
+	// hoverReach is how near to a city the mouse has to be for the line that describes what is under it to name the
+	// city, in points.
+	hoverReach = 6
 	// turningPixels is the most pixels a picture of a globe has while the globe is being turned, when it matters more
 	// that the picture is soon ready than that it is sharp.
 	turningPixels = 1000000
@@ -316,7 +319,7 @@ func (v *MapView) updateHover() {
 	var text string
 	if v.hovering && v.readout != nil {
 		if p, ok := v.pointAt(v.mouse); ok {
-			text = v.readout.text(p)
+			text = v.readout.text(p, hoverReach*v.port.density/v.port.view.Scale)
 		}
 	}
 	v.HoverCallback(text)

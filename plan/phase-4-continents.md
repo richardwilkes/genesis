@@ -51,7 +51,7 @@ Each task is one commit. Tests are written with the stage they belong to.
 - [x] Names stage: the regions, the cities and the lakes and rivers the world does not have, with the spec's name
       overrides. Re-rolling one continent leaves the others unchanged.
 - [x] `model/render`: overlays for the region borders and for the cities and their names.
-- [ ] `ux`: a continent's tab generates its own map, with progress and cancel, and shows it. The readout names the
+- [x] `ux`: a continent's tab generates its own map, with progress and cancel, and shows it. The readout names the
       region and the city under the mouse.
 - [ ] `ux`: regions and cities in the navigator and the inspector, and a region opened in a tab of its own, which until
       phase 5 shows the continent's map framed on it.
@@ -142,3 +142,12 @@ Each task is one commit. Tests are written with the stage they belong to.
   which the app fills in. A picture drawn for a file has a density of 1.
 - A name goes to the right of its city's mark, or failing that to its left, above it or below it, and is left out
   if it would cover a mark or a name already placed there.
+- A continent's tab shows the world's map, framed on the continent, until the continent's own is ready, and its own
+  from the last time while a newer one is on its way. Canceling the world's generation cancels that of its
+  continents' tabs too, and a tab's own Generate button starts the world's again if that was stopped.
+- Changing anything in the spec still generates the world again, and then each continent that has a tab. Generating
+  one continent afresh does not need the rest redone, but the atlas does not yet keep what a change leaves as it was.
+- The atlas keeps every map it has generated until the spec changes, so the map of a continent whose tab has been
+  closed stays in memory. The largest continent of the seed "demo" takes roughly 300 MB.
+- The readout names a city when the mouse is within 6 points of it. `render.Finder`, which finds a point in a map
+  and the maps above it as the rasterizer does, is exported for the readout to use.

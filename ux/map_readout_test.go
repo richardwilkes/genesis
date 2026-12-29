@@ -10,6 +10,7 @@
 package ux
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -88,7 +89,7 @@ func TestMapReadout(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c := check.New(t)
-			c.Equal(latLonText(tc.at)+"  •  "+tc.want, r.text(tc.at))
+			c.Equal(latLonText(tc.at)+"  •  "+tc.want, r.text(tc.at, 0))
 			// Double-clicking opens the continent that the readout names.
 			continent := r.continentAt(tc.at)
 			c.Equal(strings.HasSuffix(tc.want, "Terra"), continent != nil)
@@ -130,32 +131,91 @@ func TestLongestReadoutNeedsTheMostLines(t *testing.T) {
 	c := check.New(t)
 	s := spec.New("readout", gen.Version)
 	s.World.MeshLevel.World = new(spec.MinWorldMeshLevel)
-	m, err := gen.NewAtlas(s).Node(t.Context(), spec.WorldPath, nil)
+	continent, err := gen.NewAtlas(s).Node(t.Context(), "c1", nil)
 	c.NoError(err)
-	c.True(len(m.Rivers) > 1 && len(m.Lakes) > 0 && len(m.Continents) > 1, "the world lacks what there is to name")
+	world := continent.Parent
+	c.True(len(world.Rivers) > 1 && len(world.Lakes) > 0 && len(world.Continents) > 1 && len(continent.Regions) > 1 &&
+		len(continent.Cities) > 1, "the world lacks what there is to name")
+	for _, m := range []*gen.Map{world, continent} {
+		r := newMapReadout(m)
+		longest := r.longest(unevenWidth)
+		most := strings.Split(longest, readoutSeparator)
+		var limits []float32
+		var room []int
+		for limit := float32(10); limit < 1.2*unevenWidth(longest); limit += 2.5 {
+			limits = append(limits, limit)
+			room = append(room, len(wrapParts(longest, limit, unevenWidth)))
+		}
+		// A continent's map has too many cells to try them all, so it is the cities, which have the most to say, and a
+		// share of the rest.
+		points := make([]sphere.Vec3, 0, len(m.Cities)+len(m.Mesh.Pos))
+		for i := range m.Cities {
+			points = append(points, m.Mesh.Pos[m.Cities[i].Cell])
+		}
+		for i := 0; i < len(m.Mesh.Pos); i += 1 + len(m.Mesh.Pos)/3000 {
+			points = append(points, m.Mesh.Pos[i])
+		}
+		for _, p := range points {
+			text := r.text(p, 0.01)
+			// Each part other than the names, which there are not always the same number of, has a counterpart.
+			for i, part := range strings.Split(text, readoutSeparator)[:5] {
+				if unevenWidth(part) > unevenWidth(most[i]) {
+					t.Fatalf("%q is wider than %q", part, most[i])
+				}
+			}
+			for i, limit := range limits {
+				if len(wrapParts(text, limit, unevenWidth)) > room[i] {
+					t.Fatalf("at a width of %v, %q needs more than the %d lines of %q", limit, text, room[i], longest)
+				}
+			}
+		}
+	}
+}
+
+// TestMapReadoutOfContinent pins what the line that describes a point of a continent's map names beyond what one of
+// the world's does.
+func TestMapReadoutOfContinent(t *testing.T) {
+	c := check.New(t)
+	s := spec.New("readout", gen.Version)
+	s.World.MeshLevel.World = new(spec.MinWorldMeshLevel)
+	m, err := gen.NewAtlas(s).Node(t.Context(), "c1", nil)
+	c.NoError(err)
+	world := m.Parent
+	mesh := m.Mesh
 	r := newMapReadout(m)
-	longest := r.longest(unevenWidth)
-	most := strings.Split(longest, readoutSeparator)
-	var limits []float32
-	var room []int
-	for limit := float32(10); limit < 1.2*unevenWidth(longest); limit += 2.5 {
-		limits = append(limits, limit)
-		room = append(room, len(wrapParts(longest, limit, unevenWidth)))
+	parts := func(p sphere.Vec3, reach float64) []string {
+		return strings.Split(r.text(p, reach), readoutSeparator)[5:]
 	}
-	for _, p := range m.Mesh.Pos {
-		text := r.text(p)
-		// Each part other than the names, which there are not always the same number of, has a counterpart.
-		for i, part := range strings.Split(text, readoutSeparator)[:5] {
-			if unevenWidth(part) > unevenWidth(most[i]) {
-				t.Fatalf("%q is wider than %q", part, most[i])
-			}
-		}
-		for i, limit := range limits {
-			if len(wrapParts(text, limit, unevenWidth)) > room[i] {
-				t.Fatalf("at a width of %v, %q needs more than the %d lines of %q", limit, text, room[i], longest)
-			}
+
+	// A city is named from as far away as asked for, along with its region and the continent.
+	city := &m.Cities[0]
+	region := m.Regions[city.Region].Name
+	at := mesh.Pos[city.Cell]
+	near := mesh.Pos[mesh.Neighbors(city.Cell)[0]]
+	for _, neighbor := range mesh.Neighbors(city.Cell) {
+		if m.Region[neighbor] == city.Region && m.Lake[neighbor] == gen.None {
+			near = mesh.Pos[neighbor]
 		}
 	}
+	named := []string{cityText(city), region, m.Name}
+	c.Equal(named, parts(at, 0)[len(parts(at, 0))-3:])
+	c.Equal(named, parts(near, 1.01*near.AngleTo(at))[len(parts(near, 1.01*near.AngleTo(at)))-3:])
+	c.False(slices.Contains(parts(near, 0.99*near.AngleTo(at)), cityText(city)))
+
+	// What the map shows of another continent is named as the world's map has it.
+	foreign := 0
+	for i := range m.Rivers {
+		river := &m.Rivers[i]
+		if river.Name != "" || river.Parent == gen.None {
+			continue
+		}
+		foreign++
+		source := river.Cells[0]
+		other := world.Continents[world.Continent[world.Rivers[river.Parent].Cells[0]]].Name
+		c.NotEqual(m.Name, other)
+		c.Equal([]string{riverText(world.Rivers[river.Parent].Name), other}, parts(mesh.Pos[source], 0))
+	}
+	c.True(foreign > 0, "the map shows no river of another continent that the world's map has")
 }
 
 func TestWrapParts(t *testing.T) {

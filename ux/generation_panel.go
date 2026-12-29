@@ -114,6 +114,14 @@ func stageText(stage string) string {
 		return i18n.Text("Generating the biomes…")
 	case "partition":
 		return i18n.Text("Generating the continents…")
+	case "refine":
+		return i18n.Text("Generating the terrain…")
+	case "climate":
+		return i18n.Text("Generating the climate…")
+	case "regions":
+		return i18n.Text("Generating the regions…")
+	case "cities":
+		return i18n.Text("Generating the cities…")
 	case "names":
 		return i18n.Text("Generating the names…")
 	default:

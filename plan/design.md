@@ -198,16 +198,17 @@ One workspace window, as in `../gcs/ux/workspace.go`: a navigator, a document do
 
 - Navigator: open worlds, each expanding to continents → regions → settlements as they are generated.
 - Map dockable: one tab per opened node, so drilling into a continent opens a tab beside the world. Drag to pan, wheel
-  to zoom, hover readout (lat/long, elevation, temperature, rainfall, biome, node), double-click to open a child. Pan
-  and zoom handling borrows from `../maptics/internal/battlemap`.
+  to zoom, hover readout (lat/long, elevation, temperature, rainfall, biome, river or lake, city, region, continent),
+  double-click to open a child. Pan and zoom handling borrows from `../maptics/internal/battlemap`.
 - Toolbar on the dockable: style popup, a toggle between the flat map and a globe that dragging turns, overlay toggles,
   zoom.
 - Inspector dockable: seed with a randomize button, world parameters, the selected node's overrides. Edits go through
   undo, as GCS settings dockables do.
 - File menu: New World, Open, Save, Save As (`.genesis`, registered in `ux/file_types.go`), Export Image.
 - Generation runs on a goroutine with progress and cancel; results return through `unison.InvokeTask`.
-- Until phase 4, opening a continent shows the world map framed on it through the local projection. The atlas, paths,
-  navigator and patch code that phase 4 needs already exist by then.
+- A continent's tab generates the continent's own map, with its own progress and cancel, and shows the world's map
+  framed on the continent until that is ready. Until phase 5, a region's tab shows its continent's map framed on the
+  region.
 
 ## Reuse
 

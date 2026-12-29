@@ -61,6 +61,8 @@ type MapDockable interface {
 	NodePath() spec.Path
 	// MapView returns the view of the map.
 	MapView() *MapView
+	// Generating returns true while the map the document is to show is being generated.
+	Generating() bool
 }
 
 // closeObserver is a unison.Dockable that needs to know when it is about to be closed.

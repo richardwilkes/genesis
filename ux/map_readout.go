@@ -17,6 +17,7 @@ import (
 	"github.com/richardwilkes/genesis/model/enums/biome"
 	"github.com/richardwilkes/genesis/model/enums/level"
 	"github.com/richardwilkes/genesis/model/gen"
+	"github.com/richardwilkes/genesis/model/render"
 	"github.com/richardwilkes/genesis/model/spec"
 	"github.com/richardwilkes/genesis/model/sphere"
 	"github.com/richardwilkes/toolbox/v3/i18n"
@@ -26,41 +27,49 @@ import (
 // readoutSeparator goes between the parts of the line that describes a point of a map.
 const readoutSeparator = "  •  "
 
-// mapReadout describes the points of a map.
+// mapReadout describes the points of a map, and of the maps above it where it does not reach.
 type mapReadout struct {
-	m *gen.Map
-	// rivers holds the index in the map's Rivers of the largest river that runs through each cell that has one.
-	rivers map[int32]int
-	// near is the cell the last point was in, which is where the search for the next one starts.
-	near int32
+	m    *gen.Map
+	find *render.Finder
+	// rivers holds, for the map and each of those above it, the index in its Rivers of the largest river that runs
+	// through each cell that has one.
+	rivers map[*gen.Map]map[int32]int
+	// world is the map of the whole world, and near the cell of it that the last point looked for in it was in.
+	world *gen.Map
+	near  int32
 }
 
 func newMapReadout(m *gen.Map) *mapReadout {
-	r := &mapReadout{m: m, rivers: make(map[int32]int)}
-	for i := range m.Rivers {
-		for _, cell := range m.Rivers[i].Cells {
-			// The rivers are in order of size, so the first to claim a cell is the largest.
-			if _, exists := r.rivers[cell]; !exists {
-				r.rivers[cell] = i
+	r := &mapReadout{m: m, find: render.NewFinder(m), rivers: make(map[*gen.Map]map[int32]int)}
+	for one := m; one != nil; one = one.Parent {
+		r.world = one
+		rivers := make(map[int32]int)
+		for i := range one.Rivers {
+			for _, cell := range one.Rivers[i].Cells {
+				// The rivers are in order of size, so the first to claim a cell is the largest.
+				if _, exists := rivers[cell]; !exists {
+					rivers[cell] = i
+				}
 			}
 		}
+		r.rivers[one] = rivers
 	}
 	return r
 }
 
-// text returns a line that says where the point of the unit sphere is and what is there. It puts the coasts where
-// render.Raster does, which is between cells rather than along their edges.
-func (r *mapReadout) text(p sphere.Vec3) string {
+// text returns a line that says where the point of the unit sphere is and what is there, which includes a city that
+// is within reach of it, in radians. It puts the coasts where render.Raster does, which is between cells rather than
+// along their edges.
+func (r *mapReadout) text(p sphere.Vec3, reach float64) string {
 	where := latLonText(p)
-	cells, weights, ok := r.m.Mesh.Locate(p, r.near)
+	m, cells, weights, ok := r.find.Find(p)
 	if !ok {
 		return where
 	}
-	r.near = cells[0]
 	value := func(layer []float64) float64 {
 		return weights[0]*layer[cells[0]] + weights[1]*layer[cells[1]] + weights[2]*layer[cells[2]]
 	}
-	height := value(r.m.Elevation)
+	height := value(m.Elevation)
 	sea := height < 0
 
 	// Of the cells around the point, find the one with the most say in it among those of a lake, and among those that
@@ -70,12 +79,12 @@ func (r *mapReadout) text(p sphere.Vec3) string {
 	var lakeWeight float64
 	for i, one := range cells {
 		switch {
-		case r.m.Lake[one] != gen.None:
+		case m.Lake[one] != gen.None:
 			lakeWeight += weights[i]
 			if lakeCell < 0 || weights[i] > weights[lakeCell] {
 				lakeCell = i
 			}
-		case (r.m.Elevation[one] < 0) == sea && (cell < 0 || weights[i] > weights[cell]):
+		case (m.Elevation[one] < 0) == sea && (cell < 0 || weights[i] > weights[cell]):
 			cell = i
 		}
 	}
@@ -85,27 +94,111 @@ func (r *mapReadout) text(p sphere.Vec3) string {
 	switch {
 	case !sea && lakeWeight > 0.5:
 		land = cells[lakeCell]
-		lake := &r.m.Lakes[r.m.Lake[land]]
+		lake := &m.Lakes[m.Lake[land]]
 		height = lake.Level
 		kind = biome.Lake
-		names = append(names, lake.Name)
+		if name := lakeName(m, lake); name != "" {
+			names = append(names, name)
+		}
 	case cell >= 0:
 		land = cells[cell]
-		kind = r.m.Biome[land]
-		if river, exists := r.rivers[land]; exists && !sea {
-			names = append(names, riverText(r.m.Rivers[river].Name))
+		kind = m.Biome[land]
+		if river, exists := r.rivers[m][land]; exists && !sea {
+			if name := riverName(m, &m.Rivers[river]); name != "" {
+				names = append(names, riverText(name))
+			}
 		}
 	}
-	if continent := r.m.Continent[land]; continent != gen.None && !sea {
-		names = append(names, r.m.Continents[continent].Name)
+	if !sea {
+		if city := r.cityNear(p, reach); city != nil {
+			names = append(names, cityText(city))
+		}
+		if len(m.Region) != 0 && m.Region[land] != gen.None {
+			names = append(names, m.Regions[m.Region[land]].Name)
+		}
+		if name := r.continentName(m, land, p); name != "" {
+			names = append(names, name)
+		}
 	}
 	return strings.Join(append([]string{
 		where,
 		elevationText(height),
-		temperatureText(value(r.m.MeanTemperature)),
-		rainfallText(value(r.m.AnnualPrecipitation)),
+		temperatureText(value(m.MeanTemperature)),
+		rainfallText(value(m.AnnualPrecipitation)),
 		kind.String(),
 	}, names...), readoutSeparator)
+}
+
+// cityNear returns the nearest of the map's cities that are within reach of the point, in radians, or nil.
+func (r *mapReadout) cityNear(p sphere.Vec3, reach float64) *gen.City {
+	var nearest *gen.City
+	for i := range r.m.Cities {
+		if angle := p.AngleTo(r.m.Mesh.Pos[r.m.Cities[i].Cell]); angle <= reach {
+			reach = angle
+			nearest = &r.m.Cities[i]
+		}
+	}
+	return nearest
+}
+
+// continentName returns the name of the continent that a cell of the land of one of the maps is part of, given a
+// point that the cell is one of those around.
+func (r *mapReadout) continentName(m *gen.Map, cell int32, p sphere.Vec3) string {
+	switch {
+	case m.Continent != nil:
+		if continent := m.Continent[cell]; continent != gen.None {
+			return m.Continents[continent].Name
+		}
+		return ""
+	case len(m.Region) != 0 && m.Region[cell] != gen.None:
+		return m.Name
+	case r.world.Continent == nil:
+		return ""
+	}
+	// A continent's map does not say which other continent the rest of its land is part of, but the world's does.
+	cells, weights, ok := r.world.Mesh.Locate(p, r.near)
+	if !ok {
+		return ""
+	}
+	r.near = cells[0]
+	if continent := r.worldContinent(cells, weights); continent != nil {
+		return continent.Name
+	}
+	return ""
+}
+
+// worldContinent returns the continent that the one with the most say in a point is part of, among the cells of the
+// world's map around the point that are of the land, or nil if none is.
+func (r *mapReadout) worldContinent(cells [3]int32, weights [3]float64) *gen.Continent {
+	var most float64
+	continent := int32(gen.None)
+	for i, cell := range cells {
+		if r.world.Continent[cell] != gen.None && weights[i] >= most {
+			most = weights[i]
+			continent = r.world.Continent[cell]
+		}
+	}
+	if continent == gen.None {
+		return nil
+	}
+	return &r.world.Continents[continent]
+}
+
+// lakeName returns the name of a lake of a map. A continent's map leaves a lake on another continent's land without
+// one, in which case it is the name the world's map has for it, if any.
+func lakeName(m *gen.Map, lake *gen.Lake) string {
+	if lake.Name == "" && lake.Parent != gen.None && m.Parent != nil {
+		return lakeName(m.Parent, &m.Parent.Lakes[lake.Parent])
+	}
+	return lake.Name
+}
+
+// riverName returns the name of a river of a map, as lakeName does that of a lake.
+func riverName(m *gen.Map, river *gen.River) string {
+	if river.Name == "" && river.Parent != gen.None && m.Parent != nil {
+		return riverName(m.Parent, &m.Parent.Rivers[river.Parent])
+	}
+	return river.Name
 }
 
 // longest returns a line that wrapParts breaks into at least as many lines as any that text returns, whatever the
@@ -133,34 +226,49 @@ func (r *mapReadout) longest(width func(text string) float32) string {
 			return c
 		}, text)
 	}
-	low := slices.Min(r.m.Elevation)
-	high := slices.Max(r.m.Elevation)
+	low, high := math.Inf(1), math.Inf(-1)
+	cold, hot := math.Inf(1), math.Inf(-1)
+	var wet float64
+	var waters []string
+	for m := r.m; m != nil; m = m.Parent {
+		low = min(low, slices.Min(m.Elevation))
+		high = max(high, slices.Max(m.Elevation))
+		cold = min(cold, slices.Min(m.MeanTemperature))
+		hot = max(hot, slices.Max(m.MeanTemperature))
+		wet = max(wet, slices.Max(m.AnnualPrecipitation))
+		for i := range m.Lakes {
+			high = max(high, m.Lakes[i].Level)
+			waters = append(waters, lakeName(m, &m.Lakes[i]))
+		}
+		for i := range m.Rivers {
+			waters = append(waters, riverText(riverName(m, &m.Rivers[i])))
+		}
+	}
 	kinds := make([]string, len(biome.Biomes))
 	for i, kind := range biome.Biomes {
 		kinds[i] = kind.String()
 	}
-	waters := make([]string, 0, len(r.m.Lakes)+len(r.m.Rivers))
-	for i := range r.m.Lakes {
-		high = max(high, r.m.Lakes[i].Level)
-		waters = append(waters, r.m.Lakes[i].Name)
+	cities := make([]string, len(r.m.Cities))
+	for i := range r.m.Cities {
+		cities[i] = number(cityText(&r.m.Cities[i]))
 	}
-	for i := range r.m.Rivers {
-		waters = append(waters, riverText(r.m.Rivers[i].Name))
+	regions := make([]string, len(r.m.Regions))
+	for i := range r.m.Regions {
+		regions[i] = r.m.Regions[i].Name
 	}
-	continents := make([]string, len(r.m.Continents))
-	for i := range r.m.Continents {
-		continents[i] = r.m.Continents[i].Name
+	continents := make([]string, len(r.world.Continents))
+	for i := range r.world.Continents {
+		continents[i] = r.world.Continents[i].Name
 	}
 	parts := []string{
 		widest(number(degreesText(10, 100)), number(degreesText(10, -100)), number(degreesText(-10, 100)),
 			number(degreesText(-10, -100))),
 		widest(number(elevationText(low)), number(elevationText(high))),
-		widest(number(temperatureText(slices.Min(r.m.MeanTemperature))),
-			number(temperatureText(slices.Max(r.m.MeanTemperature)))),
-		number(rainfallText(slices.Max(r.m.AnnualPrecipitation))),
+		widest(number(temperatureText(cold)), number(temperatureText(hot))),
+		number(rainfallText(wet)),
 		widest(kinds...),
 	}
-	for _, name := range []string{widest(waters...), widest(continents...)} {
+	for _, name := range []string{widest(waters...), widest(cities...), widest(regions...), widest(continents...)} {
 		if name != "" {
 			parts = append(parts, name)
 		}
@@ -188,26 +296,25 @@ func wrapParts(line string, limit float32, width func(text string) float32) []st
 	return append(lines, current)
 }
 
-// continentAt returns the continent that the point of the unit sphere is on, or nil if it is in the sea.
+// continentAt returns the continent that the point of the unit sphere is on, or nil if it is in the sea or the map is
+// not the world's.
 func (r *mapReadout) continentAt(p sphere.Vec3) *gen.Continent {
+	if r.m != r.world || r.m.Continent == nil {
+		return nil
+	}
 	cells, weights, ok := r.m.Mesh.Locate(p, r.near)
 	if !ok {
 		return nil
 	}
 	r.near = cells[0]
-	var height, most float64
-	continent := int32(gen.None)
+	var height float64
 	for i, cell := range cells {
 		height += weights[i] * r.m.Elevation[cell]
-		if r.m.Continent[cell] != gen.None && weights[i] >= most {
-			most = weights[i]
-			continent = r.m.Continent[cell]
-		}
 	}
-	if height < 0 || continent == gen.None {
+	if height < 0 {
 		return nil
 	}
-	return &r.m.Continents[continent]
+	return r.worldContinent(cells, weights)
 }
 
 func elevationText(height float64) string {
@@ -224,6 +331,10 @@ func rainfallText(rainfall float64) string {
 
 func riverText(name string) string {
 	return i18n.Text("%s (river)", name)
+}
+
+func cityText(city *gen.City) string {
+	return i18n.Text("%s (city of %s)", city.Name, xstrings.CommaInt(city.Population))
 }
 
 func wholeText(value float64) string {

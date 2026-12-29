@@ -147,7 +147,7 @@ func (s *session) waitForMap() (ux.MapDockable, *gen.Map) {
 	s.t.Helper()
 	d := s.active()
 	uxtest.WaitFor(s.t, s.HeadlessScreen, "the map to be generated and drawn",
-		func() bool { return !d.World().Generating() && d.MapView().Drawn() })
+		func() bool { return !d.Generating() && d.MapView().Drawn() })
 	return d, onUI(s, d.MapView().Map)
 }
 
@@ -428,19 +428,30 @@ func TestDoubleClickingTheMapOpensContinents(t *testing.T) {
 	s.Equal(spec.WorldPath.Child(m.Continents[1].ID), s.active().NodePath())
 }
 
-// TestContinentTabsFollowTheirWorld pins that the tab of a continent shows the new map once its world is generated
-// again, and closes if the continent is no longer there.
+// TestContinentTabsFollowTheirWorld pins that the tab of a continent comes to show the continent's own map, which
+// names its regions and cities under the mouse, that it generates the map again when its world is, and that it closes
+// if the continent is no longer there.
 func TestContinentTabsFollowTheirWorld(t *testing.T) {
 	s := start(t, writeWorld(t, "world"))
 	world, before := s.waitForMap()
 	s.True(s.Do(func() { world.World().OpenNode(spec.WorldPath.Child(before.Continents[0].ID)) }))
-	tab, _ := s.waitForMap()
+	tab, own := s.waitForMap()
 	s.True(tab != world)
+	s.Equal(tab.NodePath(), own.Path)
+	s.True(own.Parent == before)
+	city := &own.Cities[0]
+	s.MouseMove(s.cellPoint(tab.MapView(), int(city.Cell)), mod.None)
+	panel(s, tab, func(l *unison.Label) bool {
+		return containsAll(l.String(), city.Name, own.Regions[city.Region].Name, own.Name)
+	})
+	uxtest.Capture(t, s.HeadlessScreen, "continent-map")
+
 	s.enter(oceanField, "65")
 	still, after := s.waitForMap()
 	s.True(still == tab, "the tab of the continent is no longer the active one")
-	s.True(after != before)
-	s.True(after == onUI(s, world.MapView().Map))
+	s.Equal(tab.NodePath(), after.Path)
+	s.True(after.Parent != before)
+	s.True(after.Parent == onUI(s, world.MapView().Map))
 
 	s.enter(oceanField, "100")
 	uxtest.WaitFor(t, s.HeadlessScreen, "the world to be generated", func() bool { return !world.World().Generating() })

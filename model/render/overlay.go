@@ -310,14 +310,19 @@ func drawGraticule(canvas *unison.Canvas, view *View) {
 }
 
 // Picture returns an image of the part of the map the view shows, colored in the given style, with the overlays in the
-// set drawn over it.
+// set drawn over it. A globe is given an outline, which also smooths its edge.
 func Picture(m *gen.Map, look style.Style, view *View, which Overlays) (*unison.Image, error) {
 	base, err := unison.NewImageFromPixels(view.Width, view.Height, Raster(m, look, view).Pix, geom.NewPoint(1, 1))
-	if err != nil || which == 0 {
+	_, globe := view.Projection.(*Orthographic)
+	if err != nil || which == 0 && !globe {
 		return base, err
 	}
 	return unison.NewImageFromDrawing(view.Width, view.Height, 72, func(canvas *unison.Canvas) {
 		canvas.DrawImage(base, geom.Point{}, nil, nil)
 		DrawOverlays(canvas, m, view, which)
+		if globe {
+			x, y := view.Pixel(0, 0)
+			canvas.DrawCircle(geom.NewPoint(float32(x), float32(y)), float32(view.Scale), strokePaint(coastColor, 1.5))
+		}
 	})
 }

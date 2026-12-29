@@ -52,20 +52,31 @@ func TestFit(t *testing.T) {
 }
 
 func TestFrame(t *testing.T) {
-	c := check.New(t)
 	center := sphere.FromLatLon(30, 50)
-	view := render.Frame(center, 0.4, 200)
-	c.Equal(200, view.Width)
-	c.Equal(200, view.Height)
-	// The center is in the middle of the image, and a point at the edge of what is framed is at the image's edge.
-	x, y, ok := view.Projection.Forward(center)
-	c.True(ok)
-	px, py := view.Pixel(x, y)
-	c.True(math.Abs(px-100) < 1e-9 && math.Abs(py-100) < 1e-9, "%v, %v", px, py)
-	x, y, ok = view.Projection.Forward(sphere.FromLatLon(30+0.4*180/math.Pi, 50))
-	c.True(ok)
-	px, py = view.Pixel(x, y)
-	c.True(math.Abs(px-100) < 1e-9 && math.Abs(py) < 1e-9, "%v, %v", px, py)
+	for name, view := range map[string]render.View{
+		"map":   render.Frame(center, 0.4, 200),
+		"globe": render.Globe(center, 0.4, 200),
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := check.New(t)
+			c.Equal(200, view.Width)
+			c.Equal(200, view.Height)
+			// The center is in the middle of the image, and a point at the edge of what is framed is at the image's
+			// edge.
+			x, y, ok := view.Projection.Forward(center)
+			c.True(ok)
+			px, py := view.Pixel(x, y)
+			c.True(math.Abs(px-100) < 1e-9 && math.Abs(py-100) < 1e-9, "%v, %v", px, py)
+			x, y, ok = view.Projection.Forward(sphere.FromLatLon(30+0.4*180/math.Pi, 50))
+			c.True(ok)
+			px, py = view.Pixel(x, y)
+			c.True(math.Abs(px-100) < 1e-9 && math.Abs(py) < 1e-9, "%v, %v", px, py)
+		})
+	}
+
+	// A globe framed for more than the half of it that can be seen shows that half.
+	view := render.Globe(center, 3, 200)
+	check.New(t).Equal(100.0, view.Scale)
 }
 
 func TestRaster(t *testing.T) {

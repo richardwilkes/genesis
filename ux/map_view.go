@@ -33,9 +33,20 @@ const (
 	wheelZoomRate = 0.003
 	// maxWheelZoom is the largest factor a single turn of the mouse wheel can zoom by.
 	maxWheelZoom = 2.0
+	// turningPixels is the most pixels a picture of a globe has while the globe is being turned, when it matters more
+	// that the picture is soon ready than that it is sharp.
+	turningPixels = 1000000
 )
 
-// MapView is a panel that shows a map. Dragging the map pans it and the mouse wheel zooms it.
+// MapFrames holds the part of a map to show when zoomed to fit, both as a flat map and on a globe. The views may be of
+// any size, since they are scaled to the panel.
+type MapFrames struct {
+	Flat  render.View
+	Globe render.View
+}
+
+// MapView is a panel that shows a map, either flat or on a globe. Dragging a flat map moves it and dragging a globe
+// turns it, and the mouse wheel zooms either.
 type MapView struct {
 	unison.Panel
 	// HoverCallback is called with a line that describes the point of the map under the mouse, each time that may have
@@ -47,10 +58,10 @@ type MapView struct {
 	picture      *unison.Image // The last picture drawn, or nil if there is none or it could not be drawn
 	pictured     picturing     // What picture shows
 	wanted       picturing     // What it should show, other than for the view, which port has
+	frames       MapFrames
 	port         viewport
-	grabX        float64 // The position on the projection's plane being dragged
-	grabY        float64
 	mouse        geom.Point
+	globe        bool
 	hovering     bool
 	dragging     bool
 	drawing      bool // True while another goroutine is drawing a picture
@@ -68,13 +79,15 @@ func (p *picturing) draw() (*unison.Image, error) {
 	return render.Picture(p.m, p.look, &p.view, p.overlays)
 }
 
-// NewMapView creates a MapView, which has no map to begin with. The frame sets the projection and which part of it to
-// show when zoomed to fit. The frame may be of any size, since it is scaled to the panel.
-func NewMapView(frame *render.View, look style.Style, overlays render.Overlays) *MapView {
+// NewMapView creates a MapView, which has no map to begin with. It shows a globe if globe is true and a flat map
+// otherwise.
+func NewMapView(frames *MapFrames, globe bool, look style.Style, overlays render.Overlays) *MapView {
 	v := &MapView{
 		wanted: picturing{look: look, overlays: overlays},
-		port:   newViewport(frame),
+		frames: *frames,
+		globe:  globe,
 	}
+	v.port = newViewport(v.frame())
 	v.Self = v
 	v.SetFocusable(true)
 	v.SetSizer(func(_ geom.Size) (minSize, prefSize, maxSize geom.Size) {
@@ -124,9 +137,34 @@ func (v *MapView) SetMap(m *gen.Map) {
 	v.MarkForRedraw()
 }
 
-// SetFrame replaces the frame given to NewMapView and zooms to fit it.
-func (v *MapView) SetFrame(frame *render.View) {
-	v.port.setFrame(frame)
+// SetFrames replaces the frames given to NewMapView and shows the one in use.
+func (v *MapView) SetFrames(frames *MapFrames) {
+	v.frames = *frames
+	v.showFrame()
+}
+
+// Globe returns true if the map is shown on a globe.
+func (v *MapView) Globe() bool {
+	return v.globe
+}
+
+// SetGlobe sets whether the map is shown on a globe, as it is framed for that.
+func (v *MapView) SetGlobe(globe bool) {
+	if v.globe != globe {
+		v.globe = globe
+		v.showFrame()
+	}
+}
+
+func (v *MapView) frame() *render.View {
+	if v.globe {
+		return &v.frames.Globe
+	}
+	return &v.frames.Flat
+}
+
+func (v *MapView) showFrame() {
+	v.port.setFrame(v.frame())
 	v.updateHover()
 	v.MarkForRedraw()
 }
@@ -168,17 +206,24 @@ func (v *MapView) Zoom(factor float64) {
 	v.zoomAbout(factor, float64(v.port.view.Width)/2, float64(v.port.view.Height)/2)
 }
 
-// ZoomToFit shows the part of the map that the view frames.
+// ZoomToFit shows the part of the map that the view frames, which turns a globe back to how it started.
 func (v *MapView) ZoomToFit() {
 	v.port.fit()
 	v.updateHover()
 	v.MarkForRedraw()
 }
 
-// shown returns what a picture of the map has to show to match the panel.
+// shown returns what a picture of the map has to show to match the panel. While a globe is being turned, that is a
+// picture of fewer pixels, which is stretched to fit.
 func (v *MapView) shown() picturing {
 	p := v.wanted
 	p.view = v.port.view
+	if shrink := math.Ceil(math.Sqrt(float64(p.view.Width*p.view.Height) / turningPixels)); shrink > 1 && v.dragging &&
+		isGlobe(p.view.Projection) {
+		p.view.Width = int(math.Ceil(float64(p.view.Width) / shrink))
+		p.view.Height = int(math.Ceil(float64(p.view.Height) / shrink))
+		p.view.Scale /= shrink
+	}
 	return p
 }
 
@@ -228,7 +273,7 @@ func (v *MapView) mouseDown(where geom.Point, button, clickCount int, _ mod.Modi
 			}
 		}
 	}
-	v.grabX, v.grabY = v.port.view.Plane(v.toPixels(where))
+	v.port.grab(v.toPixels(where))
 	v.dragging = true
 	v.UpdateCursorNow()
 	return true
@@ -238,8 +283,7 @@ func (v *MapView) mouseDrag(where geom.Point, _ int, _ mod.Modifiers) bool {
 	if !v.dragging {
 		return false
 	}
-	px, py := v.toPixels(where)
-	v.port.hold(v.grabX, v.grabY, px, py)
+	v.port.drag(v.toPixels(where))
 	v.mouse = where
 	v.updateHover()
 	v.MarkForRedraw()
@@ -252,6 +296,7 @@ func (v *MapView) mouseUp(_ geom.Point, _ int, _ mod.Modifiers) bool {
 	}
 	v.dragging = false
 	v.UpdateCursorNow()
+	v.MarkForRedraw() // A globe that was turned has yet to be drawn at its full size
 	return true
 }
 
@@ -285,8 +330,12 @@ func (v *MapView) draw(gc *unison.Canvas, dirty geom.Rect) {
 	if v.picture == nil {
 		return
 	}
-	// Until there is a picture of the current view, the last one is shown, moved and scaled to match.
+	// Until there is a picture of the current view, the last one is shown, moved and scaled to match. One of a globe
+	// that has since been turned is shown as it is.
 	was := &v.pictured.view
+	if !sameSurface(was.Projection, v.port.view.Projection) {
+		return
+	}
 	left, top := v.port.view.Pixel(was.Plane(0, 0))
 	right, bottom := v.port.view.Pixel(was.Plane(float64(was.Width), float64(was.Height)))
 	scale := float32(1 / v.port.density)
@@ -316,11 +365,17 @@ func (v *MapView) refreshPicture() {
 			// A picture of an earlier view is still of use, but not one of another map, projection or style.
 			current := v.wanted
 			current.view = next.view
-			if next == current && next.view.Projection == v.port.view.Projection {
+			if next == current && sameSurface(next.view.Projection, v.port.view.Projection) {
 				v.picture = img
 				v.pictured = next
 			}
 			v.MarkForRedraw()
 		})
 	}()
+}
+
+// sameSurface reports whether a picture of a map in one projection can stand in for one in the other until that is
+// ready. It can if they are the same, or are both of a globe, however it is turned.
+func sameSurface(a, b render.Projection) bool {
+	return a == b || isGlobe(a) && isGlobe(b)
 }

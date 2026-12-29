@@ -56,6 +56,17 @@ func Frame(center sphere.Vec3, radius float64, size int) View {
 	}
 }
 
+// Globe returns the view of the sphere as a globe that is turned to face a point of it, in a square image of the given
+// size. The image shows what is within an angle, in radians, of the point, or the whole globe if that is less.
+func Globe(center sphere.Vec3, radius float64, size int) View {
+	return View{
+		Projection: NewOrthographic(center),
+		Scale:      float64(size) / (2 * math.Sin(min(radius, math.Pi/2))),
+		Width:      size,
+		Height:     size,
+	}
+}
+
 // Plane returns the position on the plane shown at a position in the image. Pixel (0, 0) covers the image positions
 // from (0, 0) to (1, 1), so its center is at (0.5, 0.5).
 func (v *View) Plane(px, py float64) (x, y float64) {

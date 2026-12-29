@@ -12,6 +12,7 @@ package ux
 import (
 	"bytes"
 	"context"
+	"math"
 	"path/filepath"
 	"slices"
 
@@ -21,6 +22,7 @@ import (
 	"github.com/richardwilkes/genesis/model/seed"
 	"github.com/richardwilkes/genesis/model/settings"
 	"github.com/richardwilkes/genesis/model/spec"
+	"github.com/richardwilkes/genesis/model/sphere"
 	"github.com/richardwilkes/toolbox/v3/errs"
 	"github.com/richardwilkes/toolbox/v3/geom"
 	"github.com/richardwilkes/toolbox/v3/i18n"
@@ -107,9 +109,12 @@ func (d *WorldDockable) needsSave() bool {
 // addContent adds the toolbar, the map and the status row. The map can take the keyboard focus, which is needed for
 // commands such as Save, since they are routed through the focus.
 func (d *WorldDockable) addContent() {
-	frame := render.Fit(render.Equirectangular{}, 2048, 1024)
 	global := settings.Global()
-	d.mapView = NewMapView(&frame, global.MapStyle, render.NewOverlays(global.MapOverlays...))
+	d.mapView = NewMapView(&MapFrames{
+		Flat: render.Fit(render.Equirectangular{}, 2048, 1024),
+		// The globe faces where the equator crosses longitude 0, which is in the middle of the flat map.
+		Globe: render.Globe(sphere.Vec3{X: 1}, math.Pi/2, 1024),
+	}, global.MapGlobe, global.MapStyle, render.NewOverlays(global.MapOverlays...))
 	d.mapView.OpenCallback = d.OpenNode
 	d.AddChild(newMapToolbar(d.mapView))
 	if d.spec.GenVersion != gen.Version {

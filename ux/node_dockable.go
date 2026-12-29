@@ -45,13 +45,13 @@ func newNodeDockable(world *WorldDockable, path spec.Path) *NodeDockable {
 	if continent == nil {
 		return nil
 	}
-	frame := nodeFrame(continent)
 	d := &NodeDockable{
-		world:   world,
-		path:    path,
-		mapView: NewMapView(&frame, world.mapView.Style(), world.mapView.Overlays()),
-		center:  continent.Center,
-		radius:  continent.Radius,
+		world: world,
+		path:  path,
+		mapView: NewMapView(nodeFrames(continent), world.mapView.Globe(), world.mapView.Style(),
+			world.mapView.Overlays()),
+		center: continent.Center,
+		radius: continent.Radius,
 	}
 	d.Self = d
 	d.update()
@@ -63,8 +63,12 @@ func newNodeDockable(world *WorldDockable, path spec.Path) *NodeDockable {
 	return d
 }
 
-func nodeFrame(continent *gen.Continent) render.View {
-	return render.Frame(continent.Center, continent.Radius*nodeFrameMargin, 1024)
+func nodeFrames(continent *gen.Continent) *MapFrames {
+	radius := continent.Radius * nodeFrameMargin
+	return &MapFrames{
+		Flat:  render.Frame(continent.Center, radius, 1024),
+		Globe: render.Globe(continent.Center, radius, 1024),
+	}
 }
 
 // update shows the world's map as it is now, framed afresh if the node has moved or changed size. Returns false if the
@@ -80,8 +84,7 @@ func (d *NodeDockable) update() bool {
 	if continent.Center != d.center || continent.Radius != d.radius {
 		d.center = continent.Center
 		d.radius = continent.Radius
-		frame := nodeFrame(continent)
-		d.mapView.SetFrame(&frame)
+		d.mapView.SetFrames(nodeFrames(continent))
 	}
 	return true
 }

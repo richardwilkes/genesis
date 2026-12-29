@@ -13,21 +13,30 @@ import (
 	"math"
 
 	"github.com/richardwilkes/genesis/model/render"
+	"github.com/richardwilkes/genesis/model/sphere"
 )
 
 // maxZoom is how much larger than when all of it fits a map can be shown.
 const maxZoom = 64
 
-// viewport works out which part of a map's projection a panel shows as it is panned, zoomed and resized. Positions
-// within the panel are in device pixels.
+// viewport works out which part of a map's projection a panel shows as it is dragged, zoomed and resized. Dragging
+// turns a globe, which always stays in the middle of the panel, and moves any other map. Positions within the panel are
+// in device pixels.
 type viewport struct {
 	// view is what the panel shows.
 	view render.View
 	// frame is the part of the projection to show when zoomed to fit.
 	frame render.View
+	// turning is the globe as it was when it was grabbed, or nil if what was grabbed was not a globe.
+	turning *render.Orthographic
+	// grabbed is the point of the sphere that was grabbed, if it was a globe.
+	grabbed sphere.Vec3
+	// grabX and grabY are the position on the projection's plane that was grabbed.
+	grabX float64
+	grabY float64
 	// density is the number of device pixels to a point.
 	density float64
-	// fitted is true while the panel is zoomed to fit, which it then stays when resized.
+	// fitted is true while the panel shows the frame, which it then goes on doing when resized.
 	fitted bool
 }
 
@@ -77,12 +86,40 @@ func (v *viewport) fitView() render.View {
 }
 
 // zoom enlarges the map by the factor, keeping what is at the position in the panel where it is, as far as the limits
-// on panning allow.
+// on panning allow. A globe stays in the middle of the panel instead.
 func (v *viewport) zoom(factor, px, py float64) {
 	x, y := v.view.Plane(px, py)
 	v.view.Scale *= factor
 	constrain(&v.view)
+	if isGlobe(v.view.Projection) {
+		v.constrain()
+		return
+	}
 	v.hold(x, y, px, py)
+}
+
+// grab notes what is shown at a position in the panel, for drag to move.
+func (v *viewport) grab(px, py float64) {
+	v.grabX, v.grabY = v.view.Plane(px, py)
+	v.turning = nil
+	if globe, ok := v.view.Projection.(*render.Orthographic); ok {
+		v.turning = globe
+		v.grabbed = globe.At(v.grabX, v.grabY)
+	}
+}
+
+// drag puts what was grabbed at a position in the panel, or as near to it as can be, by turning a globe or moving any
+// other map. Where a globe ends up depends only on the position, not on the way there.
+func (v *viewport) drag(px, py float64) {
+	if !isGlobe(v.view.Projection) {
+		v.hold(v.grabX, v.grabY, px, py)
+		return
+	}
+	if v.turning != nil {
+		x, y := v.view.Plane(px, py)
+		v.view.Projection = v.turning.Turned(v.grabbed, x, y)
+		v.constrain()
+	}
 }
 
 // hold pans the map to put the position (x, y) of the projection's plane at a position in the panel, or as near to it
@@ -99,7 +136,12 @@ func (v *viewport) constrain() {
 	// Rounding can leave a map zoomed all the way out a hair away from fitting.
 	fit := v.fitView()
 	v.fitted = math.Abs(v.view.Scale/fit.Scale-1) < 1e-9 && math.Abs(v.view.X-fit.X) < 1e-9 &&
-		math.Abs(v.view.Y-fit.Y) < 1e-9
+		math.Abs(v.view.Y-fit.Y) < 1e-9 && v.view.Projection == fit.Projection
+}
+
+func isGlobe(projection render.Projection) bool {
+	_, ok := projection.(*render.Orthographic)
+	return ok
 }
 
 // constrain brings the view's scale and position within the limits: no smaller than when all of the projected sphere

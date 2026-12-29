@@ -23,8 +23,10 @@ import (
 	"github.com/richardwilkes/genesis/model/enums/overlay"
 	"github.com/richardwilkes/genesis/model/enums/style"
 	"github.com/richardwilkes/genesis/model/gen"
+	"github.com/richardwilkes/genesis/model/render"
 	"github.com/richardwilkes/genesis/model/settings"
 	"github.com/richardwilkes/genesis/model/spec"
+	"github.com/richardwilkes/genesis/model/sphere"
 	"github.com/richardwilkes/genesis/ux"
 	"github.com/richardwilkes/genesis/ux/uxtest"
 	"github.com/richardwilkes/toolbox/v3/check"
@@ -53,7 +55,13 @@ type session struct {
 
 func start(t *testing.T, files ...string) *session {
 	t.Helper()
-	return &session{Checker: check.New(t), HeadlessScreen: uxtest.Start(t, files...), t: t}
+	return startScaled(t, 1, files...)
+}
+
+// startScaled is start for a screen that has the given number of device pixels to a point.
+func startScaled(t *testing.T, scale float32, files ...string) *session {
+	t.Helper()
+	return &session{Checker: check.New(t), HeadlessScreen: uxtest.StartScaled(t, scale, files...), t: t}
 }
 
 // writeWorld writes the file of a world that is quick to generate and returns its path.
@@ -171,8 +179,8 @@ func (s *session) enter(name, text string) {
 // pixels returns what the screen shows of the panel.
 func (s *session) pixels(p unison.Paneler) *image.NRGBA {
 	s.t.Helper()
-	size := onUI(s, func() geom.Size { return p.AsPanel().ContentRect(false).Size })
-	at := s.PanelPoint(p, geom.Point{})
+	size := onUI(s, func() geom.Size { return p.AsPanel().ContentRect(false).Size }).Mul(s.Scale())
+	at := s.PanelPoint(p, geom.Point{}).Mul(s.Scale())
 	whole := s.Capture()
 	area := image.NewNRGBA(image.Rect(0, 0, int(size.Width), int(size.Height)))
 	for y := range area.Rect.Dy() {
@@ -456,6 +464,7 @@ func TestToolbarLooksCarryOver(t *testing.T) {
 	s.click(panel(s, d, func(b *unison.CheckBox) bool { return b.Text.String() == overlay.Graticule.String() }))
 	s.waitForMap()
 	s.False(bytes.Equal(restyled.Pix, s.pixels(view).Pix), "the overlay is not drawn")
+	s.click(globeBox(s, d))
 	uxtest.Capture(t, s.HeadlessScreen, "toolbar")
 
 	later := writeWorld(t, "later")
@@ -463,13 +472,59 @@ func TestToolbarLooksCarryOver(t *testing.T) {
 	s.True(onUI(s, func() bool {
 		next := s.active().MapView()
 		return next.Style() == style.Elevation && next.Overlays() == view.Overlays() &&
-			next.Overlays().Has(overlay.Graticule)
+			next.Overlays().Has(overlay.Graticule) && next.Globe()
 	}))
 	other, ok := s.document("other").(ux.MapDockable)
 	s.True(ok)
 	s.True(onUI(s, func() bool {
-		return other.MapView().Style() == style.DefaultStyle && !other.MapView().Overlays().Has(overlay.Graticule)
+		return other.MapView().Style() == style.DefaultStyle && !other.MapView().Overlays().Has(overlay.Graticule) &&
+			!other.MapView().Globe()
 	}))
+}
+
+// globeBox returns the check box of a document's toolbar that has its map shown on a globe.
+func globeBox(s *session, d unison.Paneler) *unison.CheckBox {
+	s.t.Helper()
+	return panel(s, d, func(b *unison.CheckBox) bool { return b.Text.String() == "Globe" })
+}
+
+// TestGlobeTurnsAndTurnsBack pins that a globe follows the mouse that drags it, and that fitting it puts it back as it
+// started. The screen is dense enough that the pictures drawn while the globe turns are coarse ones, which the one
+// drawn afterward is not.
+func TestGlobeTurnsAndTurnsBack(t *testing.T) {
+	s := startScaled(t, 2, writeWorld(t, "world"))
+	d, _ := s.waitForMap()
+	view := d.MapView()
+	s.click(globeBox(s, d))
+	s.waitForMap()
+	fitted := onUI(s, view.View)
+	_, ok := fitted.Projection.(*render.Orthographic)
+	s.True(ok, "the map is not on a globe")
+	started := s.pixels(view)
+	under := func(offset geom.Point) sphere.Vec3 {
+		shown := onUI(s, view.View)
+		p, found := shown.Projection.Inverse(shown.Plane(float64(offset.X*s.Scale()), float64(offset.Y*s.Scale())))
+		s.True(found, "%v is off the globe", offset)
+		return p
+	}
+
+	from := geom.NewPoint(200, 300)
+	to := geom.NewPoint(330, 240)
+	grabbed := under(from)
+	s.MouseDown(s.PanelPoint(view, from), unison.ButtonLeft, mod.None)
+	s.MouseMove(s.PanelPoint(view, to), mod.None)
+	s.True(under(to).Sub(grabbed).Length() < 1e-6, "the globe did not follow the mouse")
+	// Letting go only once the coarse picture is there leaves nothing but that to have the full one drawn.
+	uxtest.WaitFor(t, s.HeadlessScreen, "the turned globe to be drawn", view.Drawn)
+	s.MouseUp(s.PanelPoint(view, to), unison.ButtonLeft, mod.None)
+	s.waitForMap()
+	s.False(bytes.Equal(started.Pix, s.pixels(view).Pix), "the globe looks the same after being turned")
+	uxtest.Capture(t, s.HeadlessScreen, "globe")
+
+	s.click(panel(s, d, func(b *unison.Button) bool { return b.Text.String() == "Fit" }))
+	s.Equal(fitted, onUI(s, view.View))
+	s.waitForMap()
+	s.True(bytes.Equal(started.Pix, s.pixels(view).Pix), "the globe does not look as it did to begin with")
 }
 
 // TestToolbarZooms pins what the zoom buttons do to the view.

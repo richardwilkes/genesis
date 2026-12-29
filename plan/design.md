@@ -147,7 +147,7 @@ backlog.
 ## Rendering
 
 - A `Projection` interface with forward and inverse: equirectangular for the world, Lambert azimuthal equal-area for
-  continents and regions.
+  continents and regions, and orthographic for either on a globe.
 - Base layer: an own software rasterizer fills an RGBA buffer pixel by pixel. It inverts the projection, finds the mesh
   triangle that holds the point by walking from the previous pixel's cell, and colors it with continuous values
   interpolated, the coastline at the interpolated sea-level contour, and hillshade. Outside a patch it falls back to
@@ -177,7 +177,8 @@ One workspace window, as in `../gcs/ux/workspace.go`: a navigator, a document do
 - Map dockable: one tab per opened node, so drilling into a continent opens a tab beside the world. Drag to pan, wheel
   to zoom, hover readout (lat/long, elevation, temperature, rainfall, biome, node), double-click to open a child. Pan
   and zoom handling borrows from `../maptics/internal/battlemap`.
-- Toolbar on the dockable: style popup, overlay toggles, zoom.
+- Toolbar on the dockable: style popup, a toggle between the flat map and a globe that dragging turns, overlay toggles,
+  zoom.
 - Inspector dockable: seed with a randomize button, world parameters, the selected node's overrides. Edits go through
   undo, as GCS settings dockables do.
 - File menu: New World, Open, Save, Save As (`.genesis`, registered in `ux/file_types.go`), Export Image.

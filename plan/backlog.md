@@ -6,7 +6,6 @@ Ideas that are not scheduled in any phase. Move an item into a phase file when w
 - Political states, cultures and religions, as layers over regions.
 - Daily weather: conditions for a given place and date, drawn from the seasonal climate normals.
 - Ocean currents feeding temperature and rainfall.
-- Globe view.
 - Painted or imported heightmap overrides.
 - An on-disk cache of generated maps.
 - SVG and PDF export.

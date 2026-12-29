@@ -30,7 +30,7 @@ func TestNodeDockableFollowsItsWorld(t *testing.T) {
 	d := &NodeDockable{
 		world:   world,
 		path:    "c2",
-		mapView: NewMapView(new(render.Fit(render.Equirectangular{}, 2, 1)), style.Biome, render.Overlays(0)),
+		mapView: NewMapView(&MapFrames{Flat: render.Fit(render.Equirectangular{}, 2, 1)}, false, style.Biome, 0),
 	}
 	center := func() sphere.Vec3 {
 		view := d.mapView.View()

@@ -130,3 +130,45 @@ func TestViewportResize(t *testing.T) {
 	port.resize(2000, 1000, 1)
 	c.True(math.Abs(port.view.Scale-2000/(2*math.Pi)) < 1e-9, "zooming all the way out has the map fit from then on")
 }
+
+// TestViewportTurnsAGlobe pins that dragging a globe turns it to keep what was grabbed under the mouse, wherever the
+// mouse went on the way, that zooming leaves it turned as it is and in the middle of the panel, and that fitting turns
+// it back.
+func TestViewportTurnsAGlobe(t *testing.T) {
+	c := check.New(t)
+	frame := render.Globe(sphere.FromLatLon(40, 100), 0.4, 500)
+	dragged := func(by ...[2]float64) *viewport {
+		port := newViewport(&frame)
+		port.resize(900, 300, 1)
+		port.grab(400, 100)
+		for _, to := range by {
+			port.drag(to[0], to[1])
+		}
+		return &port
+	}
+	under := func(port *viewport, px, py float64) sphere.Vec3 {
+		p, ok := port.view.Projection.Inverse(port.view.Plane(px, py))
+		c.True(ok)
+		return p
+	}
+	grabbed := under(dragged(), 400, 100)
+	port := dragged([2]float64{700, 250}, [2]float64{520, 180})
+	c.True(under(port, 520, 180).Sub(grabbed).Length() < 1e-9, "what was grabbed is not under the mouse")
+	c.True(under(port, 450, 150).Sub(under(dragged([2]float64{520, 180}), 450, 150)).Length() < 1e-9,
+		"the way there made a difference")
+	c.False(port.fitted)
+
+	turned := port.view.Projection
+	scale := port.view.Scale
+	port.zoom(2, 100, 50)
+	c.True(port.view.Projection == turned)
+	c.Equal(2*scale, port.view.Scale)
+	c.Equal(0.0, port.view.X)
+	c.Equal(0.0, port.view.Y)
+
+	port.fit()
+	c.True(port.view.Projection == frame.Projection)
+	c.Equal(scale, port.view.Scale)
+	port.resize(900, 600, 1)
+	c.Equal(2*scale, port.view.Scale, "still fits when resized")
+}

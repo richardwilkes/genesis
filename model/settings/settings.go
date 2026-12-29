@@ -66,6 +66,8 @@ type Settings struct {
 	MapOverlays []overlay.Overlay `json:"map_overlays"`
 	// MapStyle is the style a new view of a map starts with.
 	MapStyle style.Style `json:"map_style"`
+	// MapGlobe is true if a new view of a map starts out as a globe.
+	MapGlobe bool `json:"map_globe,omitempty"`
 }
 
 // DefaultPath returns the path of the settings file within the user's application data directory.

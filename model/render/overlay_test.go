@@ -37,13 +37,19 @@ func picture(t *testing.T, m *gen.Map, view *render.View, which render.Overlays)
 
 func TestOverlays(t *testing.T) {
 	m := smallWorld(t)
-	for _, projection := range []render.Projection{render.Equirectangular{}, render.NewLambert(sphere.FromLatLon(20, 30))} {
+	for _, projection := range []render.Projection{
+		render.Equirectangular{},
+		render.NewLambert(sphere.FromLatLon(20, 30)),
+		render.NewOrthographic(sphere.FromLatLon(20, 30)),
+	} {
 		view := render.Fit(projection, 256, 256)
 		// point returns the point of the sphere shown at a pixel.
 		point := func(px, py int) (sphere.Vec3, bool) {
 			return projection.Inverse(view.Plane(float64(px)+0.5, float64(py)+0.5))
 		}
 		_, wraps := projection.(render.Equirectangular)
+		// A globe hides what is past its edge, which may be the other side of a coast that runs along the edge.
+		_, hides := projection.(*render.Orthographic)
 		// water reports whether a point of the sphere is under water, and returns the cells around it.
 		water := func(p sphere.Vec3) (wet bool, cells [3]int32) {
 			cells, weights, ok := m.Mesh.Locate(p, 0)
@@ -114,7 +120,7 @@ func TestOverlays(t *testing.T) {
 				// an island smaller than a pixel is found only at the cell in its middle.
 				kind: overlay.Coastline,
 				expected: func(px, py int) bool {
-					var wet, dry bool
+					var wet, dry, edge bool
 					note := func(isWet bool) {
 						wet = wet || isWet
 						dry = dry || !isWet
@@ -128,6 +134,7 @@ func TestOverlays(t *testing.T) {
 							}
 							p, ok := projection.Inverse(x, y)
 							if !ok {
+								edge = true
 								continue
 							}
 							isWet, cells := water(p)
@@ -145,7 +152,7 @@ func TestOverlays(t *testing.T) {
 							}
 						}
 					}
-					return wet && dry
+					return wet && dry || hides && edge
 				},
 			},
 			{

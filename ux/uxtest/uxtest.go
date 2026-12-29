@@ -46,13 +46,20 @@ var settingsOwner testing.TB
 // recorded as an error fails the test.
 func Start(t testing.TB, files ...string) *unison.HeadlessScreen {
 	t.Helper()
+	return StartScaled(t, 1, files...)
+}
+
+// StartScaled is Start for a screen that has the given number of device pixels to a point.
+func StartScaled(t testing.TB, scale float32, files ...string) *unison.HeadlessScreen {
+	t.Helper()
 	if settingsOwner != t {
 		Swap(t, &settingsOwner, t)
 		Swap(t, &settings.Path, filepath.Join(t.TempDir(), "settings.json"))
 	}
 	loaded := settings.Load(settings.Path)
 	Swap(t, &settings.Global, func() *settings.Settings { return loaded })
-	screen, err := unison.StartHeadless(unison.HeadlessConfig{Width: 1200, Height: 800}, ux.StartOptions(files)...)
+	screen, err := unison.StartHeadless(unison.HeadlessConfig{Width: 1200, Height: 800, Scale: scale},
+		ux.StartOptions(files)...)
 	if err != nil {
 		t.Fatalf("unable to start the headless session: %v", err)
 	}

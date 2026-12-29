@@ -24,6 +24,8 @@ Each task is one commit.
       continent through the local projection.
 - [x] `ux`: Export Image.
 - [x] `ux/uxtest` and the headless tests for behavior that needs the real UI.
+- [x] `model/render`, `ux`: a globe that can be turned, in every map tab. This was in the backlog and was asked for
+      during the review.
 
 ## Done when
 
@@ -91,6 +93,17 @@ Each task is one commit.
   a generation's progress is shown beside it, the line has less room and may lose its last lines.
 - The notice that a world is from another version of the generator also goes on to further lines in a narrow tab,
   broken between words.
+- The Globe box in a tab's toolbar shows its map on a globe, in the orthographic projection, in place of the flat map.
+  The choice is the default for documents opened afterward, as the style is, and a continent's tab starts as its world
+  is.
+- Dragging a globe turns it freely, by the shortest way that keeps what was grabbed under the mouse, so north may end
+  up anywhere. Where the globe ends up depends on where the mouse is, not on the way it took. Dragging from beside the
+  globe takes hold of its edge, which rolls it about the line of sight.
+- A globe stays in the middle of its tab, so the wheel and the zoom buttons zoom about its middle rather than the mouse.
+- Fit puts a globe back as it started, which for a world is facing where the equator crosses longitude 0, and for a
+  continent is facing the continent and zoomed to it. Going from the flat map to the globe or back also starts afresh.
+- A globe is drawn with an outline, which Export Image includes. While it is being dragged it is drawn with no more
+  than a million pixels and stretched to fit, and drawn sharply once the mouse is let go.
 
 ## Verification
 

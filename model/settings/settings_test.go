@@ -47,6 +47,7 @@ func TestSaveThenLoad(t *testing.T) {
 	s.FocusedDockKey = "navigator"
 	s.MapOverlays = []overlay.Overlay{overlay.Graticule}
 	s.MapStyle = style.Plates
+	s.MapGlobe = true
 	c.NoError(s.Save(path))
 	c.Equal(s, settings.Load(path))
 }

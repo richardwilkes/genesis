@@ -23,8 +23,8 @@ import (
 // zoomStep is the factor a click on one of the zoom buttons zooms by.
 const zoomStep = 1.5
 
-// newMapToolbar returns a toolbar that controls the style, overlays and zoom of the map view. The style and overlays
-// chosen become the ones the next map view starts with.
+// newMapToolbar returns a toolbar that controls the style, overlays and zoom of the map view, and whether it shows a
+// globe. All but the zoom become what the next map view starts with.
 func newMapToolbar(view *MapView) *unison.Panel {
 	toolbar := unison.NewPanel()
 	toolbar.SetBorder(unison.NewCompoundBorder(unison.NewLineBorder(unison.ThemeSurfaceEdge, geom.Size{},
@@ -42,6 +42,17 @@ func newMapToolbar(view *MapView) *unison.Panel {
 		saveSettings()
 	}
 	toolbar.AddChild(popup)
+
+	globe := unison.NewCheckBox()
+	globe.SetTitle(i18n.Text("Globe"))
+	globe.Tooltip = unison.NewTooltipWithText(i18n.Text("Show the map on a globe, which dragging turns"))
+	globe.State = check.FromBool(view.Globe())
+	globe.ClickCallback = func() {
+		view.SetGlobe(globe.State == check.On)
+		settings.Global().MapGlobe = view.Globe()
+		saveSettings()
+	}
+	toolbar.AddChild(globe)
 
 	for _, kind := range overlay.Overlays {
 		box := unison.NewCheckBox()
@@ -61,17 +72,20 @@ func newMapToolbar(view *MapView) *unison.Panel {
 		toolbar.AddChild(box)
 	}
 
-	addButton := func(title, tip string, click func()) {
+	addButton := func(title, name, tip string, click func()) {
 		button := unison.NewButton()
 		button.SetTitle(title)
 		button.Tooltip = unison.NewTooltipWithText(tip)
-		button.Accessibility.Name = tip
+		button.Accessibility.Name = name
 		button.ClickCallback = click
 		toolbar.AddChild(button)
 	}
-	addButton("−", i18n.Text("Zoom Out"), func() { view.Zoom(1 / zoomStep) })
-	addButton("+", i18n.Text("Zoom In"), func() { view.Zoom(zoomStep) })
-	addButton(i18n.Text("Fit"), i18n.Text("Zoom to Fit"), view.ZoomToFit)
+	zoomOut := i18n.Text("Zoom Out")
+	addButton("−", zoomOut, zoomOut, func() { view.Zoom(1 / zoomStep) })
+	zoomIn := i18n.Text("Zoom In")
+	addButton("+", zoomIn, zoomIn, func() { view.Zoom(zoomStep) })
+	addButton(i18n.Text("Fit"), i18n.Text("Zoom to Fit"),
+		i18n.Text("Zoom to fit, which also turns a globe back to how it started"), view.ZoomToFit)
 
 	for _, child := range toolbar.Children() {
 		child.SetLayoutData(align.Middle)

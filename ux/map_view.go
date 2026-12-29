@@ -55,7 +55,8 @@ type MapView struct {
 	// HoverCallback is called with a line that describes the point of the map under the mouse, each time that may have
 	// changed. The line is empty when there is no such point.
 	HoverCallback func(text string)
-	// OpenCallback is called with the path of a node that is part of the map when it is double-clicked.
+	// OpenCallback is called with the path of a continent of a world's map, or of a region of a continent's, when it is
+	// double-clicked.
 	OpenCallback func(path spec.Path)
 	readout      *mapReadout
 	picture      *unison.Image // The last picture drawn, or nil if there is none or it could not be drawn
@@ -272,8 +273,8 @@ func (v *MapView) mouseDown(where geom.Point, button, clickCount int, _ mod.Modi
 	}
 	if clickCount == 2 && v.OpenCallback != nil && v.readout != nil {
 		if p, ok := v.pointAt(where); ok {
-			if continent := v.readout.continentAt(p); continent != nil {
-				v.OpenCallback(v.wanted.m.Path.Child(continent.ID))
+			if path, found := v.readout.childAt(p); found {
+				v.OpenCallback(path)
 				return true
 			}
 		}

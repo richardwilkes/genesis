@@ -9,7 +9,10 @@
 
 package ux
 
-import "github.com/richardwilkes/unison"
+import (
+	"github.com/richardwilkes/genesis/model/spec"
+	"github.com/richardwilkes/unison"
+)
 
 // This file gives the tests in package ux_test access to what only they have a use for.
 
@@ -21,4 +24,9 @@ func (n *Navigator) Table() *unison.Table[*navigatorRow] {
 // Drawn returns true if the panel shows a picture of its map as it is now, rather than an earlier one.
 func (v *MapView) Drawn() bool {
 	return v.picture != nil && v.pictured == v.shown()
+}
+
+// Path returns the path of the node the row is for.
+func (r *navigatorRow) Path() spec.Path {
+	return r.path
 }

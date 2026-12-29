@@ -417,15 +417,51 @@ func TestNavigatorOpensContinents(t *testing.T) {
 	s.Equal([]string{"zebra"}, s.titles())
 }
 
-// TestDoubleClickingTheMapOpensContinents pins that double-clicking opens the continent under the mouse, if any.
-func TestDoubleClickingTheMapOpensContinents(t *testing.T) {
+// TestDoubleClickingTheMapOpensWhatIsThere pins that double-clicking a world's map opens the continent under the
+// mouse, if any, and that double-clicking a continent's opens the region, in a tab that shows the continent's map
+// framed on the region and that the navigator and the inspector follow.
+func TestDoubleClickingTheMapOpensWhatIsThere(t *testing.T) {
 	s := start(t, writeWorld(t, "world"))
 	d, m := s.waitForMap()
 	s.DoubleClick(s.cellPoint(d.MapView(), deepest(m)))
 	s.Equal([]string{"world"}, s.titles())
 	s.DoubleClick(s.cellPoint(d.MapView(), highest(m, 1)))
 	s.Equal([]string{"world", m.Continents[1].Name}, s.titles())
-	s.Equal(spec.WorldPath.Child(m.Continents[1].ID), s.active().NodePath())
+	continentPath := spec.WorldPath.Child(m.Continents[1].ID)
+	s.Equal(continentPath, s.active().NodePath())
+
+	// The continent's map has the cell that was double-clicked, which is well clear of the sea there too.
+	tab, own := s.waitForMap()
+	top := own.Mesh.Carried(int32(highest(m, 1)))
+	region := &own.Regions[own.Region[top]]
+	s.DoubleClick(s.cellPoint(tab.MapView(), int(top)))
+	s.Equal([]string{"world", own.Name, region.Name}, s.titles())
+	part, shown := s.waitForMap()
+	s.Equal(continentPath.Child(region.ID), part.NodePath())
+	s.True(shown == own, "the tab of the region does not show the map of its continent")
+	view := onUI(s, part.MapView().View)
+	middle, ok := view.Projection.Inverse(view.Plane(float64(view.Width)/2, float64(view.Height)/2))
+	s.True(ok)
+	s.True(middle.Sub(region.Center).Length() < 1e-9, "the map is not framed on the region")
+	uxtest.Capture(t, s.HeadlessScreen, "region")
+
+	// The navigator has the region selected, so a name given in the inspector is the region's, and activating one of
+	// its cities there goes to the region's tab.
+	s.Equal([]spec.Path{part.NodePath()}, onUI(s, func() []spec.Path {
+		rows := ux.Workspace.Navigator.Table().SelectedRows(false)
+		paths := make([]spec.Path, len(rows))
+		for i, row := range rows {
+			paths[i] = row.Path()
+		}
+		return paths
+	}))
+	s.enter("Name", "Westmarch")
+	_, renamed := s.waitForMap()
+	s.True(renamed != own)
+	s.Equal([]string{"world", own.Name, "Westmarch"}, s.titles())
+	s.activate(d)
+	s.True(s.Do(func() { d.World().OpenNode(part.NodePath().Child("s1")) }))
+	s.Equal("Westmarch", s.activeTitle())
 }
 
 // TestContinentTabsFollowTheirWorld pins that the tab of a continent comes to show the continent's own map, which

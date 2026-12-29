@@ -196,7 +196,8 @@ genesis -render out.png [-seed text | file.genesis] [-node c2] [-style biome]
 
 One workspace window, as in `../gcs/ux/workspace.go`: a navigator, a document dock and an inspector, side by side.
 
-- Navigator: open worlds, each expanding to continents → regions → settlements as they are generated.
+- Navigator: open worlds, each expanding to continents → regions → settlements as they are generated. The world's
+  document generates the map of each continent that has been opened, and keeps it up to date with the spec.
 - Map dockable: one tab per opened node, so drilling into a continent opens a tab beside the world. Drag to pan, wheel
   to zoom, hover readout (lat/long, elevation, temperature, rainfall, biome, river or lake, city, region, continent),
   double-click to open a child. Pan and zoom handling borrows from `../maptics/internal/battlemap`.

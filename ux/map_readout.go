@@ -296,6 +296,34 @@ func wrapParts(line string, limit float32, width func(text string) float32) []st
 	return append(lines, current)
 }
 
+// childAt returns the path of the node that the point of the unit sphere is in, among those that the node the map is
+// of is made up of: the continents of a world and the regions of a continent. ok is false if it is in none.
+func (r *mapReadout) childAt(p sphere.Vec3) (path spec.Path, ok bool) {
+	if r.m == r.world {
+		if continent := r.continentAt(p); continent != nil {
+			return r.m.Path.Child(continent.ID), true
+		}
+		return "", false
+	}
+	m, cells, weights, found := r.find.Find(p)
+	if !found || m != r.m || len(m.Region) == 0 {
+		return "", false
+	}
+	var height, most float64
+	region := int32(gen.None)
+	for i, cell := range cells {
+		height += weights[i] * m.Elevation[cell]
+		if m.Region[cell] != gen.None && weights[i] >= most {
+			most = weights[i]
+			region = m.Region[cell]
+		}
+	}
+	if height < 0 || region == gen.None {
+		return "", false
+	}
+	return m.Path.Child(m.Regions[region].ID), true
+}
+
 // continentAt returns the continent that the point of the unit sphere is on, or nil if it is in the sea or the map is
 // not the world's.
 func (r *mapReadout) continentAt(p sphere.Vec3) *gen.Continent {

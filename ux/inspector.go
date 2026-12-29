@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/richardwilkes/genesis/model/enums/level"
 	"github.com/richardwilkes/genesis/model/seed"
 	"github.com/richardwilkes/genesis/model/spec"
 	"github.com/richardwilkes/toolbox/v3/geom"
@@ -47,7 +48,9 @@ type Inspector struct {
 	nodeTitle   *unison.Label
 	nameField   *inspectorField
 	nameReset   *unison.Button
+	population  *unison.Label
 	variation   *unison.Label
+	afresh      *unison.Button
 	rerollReset *unison.Button
 }
 
@@ -169,8 +172,13 @@ func (i *Inspector) addNodeControls() {
 	})
 	addInspectorRow(i.nodePanel, nameTitle, i.nameField.Field, i.nameReset)
 
+	i.population = unison.NewLabel()
+	i.population.SetLayoutData(&unison.FlexLayoutData{VAlign: align.Middle})
+	addInspectorRow(i.nodePanel, i18n.Text("Population"), i.population, unison.NewPanel())
+
 	afreshTitle := i18n.Text("Generate Afresh")
-	afresh := unison.NewButton()
+	i.afresh = unison.NewButton()
+	afresh := i.afresh
 	afresh.SetTitle(afreshTitle)
 	setUpInspectorButton(afresh, afreshTitle, i18n.Text("Generate another variation of this, leaving the rest of the world as it is"), func() {
 		i.commit()
@@ -329,12 +337,15 @@ func (i *Inspector) syncNode(force bool) {
 	node := i.world.spec.Nodes[i.path]
 	i.nodeTitle.SetTitle(i18n.Text("%s %s", i.path.Level().String(), i.path.ID()))
 	i.nameField.Watermark = ""
-	if continent := findContinent(i.world.mapView.Map(), i.path); continent != nil && node.Name == "" {
-		i.nameField.Watermark = continent.Name
+	if place, ok := i.world.place(i.path); ok && node.Name == "" {
+		i.nameField.Watermark = place.name
 	}
 	i.nameField.show(node.Name, force)
 	i.nameReset.SetEnabled(node.Name != "")
+	i.population.SetTitle(i.world.populationText(i.path))
 	i.variation.SetTitle(i18n.Text("Variation %d", node.Reroll+1))
+	// Until a region has a map of its own, only a continent has anything that another variation would change.
+	i.afresh.SetEnabled(i.path.Level() == level.Continent)
 	i.rerollReset.SetEnabled(node.Reroll != 0)
 	if i.nodePanel.Parent() == nil {
 		i.content.AddChild(i.nodePanel)

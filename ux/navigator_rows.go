@@ -13,6 +13,7 @@ import (
 	"cmp"
 	"slices"
 
+	"github.com/richardwilkes/genesis/model/enums/level"
 	"github.com/richardwilkes/genesis/model/spec"
 	"github.com/richardwilkes/toolbox/v3/geom"
 	"github.com/richardwilkes/toolbox/v3/tid"
@@ -55,7 +56,8 @@ type navigatorRows struct {
 }
 
 // update returns the rows for the worlds, in order of their titles, each holding those for its continents, if it has
-// been generated.
+// been generated. A continent whose own map has been generated holds the rows for its regions, and each of those the
+// rows for its cities.
 func (n *navigatorRows) update(worlds []*WorldDockable) []*navigatorRow {
 	previous := n.rows
 	n.rows = make(map[navigatorKey]*navigatorRow)
@@ -66,7 +68,8 @@ func (n *navigatorRows) update(worlds []*WorldDockable) []*navigatorRow {
 			r = &navigatorRow{
 				navigatorKey: key,
 				id:           tid.MustNewTID(navigatorRowKind),
-				open:         true,
+				// A continent has too many cities to show them all before any have been asked for.
+				open: path.Level() < level.Region,
 			}
 		}
 		r.title = title
@@ -82,8 +85,22 @@ func (n *navigatorRows) update(worlds []*WorldDockable) []*navigatorRow {
 		if m := world.mapView.Map(); m != nil {
 			for i := range m.Continents {
 				continent := &m.Continents[i]
-				root.children = append(root.children,
-					row(world, spec.WorldPath.Child(continent.ID), continent.Name, root))
+				path := spec.WorldPath.Child(continent.ID)
+				node := row(world, path, continent.Name, root)
+				root.children = append(root.children, node)
+				own := world.nodeMap(path)
+				if own == nil {
+					continue
+				}
+				for k := range own.Regions {
+					region := &own.Regions[k]
+					part := row(world, path.Child(region.ID), region.Name, node)
+					node.children = append(node.children, part)
+					for _, at := range region.Cities {
+						city := &own.Cities[at]
+						part.children = append(part.children, row(world, part.path.Child(city.ID), city.Name, part))
+					}
+				}
 			}
 		}
 		roots = append(roots, root)
@@ -115,7 +132,7 @@ func (r *navigatorRow) SetParent(_ *navigatorRow) {
 
 // CanHaveChildren implements unison.TableRowData.
 func (r *navigatorRow) CanHaveChildren() bool {
-	return r.path == spec.WorldPath
+	return r.path == spec.WorldPath || len(r.children) != 0
 }
 
 // Children implements unison.TableRowData.

@@ -13,19 +13,27 @@ import (
 	"testing"
 
 	"github.com/richardwilkes/genesis/model/gen"
+	"github.com/richardwilkes/genesis/model/spec"
 	"github.com/richardwilkes/toolbox/v3/check"
 )
 
 func TestNavigatorRows(t *testing.T) {
 	c := check.New(t)
 	newWorld := func(path string) *WorldDockable { return &WorldDockable{path: path, mapView: &MapView{}} }
-	describe := func(roots []*navigatorRow) []string {
+	var describe func(rows []*navigatorRow) []string
+	describe = func(rows []*navigatorRow) []string {
 		var got []string
-		for _, root := range roots {
-			got = append(got, root.title)
-			for _, child := range root.children {
-				c.Equal(root, child.parent)
-				got = append(got, "  "+child.title+" "+child.CellDataForSort(navigatorIDColumn))
+		for _, row := range rows {
+			title := row.title
+			if row.parent != nil {
+				title += " " + row.CellDataForSort(navigatorIDColumn)
+			}
+			got = append(got, title)
+			for _, child := range row.children {
+				c.Equal(row, child.parent)
+			}
+			for _, line := range describe(row.children) {
+				got = append(got, "  "+line)
 			}
 		}
 		return got
@@ -38,6 +46,21 @@ func TestNavigatorRows(t *testing.T) {
 	ten.mapView.wanted.m = &gen.Map{Continents: []gen.Continent{{ID: "c1", Name: "Ard"}, {ID: "c2", Name: "Bel"}}}
 	before := n.update([]*WorldDockable{ten, two})
 	c.Equal([]string{"World 2", "World 10", "  Ard c1", "  Bel c2"}, describe(before))
+
+	// A continent whose own map has been generated holds its regions, and each of those its cities, which are not
+	// shown until asked for.
+	ten.nodes = map[spec.Path]*nodeMap{"c2": {m: &gen.Map{
+		Regions: []gen.Region{{ID: "r1", Name: "Dun", Cities: []int32{1, 0}}, {ID: "r2", Name: "Eth"}},
+		Cities:  []gen.City{{ID: "s2", Name: "Fen"}, {ID: "s1", Name: "Gar"}},
+	}}}
+	listed := n.update([]*WorldDockable{ten, two})
+	c.Equal([]string{"World 2", "World 10", "  Ard c1", "  Bel c2", "    Dun r1", "      Gar s1", "      Fen s2", "    Eth r2"},
+		describe(listed))
+	bel := listed[1].children[1]
+	c.True(bel.IsOpen())
+	c.False(bel.children[0].IsOpen())
+	c.Equal(spec.Path("c2/r1/s1"), bel.children[0].children[0].path)
+	ten.nodes = nil
 
 	// A node that is still there keeps its row, even though its name, and its world's, have changed.
 	before[1].SetOpen(false)

@@ -91,10 +91,10 @@ func TestMapReadout(t *testing.T) {
 			c := check.New(t)
 			c.Equal(latLonText(tc.at)+"  •  "+tc.want, r.text(tc.at, 0))
 			// Double-clicking opens the continent that the readout names.
-			continent := r.continentAt(tc.at)
-			c.Equal(strings.HasSuffix(tc.want, "Terra"), continent != nil)
-			if continent != nil {
-				c.Equal("c1", continent.ID)
+			path, ok := r.childAt(tc.at)
+			c.Equal(strings.HasSuffix(tc.want, "Terra"), ok)
+			if ok {
+				c.Equal(spec.Path("c1"), path)
 			}
 		})
 	}
@@ -201,6 +201,13 @@ func TestMapReadoutOfContinent(t *testing.T) {
 	c.Equal(named, parts(at, 0)[len(parts(at, 0))-3:])
 	c.Equal(named, parts(near, 1.01*near.AngleTo(at))[len(parts(near, 1.01*near.AngleTo(at)))-3:])
 	c.False(slices.Contains(parts(near, 0.99*near.AngleTo(at)), cityText(city)))
+
+	// Double-clicking opens the region that the readout names, and nothing in the sea.
+	path, ok := r.childAt(at)
+	c.True(ok)
+	c.Equal(m.Path.Child(m.Regions[city.Region].ID), path)
+	_, ok = r.childAt(mesh.Pos[slices.Index(m.Elevation, slices.Min(m.Elevation))])
+	c.False(ok)
 
 	// What the map shows of another continent is named as the world's map has it.
 	foreign := 0

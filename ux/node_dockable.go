@@ -10,13 +10,11 @@
 package ux
 
 import (
-	"context"
-
+	"github.com/richardwilkes/genesis/model/enums/level"
 	"github.com/richardwilkes/genesis/model/gen"
 	"github.com/richardwilkes/genesis/model/render"
 	"github.com/richardwilkes/genesis/model/spec"
 	"github.com/richardwilkes/genesis/model/sphere"
-	"github.com/richardwilkes/toolbox/v3/errs"
 	"github.com/richardwilkes/toolbox/v3/geom"
 	"github.com/richardwilkes/toolbox/v3/i18n"
 	"github.com/richardwilkes/unison"
@@ -24,128 +22,101 @@ import (
 
 var (
 	_ MapDockable      = &NodeDockable{}
-	_ closeObserver    = &NodeDockable{}
 	_ unison.TabCloser = &NodeDockable{}
 )
 
 // nodeFrameMargin is how much wider than a node the part of the map framed for it is.
 const nodeFrameMargin = 1.08
 
-// NodeDockable is a tab for one node of a world, other than the world itself. It belongs to the world's document, which
-// closes it when it is itself closed. It generates the node's own map, and shows the world's until that is ready. For
-// now only continents can be shown.
-type NodeDockable struct {
-	unison.Panel
-	world     *WorldDockable
-	path      spec.Path
-	mapView   *MapView
-	generator generator
-	status    *generationPanel
-	title     string
-	center    sphere.Vec3 // The middle and radius of what the map view frames
-	radius    float64
+// nodePlace is what the map of the node that holds a node says of it: its name, and the point of the unit sphere at
+// its middle and the angle from there to its edge, in radians.
+type nodePlace struct {
+	name   string
+	center sphere.Vec3
+	radius float64
 }
 
-// newNodeDockable creates a NodeDockable, or returns nil if the world's map has no such node.
+// NodeDockable is a tab for a continent of a world or a region of one. It belongs to the world's document, which
+// generates the map it shows and closes it when it is itself closed. A continent's tab shows the continent's map, and
+// the world's until that is ready. For now a region's tab shows its continent's map too, framed on the region.
+type NodeDockable struct {
+	unison.Panel
+	world   *WorldDockable
+	path    spec.Path
+	mapView *MapView
+	status  *generationPanel
+	place   nodePlace // What the map view frames
+}
+
+// newNodeDockable creates a NodeDockable, or returns nil if the maps the world has generated have no such node.
 func newNodeDockable(world *WorldDockable, path spec.Path) *NodeDockable {
-	continent := findContinent(world.mapView.Map(), path)
-	if continent == nil {
+	place, ok := world.place(path)
+	if !ok || path.Level() > level.Region {
 		return nil
 	}
 	d := &NodeDockable{
-		world: world,
-		path:  path,
-		mapView: NewMapView(nodeFrames(continent), world.mapView.Globe(), world.mapView.Style(),
-			world.mapView.Overlays()),
-		center: continent.Center,
-		radius: continent.Radius,
+		world:   world,
+		path:    path,
+		mapView: NewMapView(nodeFrames(&place), world.mapView.Globe(), world.mapView.Style(), world.mapView.Overlays()),
+		place:   place,
 	}
 	d.Self = d
-	d.update()
+	d.mapView.OpenCallback = world.OpenNode
 	d.SetLayout(&unison.FlexLayout{Columns: 1})
 	d.AddChild(newMapToolbar(d.mapView))
 	d.AddChild(d.mapView)
 	d.status = newGenerationPanel(func() {
-		d.cancelGeneration(i18n.Text("Generation was canceled"))
-	}, func() { world.regenerateNode(d) }, d.mapView)
-	d.generator = generator{
-		post:     unison.InvokeTask,
-		progress: d.status.showProgress,
-		done:     d.generated,
-	}
+		world.cancelNode(d.mapPath(), i18n.Text("Generation was canceled"))
+	}, func() { world.regenerateNode(d.mapPath()) }, d.mapView)
 	d.AddChild(newReadoutRow(d.mapView, d.status, d.status.height()))
 	installSaveHandlers(d.AsPanel(), d.World)
-	d.regenerate()
+	world.wantNode(d.mapPath())
+	d.update()
+	world.showNodeStatus(d)
 	return d
 }
 
-func nodeFrames(continent *gen.Continent) *MapFrames {
-	radius := continent.Radius * nodeFrameMargin
+func nodeFrames(place *nodePlace) *MapFrames {
+	radius := place.radius * nodeFrameMargin
 	return &MapFrames{
-		Flat:  render.Frame(continent.Center, radius, 1024),
-		Globe: render.Globe(continent.Center, radius, 1024),
+		Flat:  render.Frame(place.center, radius, 1024),
+		Globe: render.Globe(place.center, radius, 1024),
 	}
 }
 
-// update brings the tab up to date with the world's map as it is now: its title, the part of the map it frames, if
-// the node has moved or changed size, and the map it shows, unless that is the node's own. Returns false if the
-// world's map no longer has the node.
+// mapPath returns the path of the node whose map the tab shows.
+func (d *NodeDockable) mapPath() spec.Path {
+	return continentPath(d.path)
+}
+
+// continentPath returns the path of the continent that the node at path is, or is part of.
+func continentPath(path spec.Path) spec.Path {
+	for path.Level() > level.Continent {
+		path = path.Parent()
+	}
+	return path
+}
+
+// update brings the tab up to date with the maps the world has generated: its title, the part of the map it frames,
+// if the node has moved or changed size, and the map it shows, which is the world's until there is one of its own.
+// Returns false if those maps no longer have the node.
 func (d *NodeDockable) update() bool {
-	m := d.world.mapView.Map()
-	continent := findContinent(m, d.path)
-	if continent == nil {
+	place, ok := d.world.place(d.path)
+	if !ok {
 		return false
 	}
-	d.title = continent.Name
-	if shown := d.mapView.Map(); shown == nil || shown.Path != d.path {
+	if place.center != d.place.center || place.radius != d.place.radius {
+		d.mapView.SetFrames(nodeFrames(&place))
+	}
+	d.place = place
+	m := d.world.nodeMap(d.mapPath())
+	if m == nil {
+		m = d.world.mapView.Map()
+	}
+	if m != d.mapView.Map() {
 		d.mapView.SetMap(m)
 	}
-	if continent.Center != d.center || continent.Radius != d.radius {
-		d.center = continent.Center
-		d.radius = continent.Radius
-		d.mapView.SetFrames(nodeFrames(continent))
-	}
 	return true
-}
-
-// regenerate generates the node's map from the world's spec as it is now and shows the result once it is ready,
-// abandoning any generation of it that is already running. Until then the tab goes on showing what it did.
-func (d *NodeDockable) regenerate() {
-	atlas := d.world.atlas
-	path := d.path
-	d.generator.start(func(ctx context.Context, progress gen.Progress) (*gen.Map, error) {
-		return atlas.Node(ctx, path, progress)
-	})
-	d.status.showProgress("", 0)
-}
-
-// cancelGeneration abandons the generation of the node's map, if it is running, and shows why there is none.
-func (d *NodeDockable) cancelGeneration(reason string) {
-	if d.generator.current != nil {
-		d.generator.cancel()
-		d.status.showStopped(reason)
-	}
-}
-
-func (d *NodeDockable) generated(m *gen.Map, err error) {
-	if err != nil {
-		errs.Log(errs.NewWithCause("unable to generate the map", err), "node", string(d.path))
-		d.status.showStopped(i18n.Text("The map could not be generated"))
-		return
-	}
-	d.status.clear()
-	d.mapView.SetMap(m)
-	documentsChanged()
-}
-
-// Generating implements MapDockable.
-func (d *NodeDockable) Generating() bool {
-	return d.generator.current != nil || d.world.Generating()
-}
-
-// closing implements closeObserver.
-func (d *NodeDockable) closing() {
-	d.generator.cancel()
 }
 
 // World implements MapDockable.
@@ -163,6 +134,11 @@ func (d *NodeDockable) MapView() *MapView {
 	return d.mapView
 }
 
+// Generating implements MapDockable.
+func (d *NodeDockable) Generating() bool {
+	return d.world.Generating() || d.world.nodeGenerating(d.mapPath())
+}
+
 // TitleIcon implements unison.Dockable.
 func (d *NodeDockable) TitleIcon(suggestedSize geom.Size) unison.Drawable {
 	return d.world.TitleIcon(suggestedSize)
@@ -170,7 +146,7 @@ func (d *NodeDockable) TitleIcon(suggestedSize geom.Size) unison.Drawable {
 
 // Title implements unison.Dockable.
 func (d *NodeDockable) Title() string {
-	return d.title
+	return d.place.name
 }
 
 // Tooltip implements unison.Dockable.
@@ -193,4 +169,24 @@ func (d *NodeDockable) AttemptClose() bool {
 	Workspace.Inspector.commit()
 	closeDockable(d)
 	return true
+}
+
+// findRegion returns the region of a continent's map with the given ID, or nil if there is none.
+func findRegion(m *gen.Map, id string) *gen.Region {
+	for i := range m.Regions {
+		if m.Regions[i].ID == id {
+			return &m.Regions[i]
+		}
+	}
+	return nil
+}
+
+// findCity returns the city of a region of a continent's map with the given ID, or nil if there is none.
+func findCity(m *gen.Map, region *gen.Region, id string) *gen.City {
+	for _, at := range region.Cities {
+		if m.Cities[at].ID == id {
+			return &m.Cities[at]
+		}
+	}
+	return nil
 }

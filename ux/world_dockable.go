@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"slices"
 
+	"github.com/richardwilkes/genesis/model/enums/level"
 	"github.com/richardwilkes/genesis/model/gen"
 	"github.com/richardwilkes/genesis/model/jio"
 	"github.com/richardwilkes/genesis/model/render"
@@ -28,6 +29,7 @@ import (
 	"github.com/richardwilkes/toolbox/v3/i18n"
 	"github.com/richardwilkes/toolbox/v3/xfilepath"
 	"github.com/richardwilkes/toolbox/v3/xmath"
+	"github.com/richardwilkes/toolbox/v3/xstrings"
 	"github.com/richardwilkes/unison"
 	"github.com/richardwilkes/unison/enums/align"
 )
@@ -47,10 +49,12 @@ type WorldDockable struct {
 	mapView   *MapView
 	generator generator
 	atlas     *gen.Atlas // Holds the maps of the world as the spec describes it now
-	status    *generationPanel
-	notice    *unison.Panel // Shown while the file was saved by another version of the generator, until dismissed
-	path      string        // Empty until the world has been saved
-	current   bool          // True once the map shown is of the world as the spec describes it now
+	// nodes holds the continents whose maps have been asked for, which are generated again whenever the world is.
+	nodes   map[spec.Path]*nodeMap
+	status  *generationPanel
+	notice  *unison.Panel // Shown while the file was saved by another version of the generator, until dismissed
+	path    string        // Empty until the world has been saved
+	current bool          // True once the map shown is of the world as the spec describes it now
 	// savedData is the spec as it was when created, loaded or last saved, in the form it is saved in.
 	savedData []byte
 }
@@ -128,8 +132,8 @@ func (d *WorldDockable) addContent() {
 		reason := i18n.Text("Generation was canceled")
 		d.generator.cancel()
 		d.status.showStopped(reason)
-		for _, tab := range d.nodeTabs() {
-			tab.cancelGeneration(reason)
+		for path := range d.nodes {
+			d.cancelNode(path, reason)
 		}
 	}, d.Regenerate, d.mapView)
 	d.generator = generator{
@@ -233,8 +237,8 @@ func newWrappingLabel(minHeight float32) *unison.Label {
 	return label
 }
 
-// Regenerate generates the world from the spec as it is now, and the nodes of it that have tabs, and shows the results
-// as they are ready, abandoning any generation that is already running.
+// Regenerate generates the world from the spec as it is now, and the nodes of it whose maps have been asked for, and
+// shows the results as they are ready, abandoning any generation that is already running.
 func (d *WorldDockable) Regenerate() {
 	atlas := gen.NewAtlas(d.spec)
 	d.atlas = atlas
@@ -243,18 +247,8 @@ func (d *WorldDockable) Regenerate() {
 		return atlas.Node(ctx, spec.WorldPath, progress)
 	})
 	d.status.showProgress("", 0)
-	for _, tab := range d.nodeTabs() {
-		tab.regenerate()
-	}
-}
-
-// regenerateNode generates the map of a node's tab again. If the world's own map is neither up to date nor on its way,
-// that is generated too, since the tab shows the world's map around the node's.
-func (d *WorldDockable) regenerateNode(tab *NodeDockable) {
-	if d.current || d.Generating() {
-		tab.regenerate()
-	} else {
-		d.Regenerate()
+	for path := range d.nodes {
+		d.generateNode(path)
 	}
 }
 
@@ -267,14 +261,168 @@ func (d *WorldDockable) generated(m *gen.Map, err error) {
 	d.status.clear()
 	d.current = true
 	d.mapView.SetMap(m)
+	for path, node := range d.nodes {
+		if findContinent(m, path) == nil {
+			node.generator.cancel()
+			delete(d.nodes, path)
+		}
+	}
+	d.updateTabs(func(*NodeDockable) bool { return true })
+	documentsChanged()
+}
+
+// updateTabs brings the tabs of the world's nodes that match up to date with the maps there now are, and closes those
+// whose nodes are no longer there.
+func (d *WorldDockable) updateTabs(match func(tab *NodeDockable) bool) {
 	for _, tab := range d.nodeTabs() {
-		if tab.update() {
+		switch {
+		case !match(tab):
+		case tab.update():
 			UpdateTitleForDockable(tab)
-		} else {
+		default:
 			closeDockable(tab)
 		}
 	}
+}
+
+// nodeMap is the map of one of a world's nodes, along with what generates it.
+type nodeMap struct {
+	generator generator
+	// m is the map as last generated, which stays until a newer one is ready. It is nil until there is one.
+	m *gen.Map
+	// stopped says why no map is on its way, if there is no up-to-date one.
+	stopped string
+}
+
+// wantNode has the world keep the map of one of its continents generated from here on, starting now.
+func (d *WorldDockable) wantNode(path spec.Path) {
+	if d.nodes[path] != nil {
+		return
+	}
+	if d.nodes == nil {
+		d.nodes = make(map[spec.Path]*nodeMap)
+	}
+	d.nodes[path] = &nodeMap{generator: generator{
+		post: unison.InvokeTask,
+		progress: func(stage string, fraction float64) {
+			d.eachTabOf(path, func(tab *NodeDockable) { tab.status.showProgress(stage, fraction) })
+		},
+		done: func(m *gen.Map, err error) { d.nodeGenerated(path, m, err) },
+	}}
+	d.generateNode(path)
+}
+
+// generateNode generates the map of a node that wantNode has been called for, from the spec as it is now.
+func (d *WorldDockable) generateNode(path spec.Path) {
+	node := d.nodes[path]
+	atlas := d.atlas
+	node.stopped = ""
+	node.generator.start(func(ctx context.Context, progress gen.Progress) (*gen.Map, error) {
+		return atlas.Node(ctx, path, progress)
+	})
+	d.eachTabOf(path, d.showNodeStatus)
+}
+
+// regenerateNode generates the map of a node again. If the world's own map is neither up to date nor on its way, that
+// is generated too, since a node's tab shows the world's map around the node's.
+func (d *WorldDockable) regenerateNode(path spec.Path) {
+	if d.current || d.Generating() {
+		d.generateNode(path)
+	} else {
+		d.Regenerate()
+	}
+}
+
+// cancelNode abandons the generation of a node's map, if it is running, and has the node's tabs show why there is none
+// on its way.
+func (d *WorldDockable) cancelNode(path spec.Path, reason string) {
+	if node := d.nodes[path]; node != nil && node.generator.current != nil {
+		node.generator.cancel()
+		node.stopped = reason
+		d.eachTabOf(path, d.showNodeStatus)
+	}
+}
+
+func (d *WorldDockable) nodeGenerated(path spec.Path, m *gen.Map, err error) {
+	node := d.nodes[path]
+	if err != nil {
+		errs.Log(errs.NewWithCause("unable to generate the map", err), "node", string(path))
+		node.stopped = i18n.Text("The map could not be generated")
+		d.eachTabOf(path, d.showNodeStatus)
+		return
+	}
+	node.m = m
+	d.eachTabOf(path, d.showNodeStatus)
+	d.updateTabs(func(tab *NodeDockable) bool { return tab.mapPath() == path })
 	documentsChanged()
+}
+
+// showNodeStatus has a node's tab show how the generation of its map is going.
+func (d *WorldDockable) showNodeStatus(tab *NodeDockable) {
+	node := d.nodes[tab.mapPath()]
+	switch {
+	case node == nil:
+	case node.generator.current != nil:
+		tab.status.showProgress("", 0)
+	case node.stopped != "":
+		tab.status.showStopped(node.stopped)
+	default:
+		tab.status.clear()
+	}
+}
+
+// eachTabOf calls f with each of the tabs that show the map of the node at path.
+func (d *WorldDockable) eachTabOf(path spec.Path, f func(tab *NodeDockable)) {
+	for _, tab := range d.nodeTabs() {
+		if tab.mapPath() == path {
+			f(tab)
+		}
+	}
+}
+
+// nodeMap returns the map of one of the world's nodes as last generated, or nil if there is none.
+func (d *WorldDockable) nodeMap(path spec.Path) *gen.Map {
+	if node := d.nodes[path]; node != nil {
+		return node.m
+	}
+	return nil
+}
+
+// nodeGenerating returns true while the map of one of the world's nodes is being generated.
+func (d *WorldDockable) nodeGenerating(path spec.Path) bool {
+	node := d.nodes[path]
+	return node != nil && node.generator.current != nil
+}
+
+// place returns what the maps generated so far say of the node at path, which is other than the world. ok is false if
+// they have no such node, which is so of a region or a city until the map of its continent has been asked for and
+// generated.
+func (d *WorldDockable) place(path spec.Path) (place nodePlace, ok bool) {
+	if path.Level() == level.Continent {
+		if continent := findContinent(d.mapView.Map(), path); continent != nil {
+			return nodePlace{name: continent.Name, center: continent.Center, radius: continent.Radius}, true
+		}
+		return place, false
+	}
+	m := d.nodeMap(continentPath(path))
+	if m == nil || path.Level() > level.Settlement {
+		return place, false
+	}
+	regionPath := path
+	if path.Level() == level.Settlement {
+		regionPath = path.Parent()
+	}
+	region := findRegion(m, regionPath.ID())
+	if region == nil {
+		return place, false
+	}
+	if path == regionPath {
+		return nodePlace{name: region.Name, center: region.Center, radius: region.Radius}, true
+	}
+	if city := findCity(m, region, path.ID()); city != nil {
+		return nodePlace{name: city.Name, center: m.Mesh.Pos[city.Cell]}, true
+	}
+	return place, false
 }
 
 // Generating implements MapDockable.
@@ -302,12 +450,41 @@ func (d *WorldDockable) MapView() *MapView {
 	return d.mapView
 }
 
-// OpenNode brings the tab for the node of the world to the front, first opening it beside the world's if need be. It
-// does nothing if the world's map has no such node.
+// populationText returns how many people live in the node at path, or says that this is not known yet.
+func (d *WorldDockable) populationText(path spec.Path) string {
+	if m := d.nodeMap(continentPath(path)); m != nil {
+		switch path.Level() {
+		case level.Continent:
+			var people int
+			for i := range m.Regions {
+				people += m.Regions[i].Population
+			}
+			return xstrings.CommaInt(people)
+		case level.Region:
+			if region := findRegion(m, path.ID()); region != nil {
+				return xstrings.CommaInt(region.Population)
+			}
+		default:
+			if region := findRegion(m, path.Parent().ID()); region != nil {
+				if city := findCity(m, region, path.ID()); city != nil {
+					return xstrings.CommaInt(city.Population)
+				}
+			}
+		}
+	}
+	return i18n.Text("Not generated yet")
+}
+
+// OpenNode brings the tab for the node of the world to the front, first opening it beside the world's if need be. A
+// city has no tab of its own, so it is the tab of its region. It does nothing if the maps generated so far have no
+// such node.
 func (d *WorldDockable) OpenNode(path spec.Path) {
 	if path == spec.WorldPath {
 		ActivateDockable(d)
 		return
+	}
+	if path.Level() == level.Settlement {
+		path = path.Parent()
 	}
 	for _, tab := range d.nodeTabs() {
 		if tab.path == path {
@@ -348,6 +525,9 @@ func (d *WorldDockable) nodeTabs() []*NodeDockable {
 // closing implements closeObserver.
 func (d *WorldDockable) closing() {
 	d.generator.cancel()
+	for _, node := range d.nodes {
+		node.generator.cancel()
+	}
 	for _, tab := range d.nodeTabs() {
 		closeDockable(tab)
 	}

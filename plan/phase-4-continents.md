@@ -53,7 +53,7 @@ Each task is one commit. Tests are written with the stage they belong to.
 - [x] `model/render`: overlays for the region borders and for the cities and their names.
 - [x] `ux`: a continent's tab generates its own map, with progress and cancel, and shows it. The readout names the
       region and the city under the mouse.
-- [ ] `ux`: regions and cities in the navigator and the inspector, and a region opened in a tab of its own, which until
+- [x] `ux`: regions and cities in the navigator and the inspector, and a region opened in a tab of its own, which until
       phase 5 shows the continent's map framed on it.
 - [ ] Visual review: render every style for the continents of several seeds, tune the stages, and record what was
       changed below.
@@ -144,12 +144,22 @@ Each task is one commit. Tests are written with the stage they belong to.
   if it would cover a mark or a name already placed there.
 - A continent's tab shows the world's map, framed on the continent, until the continent's own is ready, and its own
   from the last time while a newer one is on its way. Canceling the world's generation cancels that of its
-  continents' tabs too, and a tab's own Generate button starts the world's again if that was stopped.
-- Changing anything in the spec still generates the world again, and then each continent that has a tab. Generating
-  one continent afresh does not need the rest redone, but the atlas does not yet keep what a change leaves as it was.
-- The atlas keeps every map it has generated until the spec changes, so the map of a continent whose tab has been
-  closed stays in memory. The largest continent of the seed "demo" takes roughly 300 MB.
+  continents too, and a tab's own Generate button starts the world's again if that was stopped.
+- It is the world's document that generates the map of a continent, from the first time a tab asks for it. The
+  tabs of the continent and of its regions only show it, and the navigator lists its regions and cities from it.
+  A continent that has been opened once is generated again each time the world is, whether or not it still has a
+  tab, so that its regions and cities stay in the navigator, and its map stays in memory until the world is closed.
+  The largest continent of the seed "demo" takes roughly 300 MB.
+- Changing anything in the spec still generates the world again, and then each continent that has been opened.
+  Generating one continent afresh does not need the rest redone, but the atlas does not yet keep what a change
+  leaves as it was.
 - The readout names a city when the mouse is within 6 points of it. `render.Finder`, which finds a point in a map
   and the maps above it as the rasterizer does, is exported for the readout to use.
 - A city whose mark would touch that of a larger city is left out, so that a map of a small scale shows the largest
   cities rather than a crowd of marks. The line below the map still names it.
+- A region opens from the navigator or by double-clicking it on its continent's map. Activating a city in the
+  navigator goes to its region's tab, since a city has no map of its own before phase 6.
+- The inspector gives a region or a city a name, and shows how many people a continent, a region or a city has.
+  Generate Afresh is only on for a continent, since nothing about a region or a city comes from its own seed yet.
+- A region's cities start out folded away in the navigator, as the largest continent of the seed "demo" has 54
+  regions and 109 cities.

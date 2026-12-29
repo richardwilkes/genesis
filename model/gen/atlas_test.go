@@ -90,6 +90,19 @@ func TestAtlasNode(t *testing.T) {
 	c.Equal(10*(1<<(2*spec.MinWorldMeshLevel))+2, len(world.Mesh.Pos))
 	c.Equal(int32(3), runs.Load())
 
+	// A map that the atlas is told to forget is generated afresh, as are those below it, and the maps above it are not.
+	a.Forget("c1")
+	again, err = a.Node(t.Context(), "c1", nil)
+	c.NoError(err)
+	c.True(again != continent)
+	c.True(again.Parent == world)
+	c.Equal(int32(4), runs.Load())
+	a.Forget(spec.WorldPath)
+	again, err = a.Node(t.Context(), "c1", nil)
+	c.NoError(err)
+	c.True(again.Parent != world, "the map of a continent outlived that of its world")
+	c.Equal(int32(7), runs.Load())
+
 	// The atlas works from its own copy of the spec.
 	s.Seed = "changed"
 	c.Equal(world.Seed, a.spec.NodeSeed(spec.WorldPath))

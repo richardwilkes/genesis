@@ -403,7 +403,7 @@ func TestRegionOverlays(t *testing.T) {
 			}
 		}
 	}
-	c.Equal(own+elsewhere, render.PlaceCount(m))
+	c.Equal(own+elsewhere, len(render.Places(m)))
 	marks := changed(overlay.Cities, places, 110, 26)
 	marked := 0
 	for _, one := range places[:own] {

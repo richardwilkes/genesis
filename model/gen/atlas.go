@@ -12,6 +12,7 @@ package gen
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 
 	"github.com/richardwilkes/genesis/model/enums/level"
@@ -71,7 +72,9 @@ func (a *Atlas) Node(ctx context.Context, path spec.Path, progress Progress) (*M
 			entry.m, entry.err = a.generate(ctx, path, progress)
 			if entry.err != nil {
 				a.lock.Lock()
-				delete(a.entries, path)
+				if a.entries[path] == entry {
+					delete(a.entries, path)
+				}
 				a.lock.Unlock()
 			}
 			close(entry.done)
@@ -86,6 +89,19 @@ func (a *Atlas) Node(ctx context.Context, path spec.Path, progress Progress) (*M
 		// Another caller's cancellation is no reason for this one to give up, so only its other failures are passed on.
 		if entry.err == nil || !isCancellation(entry.err) {
 			return entry.m, entry.err
+		}
+	}
+}
+
+// Forget lets go of the map of the node at path and of those of the nodes below it, so that each is generated afresh
+// the next time it is asked for. Whoever is waiting for one that is being generated still gets it.
+func (a *Atlas) Forget(path spec.Path) {
+	a.lock.Lock()
+	defer a.lock.Unlock()
+	below := string(path) + "/"
+	for one := range a.entries {
+		if one == path || path == spec.WorldPath || strings.HasPrefix(string(one), below) {
+			delete(a.entries, one)
 		}
 	}
 }

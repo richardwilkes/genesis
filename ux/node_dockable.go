@@ -22,6 +22,7 @@ import (
 
 var (
 	_ MapDockable      = &NodeDockable{}
+	_ closeObserver    = &NodeDockable{}
 	_ unison.TabCloser = &NodeDockable{}
 )
 
@@ -38,7 +39,7 @@ type nodePlace struct {
 
 // NodeDockable is a tab for a continent of a world or a region of one. It belongs to the world's document, which
 // generates the map it shows and closes it when it is itself closed. A continent's tab shows the continent's map, and
-// the world's until that is ready. For now a region's tab shows its continent's map too, framed on the region.
+// the world's until that is ready. A region's tab shows the region's map, and its continent's until that is ready.
 type NodeDockable struct {
 	unison.Panel
 	world   *WorldDockable
@@ -66,11 +67,12 @@ func newNodeDockable(world *WorldDockable, path spec.Path) *NodeDockable {
 	d.AddChild(newMapToolbar(d.mapView))
 	d.AddChild(d.mapView)
 	d.status = newGenerationPanel(func() {
-		world.cancelNode(d.mapPath(), i18n.Text("Generation was canceled"))
-	}, func() { world.regenerateNode(d.mapPath()) }, d.mapView)
+		world.cancelNode(path, i18n.Text("Generation was canceled"))
+	}, func() { world.regenerateNode(path) }, d.mapView)
 	d.AddChild(newReadoutRow(d.mapView, d.status, d.status.height()))
 	installSaveHandlers(d.AsPanel(), d.World)
-	world.wantNode(d.mapPath())
+	world.wantNode(continentPath(path))
+	world.wantNode(path)
 	d.update()
 	world.showNodeStatus(d)
 	return d
@@ -84,11 +86,6 @@ func nodeFrames(place *nodePlace) *MapFrames {
 	}
 }
 
-// mapPath returns the path of the node whose map the tab shows.
-func (d *NodeDockable) mapPath() spec.Path {
-	return continentPath(d.path)
-}
-
 // continentPath returns the path of the continent that the node at path is, or is part of.
 func continentPath(path spec.Path) spec.Path {
 	for path.Level() > level.Continent {
@@ -98,8 +95,8 @@ func continentPath(path spec.Path) spec.Path {
 }
 
 // update brings the tab up to date with the maps the world has generated: its title, the part of the map it frames,
-// if the node has moved or changed size, and the map it shows, which is the world's until there is one of its own.
-// Returns false if those maps no longer have the node.
+// if the node has moved or changed size, and the map it shows, which until there is one of its own is that of the
+// node that holds it. Returns false if those maps no longer have the node.
 func (d *NodeDockable) update() bool {
 	place, ok := d.world.place(d.path)
 	if !ok {
@@ -109,9 +106,11 @@ func (d *NodeDockable) update() bool {
 		d.mapView.SetFrames(nodeFrames(&place))
 	}
 	d.place = place
-	m := d.world.nodeMap(d.mapPath())
-	if m == nil {
-		m = d.world.mapView.Map()
+	m := d.world.mapView.Map()
+	for _, path := range []spec.Path{continentPath(d.path), d.path} {
+		if own := d.world.nodeMap(path); own != nil {
+			m = own
+		}
 	}
 	if m != d.mapView.Map() {
 		d.mapView.SetMap(m)
@@ -136,7 +135,14 @@ func (d *NodeDockable) MapView() *MapView {
 
 // Generating implements MapDockable.
 func (d *NodeDockable) Generating() bool {
-	return d.world.Generating() || d.world.nodeGenerating(d.mapPath())
+	return d.world.Generating() || d.world.nodeGenerating(continentPath(d.path)) || d.world.nodeGenerating(d.path)
+}
+
+// closing implements closeObserver. The map of a region is too large to keep once nothing shows it.
+func (d *NodeDockable) closing() {
+	if d.path.Level() == level.Region {
+		d.world.dropNode(d.path)
+	}
 }
 
 // TitleIcon implements unison.Dockable.

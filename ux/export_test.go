@@ -10,6 +10,7 @@
 package ux
 
 import (
+	"github.com/richardwilkes/genesis/model/gen"
 	"github.com/richardwilkes/genesis/model/spec"
 	"github.com/richardwilkes/unison"
 )
@@ -29,4 +30,9 @@ func (v *MapView) Drawn() bool {
 // Path returns the path of the node the row is for.
 func (r *navigatorRow) Path() spec.Path {
 	return r.path
+}
+
+// NodeMap returns the map that the world keeps for one of its nodes, or nil if it keeps none.
+func (d *WorldDockable) NodeMap(path spec.Path) *gen.Map {
+	return d.nodeMap(path)
 }

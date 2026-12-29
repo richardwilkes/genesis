@@ -418,8 +418,9 @@ func TestNavigatorOpensContinents(t *testing.T) {
 }
 
 // TestDoubleClickingTheMapOpensWhatIsThere pins that double-clicking a world's map opens the continent under the
-// mouse, if any, and that double-clicking a continent's opens the region, in a tab that shows the continent's map
-// framed on the region and that the navigator and the inspector follow.
+// mouse, if any, and that double-clicking a continent's opens the region, in a tab that shows the region's own map
+// framed on the region, which names its villages under the mouse, and that the navigator and the inspector follow. The
+// world keeps the region's map up to date for as long as the tab is open, and no longer.
 func TestDoubleClickingTheMapOpensWhatIsThere(t *testing.T) {
 	s := start(t, writeWorld(t, "world"))
 	d, m := s.waitForMap()
@@ -437,12 +438,17 @@ func TestDoubleClickingTheMapOpensWhatIsThere(t *testing.T) {
 	s.DoubleClick(s.cellPoint(tab.MapView(), int(top)))
 	s.Equal([]string{"world", own.Name, region.Name}, s.titles())
 	part, shown := s.waitForMap()
-	s.Equal(continentPath.Child(region.ID), part.NodePath())
-	s.True(shown == own, "the tab of the region does not show the map of its continent")
+	regionPath := continentPath.Child(region.ID)
+	s.Equal(regionPath, part.NodePath())
+	s.Equal(regionPath, shown.Path)
+	s.True(shown.Parent == own, "the map of the region is not made from the one its continent's tab shows")
 	view := onUI(s, part.MapView().View)
 	middle, ok := view.Projection.Inverse(view.Plane(float64(view.Width)/2, float64(view.Height)/2))
 	s.True(ok)
 	s.True(middle.Sub(region.Center).Length() < 1e-9, "the map is not framed on the region")
+	village := &shown.Settlements[len(shown.Settlements)-1]
+	s.MouseMove(s.cellPoint(part.MapView(), int(village.Cell)), mod.None)
+	panel(s, part, func(l *unison.Label) bool { return containsAll(l.String(), village.Name, region.Name, own.Name) })
 	uxtest.Capture(t, s.HeadlessScreen, "region")
 
 	// The navigator has the region selected, so a name given in the inspector is the region's, and activating one of
@@ -457,11 +463,24 @@ func TestDoubleClickingTheMapOpensWhatIsThere(t *testing.T) {
 	}))
 	s.enter("Name", "Westmarch")
 	_, renamed := s.waitForMap()
-	s.True(renamed != own)
+	s.Equal(regionPath, renamed.Path)
+	s.True(renamed != shown)
 	s.Equal([]string{"world", own.Name, "Westmarch"}, s.titles())
 	s.activate(d)
-	s.True(s.Do(func() { d.World().OpenNode(part.NodePath().Child("s1")) }))
+	s.True(s.Do(func() { d.World().OpenNode(regionPath.Child("s1")) }))
 	s.Equal("Westmarch", s.activeTitle())
+
+	// Closing the tab lets go of the region's map, which is generated afresh when the region is opened again.
+	kept := func(path spec.Path) *gen.Map { return onUI(s, func() *gen.Map { return d.World().NodeMap(path) }) }
+	s.True(kept(regionPath) == renamed)
+	s.press(unison.KeyW)
+	s.Equal([]string{"world", own.Name}, s.titles())
+	s.True(kept(regionPath) == nil, "the map of the region was kept")
+	s.True(kept(continentPath) != nil, "the map of the continent was not kept")
+	s.True(s.Do(func() { d.World().OpenNode(regionPath) }))
+	_, again := s.waitForMap()
+	s.Equal(regionPath, again.Path)
+	s.True(again != renamed, "the map of the region outlived its tab")
 }
 
 // TestContinentTabsFollowTheirWorld pins that the tab of a continent comes to show the continent's own map, which

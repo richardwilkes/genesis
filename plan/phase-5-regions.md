@@ -35,7 +35,7 @@ See [design.md](design.md): "Continent and region stages" and "Spec and override
 - [x] `model/gen`: names for the settlements and for the lakes and rivers that the continent's map lacks.
 - [x] `model/gen`: roads between settlements by least-cost path, in classes.
 - [x] `model/render`: overlays for the roads and for the settlements and their names.
-- [ ] `ux`: a region's tab generates its own map, with progress and cancel, and shows it. The readout names the
+- [x] `ux`: a region's tab generates its own map, with progress and cancel, and shows it. The readout names the
       settlement under the mouse. Only the regions that are open keep their maps.
 - [ ] `ux`: settlements in the navigator and the inspector, where one can be added, removed and renamed.
 - [ ] Visual review: render every style for the regions of several seeds, tune the stages, and record what was changed
@@ -105,3 +105,13 @@ one region afresh leaves the others as they were.
 - The lesser roads are drawn first, so that where roads share the way the busiest shows.
 - The relief shading of a region is rougher than that of the continent's map around it, since the same slopes are
   seen closer. It is left for the visual review.
+- The atlas can now be told to forget a node's map, which the app does when a region's tab is closed. Until then the
+  atlas kept every map it had made for as long as the world's spec stayed as it was.
+- Canceling a continent's map cancels those of its regions, which cannot be made without it, and generating either
+  again generates the other if it had been stopped.
+- Every region whose tab is open is generated again, all at once, whenever the spec changes, as the continents are.
+  With several large regions open that takes a gigabyte or more for each. Nothing limits how many tabs can be open.
+- A region's map does not say which region its land beyond the region's own is part of, so the readout asks the
+  continent's map for the region and the continent under the mouse.
+- No test cancels the map of a region or of a continent in the app: the worlds that the tests use are generated too
+  quickly to cancel. The generator that both use has a test of its own for it.

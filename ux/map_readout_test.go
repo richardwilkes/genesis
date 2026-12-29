@@ -15,7 +15,9 @@ import (
 	"testing"
 
 	"github.com/richardwilkes/genesis/model/enums/biome"
+	"github.com/richardwilkes/genesis/model/enums/settlement"
 	"github.com/richardwilkes/genesis/model/gen"
+	"github.com/richardwilkes/genesis/model/render"
 	"github.com/richardwilkes/genesis/model/spec"
 	"github.com/richardwilkes/genesis/model/sphere"
 	"github.com/richardwilkes/toolbox/v3/check"
@@ -197,10 +199,11 @@ func TestMapReadoutOfContinent(t *testing.T) {
 			near = mesh.Pos[neighbor]
 		}
 	}
-	named := []string{cityText(city), region, m.Name}
+	cityText := placeText(&render.Place{Name: city.Name, People: city.Population, Kind: settlement.City})
+	named := []string{cityText, region, m.Name}
 	c.Equal(named, parts(at, 0)[len(parts(at, 0))-3:])
 	c.Equal(named, parts(near, 1.01*near.AngleTo(at))[len(parts(near, 1.01*near.AngleTo(at)))-3:])
-	c.False(slices.Contains(parts(near, 0.99*near.AngleTo(at)), cityText(city)))
+	c.False(slices.Contains(parts(near, 0.99*near.AngleTo(at)), cityText))
 
 	// Double-clicking opens the region that the readout names, and nothing in the sea.
 	path, ok := r.childAt(at)
@@ -223,6 +226,43 @@ func TestMapReadoutOfContinent(t *testing.T) {
 		c.Equal([]string{riverText(world.Rivers[river.Parent].Name), other}, parts(mesh.Pos[source], 0))
 	}
 	c.True(foreign > 0, "the map shows no river of another continent that the world's map has")
+}
+
+// TestMapReadoutOfRegion pins that the line that describes a point of a region's map names the town or village there,
+// and the region and the continent that its continent's map has the point in.
+func TestMapReadoutOfRegion(t *testing.T) {
+	c := check.New(t)
+	s := spec.New("readout", gen.Version)
+	s.World.MeshLevel.World = new(spec.MinWorldMeshLevel)
+	m, err := gen.NewAtlas(s).Node(t.Context(), "c1/r1", nil)
+	c.NoError(err)
+	continent := m.Parent
+	mesh := m.Mesh
+	r := newMapReadout(m)
+	// names returns the last parts of the line for a point, which are the names.
+	names := func(p sphere.Vec3, count int) []string {
+		parts := strings.Split(r.text(p, 0), readoutSeparator)
+		return parts[max(len(parts)-count, 5):]
+	}
+	village := &m.Settlements[len(m.Settlements)-1]
+	c.Equal(settlement.Village, village.Kind)
+	c.Equal([]string{
+		placeText(&render.Place{Name: village.Name, People: village.Population, Kind: settlement.Village}),
+		continent.Regions[0].Name,
+		continent.Name,
+	}, names(mesh.Pos[village.Cell], 3))
+
+	// The land around the region is named as that of the regions it is part of.
+	var beyond int
+	for cell, region := range continent.Region {
+		at := mesh.Carried(int32(cell))
+		if region <= 0 || at == sphere.NoVertex || !mesh.Complete(at) || m.Elevation[at] < 0 || m.Lake[at] != gen.None {
+			continue
+		}
+		beyond++
+		c.Equal([]string{continent.Regions[region].Name, continent.Name}, names(mesh.Pos[at], 2))
+	}
+	c.True(beyond > 0, "the map shows no land of another region")
 }
 
 func TestWrapParts(t *testing.T) {

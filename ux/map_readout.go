@@ -16,6 +16,7 @@ import (
 
 	"github.com/richardwilkes/genesis/model/enums/biome"
 	"github.com/richardwilkes/genesis/model/enums/level"
+	"github.com/richardwilkes/genesis/model/enums/settlement"
 	"github.com/richardwilkes/genesis/model/gen"
 	"github.com/richardwilkes/genesis/model/render"
 	"github.com/richardwilkes/genesis/model/spec"
@@ -31,6 +32,10 @@ const readoutSeparator = "  •  "
 type mapReadout struct {
 	m    *gen.Map
 	find *render.Finder
+	// above finds the points of a region's map in the maps above it, which say whose land they are on.
+	above *render.Finder
+	// places holds the places that a city may be found among.
+	places []render.Place
 	// rivers holds, for the map and each of those above it, the index in its Rivers of the largest river that runs
 	// through each cell that has one.
 	rivers map[*gen.Map]map[int32]int
@@ -40,7 +45,15 @@ type mapReadout struct {
 }
 
 func newMapReadout(m *gen.Map) *mapReadout {
-	r := &mapReadout{m: m, find: render.NewFinder(m), rivers: make(map[*gen.Map]map[int32]int)}
+	r := &mapReadout{
+		m:      m,
+		find:   render.NewFinder(m),
+		places: render.Places(m),
+		rivers: make(map[*gen.Map]map[int32]int),
+	}
+	if m.Parent != nil && len(m.Parent.Region) != 0 {
+		r.above = render.NewFinder(m.Parent)
+	}
 	for one := m; one != nil; one = one.Parent {
 		r.world = one
 		rivers := make(map[int32]int)
@@ -57,9 +70,9 @@ func newMapReadout(m *gen.Map) *mapReadout {
 	return r
 }
 
-// text returns a line that says where the point of the unit sphere is and what is there, which includes a city that
-// is within reach of it, in radians. It puts the coasts where render.Raster does, which is between cells rather than
-// along their edges.
+// text returns a line that says where the point of the unit sphere is and what is there, which includes a city, town
+// or village that is within reach of it, in radians. It puts the coasts where render.Raster does, which is between
+// cells rather than along their edges.
 func (r *mapReadout) text(p sphere.Vec3, reach float64) string {
 	where := latLonText(p)
 	m, cells, weights, ok := r.find.Find(p)
@@ -110,13 +123,17 @@ func (r *mapReadout) text(p sphere.Vec3, reach float64) string {
 		}
 	}
 	if !sea {
-		if city := r.cityNear(p, reach); city != nil {
-			names = append(names, cityText(city))
+		if place := r.placeNear(p, reach); place != nil {
+			names = append(names, placeText(place))
 		}
-		if len(m.Region) != 0 && m.Region[land] != gen.None {
-			names = append(names, m.Regions[m.Region[land]].Name)
+		whose := m
+		if m == r.m && r.above != nil {
+			whose, land = r.owner(p, m, land)
 		}
-		if name := r.continentName(m, land, p); name != "" {
+		if len(whose.Region) != 0 && whose.Region[land] != gen.None {
+			names = append(names, whose.Regions[whose.Region[land]].Name)
+		}
+		if name := r.continentName(whose, land, p); name != "" {
 			names = append(names, name)
 		}
 	}
@@ -129,16 +146,39 @@ func (r *mapReadout) text(p sphere.Vec3, reach float64) string {
 	}, names...), readoutSeparator)
 }
 
-// cityNear returns the nearest of the map's cities that are within reach of the point, in radians, or nil.
-func (r *mapReadout) cityNear(p sphere.Vec3, reach float64) *gen.City {
-	var nearest *gen.City
-	for i := range r.m.Cities {
-		if angle := p.AngleTo(r.m.Mesh.Pos[r.m.Cities[i].Cell]); angle <= reach {
+// placeNear returns the nearest of the map's places that are within reach of the point, in radians, or nil.
+func (r *mapReadout) placeNear(p sphere.Vec3, reach float64) *render.Place {
+	var nearest *render.Place
+	for i := range r.places {
+		if angle := p.AngleTo(r.places[i].At); angle <= reach {
 			reach = angle
-			nearest = &r.m.Cities[i]
+			nearest = &r.places[i]
 		}
 	}
 	return nearest
+}
+
+// owner returns the map above a region's that holds the point, and the cell of it with the most say in the point
+// among those that are part of a region or a continent, which the region's own map does not tell apart. It returns
+// the map and the cell it is given if no map above holds the point.
+func (r *mapReadout) owner(p sphere.Vec3, m *gen.Map, cell int32) (whose *gen.Map, land int32) {
+	above, cells, weights, ok := r.above.Find(p)
+	if !ok {
+		return m, cell
+	}
+	owned := above.Region
+	if len(owned) == 0 {
+		owned = above.Continent
+	}
+	land = cells[0]
+	var most float64
+	for i, one := range cells {
+		if len(owned) != 0 && owned[one] != gen.None && weights[i] > most {
+			most = weights[i]
+			land = one
+		}
+	}
+	return above, land
 }
 
 // continentName returns the name of the continent that a cell of the land of one of the maps is part of, given a
@@ -248,9 +288,9 @@ func (r *mapReadout) longest(width func(text string) float32) string {
 	for i, kind := range biome.Biomes {
 		kinds[i] = kind.String()
 	}
-	cities := make([]string, len(r.m.Cities))
-	for i := range r.m.Cities {
-		cities[i] = number(cityText(&r.m.Cities[i]))
+	places := make([]string, len(r.places))
+	for i := range r.places {
+		places[i] = number(placeText(&r.places[i]))
 	}
 	regions := make([]string, len(r.m.Regions))
 	for i := range r.m.Regions {
@@ -268,7 +308,7 @@ func (r *mapReadout) longest(width func(text string) float32) string {
 		number(rainfallText(wet)),
 		widest(kinds...),
 	}
-	for _, name := range []string{widest(waters...), widest(cities...), widest(regions...), widest(continents...)} {
+	for _, name := range []string{widest(waters...), widest(places...), widest(regions...), widest(continents...)} {
 		if name != "" {
 			parts = append(parts, name)
 		}
@@ -361,8 +401,16 @@ func riverText(name string) string {
 	return i18n.Text("%s (river)", name)
 }
 
-func cityText(city *gen.City) string {
-	return i18n.Text("%s (city of %s)", city.Name, xstrings.CommaInt(city.Population))
+func placeText(place *render.Place) string {
+	people := xstrings.CommaInt(place.People)
+	switch place.Kind {
+	case settlement.Village:
+		return i18n.Text("%s (village of %s)", place.Name, people)
+	case settlement.Town:
+		return i18n.Text("%s (town of %s)", place.Name, people)
+	default:
+		return i18n.Text("%s (city of %s)", place.Name, people)
+	}
 }
 
 func wholeText(value float64) string {

@@ -9,14 +9,7 @@
 
 package render
 
-import "github.com/richardwilkes/genesis/model/gen"
-
 // This file gives the tests in package render_test access to what only they have a use for.
 
 // TraceBorders returns the lines along which the regions of a continent's map meet.
 var TraceBorders = traceBorders
-
-// PlaceCount returns how many places the cities overlay has to mark on a map.
-func PlaceCount(m *gen.Map) int {
-	return len(placesOf(m))
-}

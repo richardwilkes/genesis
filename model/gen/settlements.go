@@ -84,10 +84,10 @@ type Settlement struct {
 	Traits Traits
 }
 
-// settlements places the towns and villages of a region around its continent's cities, which keep their names and
-// their people. A place goes where the most people are within reach, and by preference on a river, a lake or the coast and on level
-// ground. The best site is taken first, and each one after it is the best of those far enough from the places there
-// already are. Each is smaller than the one before, and the smaller a place, the nearer to it another can be.
+// settlements places the towns and villages of a region around its continent's cities, which keep their names and their
+// people. A place goes where the most people are within reach, and by preference on a river, a lake or the coast and on
+// level ground. The best site is taken first, and each one after it is the best of those far enough from the places
+// there already are. Each is smaller than the one before, and the smaller a place, the nearer to it another can be.
 func settlements(ctx *StageCtx) error {
 	m := ctx.Map
 	parent := ctx.Parent

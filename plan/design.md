@@ -129,6 +129,7 @@ an `id` of `p` and a number, a `lat` and `lon`, and optionally a `name`, a `type
 - `Map` = mesh patch + per-cell layers (elevation, plate, temperature, precipitation, flow, biome) + features (rivers,
   lakes, child footprints, settlements, roads) + the parent's map.
 - `Atlas.Node(ctx, path)` generates missing ancestors, then the node, and caches results in memory.
+  `Atlas.Forget(path)` lets go of a node's map and of those below it.
 
 ## World stages (phase 2)
 
@@ -209,8 +210,8 @@ backlog.
 - A region's roads are drawn in three widths, and its settlements in place of the continent's cities that are in it.
 - Overlays are drawn as paths on a `*unison.Canvas`: rivers by flux, the coastline, the graticule, the borders of a
   continent's regions as dashed lines, and its cities as marks with their names, largest first, wherever a name fits
-  without covering another. Roads come later. A view carries the density of the display it is for, which sizes what
-  has no size on the map, such as the letters of a name.
+  without covering another. A view carries the density of the display it is for, which sizes what has no size on the
+  map, such as the letters of a name.
 - Styles: biome, elevation, temperature, precipitation, plates.
 - One renderer serves the app and the command line. Off screen it uses `unison.NewImageFromDrawing`, which is CPU-only
   (see `../unison/image.go`), and `Image.ToPNG`. If that turns out to need a running app, it falls back to
@@ -223,7 +224,7 @@ There is no second binary. As GCS does for `-convert` and `-sync`, `model/render
 
 ```
 genesis -render out.png [-seed text | file.genesis] [-node c2] [-style biome]
-        [-overlays rivers,coastline,regions,cities] [-size 2048] [-stats]
+        [-overlays rivers,coastline,regions,roads,cities] [-size 2048] [-stats]
 ```
 
 ## App
@@ -231,10 +232,11 @@ genesis -render out.png [-seed text | file.genesis] [-node c2] [-style biome]
 One workspace window, as in `../gcs/ux/workspace.go`: a navigator, a document dock and an inspector, side by side.
 
 - Navigator: open worlds, each expanding to continents → regions → settlements as they are generated. The world's
-  document generates the map of each continent that has been opened, and keeps it up to date with the spec.
+  document generates the map of each continent that has been opened, and keeps it up to date with the spec. It does
+  the same for a region, but only while the region's tab is open, since a region's map can take a gigabyte.
 - Map dockable: one tab per opened node, so drilling into a continent opens a tab beside the world. Drag to pan, wheel
-  to zoom, hover readout (lat/long, elevation, temperature, rainfall, biome, river or lake, city, region, continent),
-  double-click to open a child. Pan and zoom handling borrows from `../maptics/internal/battlemap`.
+  to zoom, hover readout (lat/long, elevation, temperature, rainfall, biome, river or lake, city, town or village,
+  region, continent), double-click to open a child. Pan and zoom handling borrows from `../maptics/internal/battlemap`.
 - Toolbar on the dockable: style popup, a toggle between the flat map and a globe that dragging turns, overlay toggles,
   zoom.
 - Inspector dockable: seed with a randomize button, world parameters, the selected node's overrides. Edits go through
@@ -242,8 +244,8 @@ One workspace window, as in `../gcs/ux/workspace.go`: a navigator, a document do
 - File menu: New World, Open, Save, Save As (`.genesis`, registered in `ux/file_types.go`), Export Image.
 - Generation runs on a goroutine with progress and cancel; results return through `unison.InvokeTask`.
 - A continent's tab generates the continent's own map, with its own progress and cancel, and shows the world's map
-  framed on the continent until that is ready. Until phase 5, a region's tab shows its continent's map framed on the
-  region.
+  framed on the continent until that is ready. A region's tab does the same with the region's map, and shows its
+  continent's framed on the region until that is ready.
 
 ## Reuse
 

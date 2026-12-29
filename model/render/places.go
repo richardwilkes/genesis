@@ -276,21 +276,25 @@ func drawRoads(canvas *unison.Canvas, m *gen.Map, view *View) {
 	}
 }
 
-// place is somewhere that people live, as the cities overlay shows it.
-type place struct {
-	name   string
-	at     sphere.Vec3
-	people int
-	kind   settlement.Kind
+// Place is somewhere that people live, as the cities overlay shows it.
+type Place struct {
+	// Name is the place's name.
+	Name string
+	// At is the point of the unit sphere that the place is at.
+	At sphere.Vec3
+	// People is how many people live there.
+	People int
+	// Kind says how large a place it is.
+	Kind settlement.Kind
 }
 
-// placesOf returns the places that the cities overlay marks on a map, the largest first: a continent's cities, and
-// the settlements of a region in place of those of its cities that are in it.
-func placesOf(m *gen.Map) []place {
-	var places []place
+// Places returns the places that the cities overlay marks on a map, the largest first: a continent's cities, and the
+// settlements of a region in place of those of its cities that are in it.
+func Places(m *gen.Map) []Place {
+	var places []Place
 	for i := range m.Settlements {
 		one := &m.Settlements[i]
-		places = append(places, place{name: one.Name, at: m.Mesh.Pos[one.Cell], people: one.Population, kind: one.Kind})
+		places = append(places, Place{Name: one.Name, At: m.Mesh.Pos[one.Cell], People: one.Population, Kind: one.Kind})
 	}
 	if continent := placed(m); continent != nil {
 		// The cities of a region that has its own map drawn are among its settlements.
@@ -300,23 +304,23 @@ func placesOf(m *gen.Map) []place {
 		}
 		for i := range continent.Cities {
 			if city := &continent.Cities[i]; int(city.Region) != within {
-				places = append(places, place{
-					name:   city.Name,
-					at:     continent.Mesh.Pos[city.Cell],
-					people: city.Population,
-					kind:   settlement.City,
+				places = append(places, Place{
+					Name:   city.Name,
+					At:     continent.Mesh.Pos[city.Cell],
+					People: city.Population,
+					Kind:   settlement.City,
 				})
 			}
 		}
 	}
-	slices.SortStableFunc(places, func(a, b place) int { return cmp.Compare(b.people, a.people) })
+	slices.SortStableFunc(places, func(a, b Place) int { return cmp.Compare(b.People, a.People) })
 	return places
 }
 
 // drawCities marks the places where people live, larger the more of them there are, and names them, the largest
 // first. A place whose mark there is no room for is left out, as is a name that there is no room for.
 func drawCities(canvas *unison.Canvas, m *gen.Map, view *View) {
-	places := placesOf(m)
+	places := Places(m)
 	if len(places) == 0 {
 		return
 	}
@@ -338,19 +342,19 @@ func drawCities(canvas *unison.Canvas, m *gen.Map, view *View) {
 	var taken []geom.Rect
 	for i := range places {
 		one := &places[i]
-		at := spots.spot(one.at)
+		at := spots.spot(one.At)
 		if !at.shown || at.at.X < 0 || at.at.Y < 0 || at.at.X > float32(view.Width) || at.at.Y > float32(view.Height) {
 			continue
 		}
 		var radius float32
-		switch one.kind {
+		switch one.Kind {
 		case settlement.Village:
 			radius = villageRadius
 		case settlement.Town:
 			radius = townRadius
 		default:
 			radius = cityRadius
-			for people := one.people; people >= cityLarger; people /= cityGrowth {
+			for people := one.People; people >= cityLarger; people /= cityGrowth {
 				radius += cityRadiusStep
 			}
 			radius = min(radius, cityRadiusLimit)
@@ -362,7 +366,7 @@ func drawCities(canvas *unison.Canvas, m *gen.Map, view *View) {
 		}) {
 			continue
 		}
-		marks = append(marks, mark{name: one.name, at: at.at, radius: radius, kind: one.kind})
+		marks = append(marks, mark{name: one.Name, at: at.at, radius: radius, kind: one.Kind})
 		taken = append(taken, geom.NewRect(at.at.X-radius, at.at.Y-radius, 2*radius, 2*radius))
 	}
 	fill := unison.NewPaint()

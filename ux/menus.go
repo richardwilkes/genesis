@@ -9,7 +9,25 @@
 
 package ux
 
-import "github.com/richardwilkes/unison"
+import (
+	"path/filepath"
+
+	"github.com/richardwilkes/genesis/model/settings"
+	"github.com/richardwilkes/toolbox/v3/i18n"
+	"github.com/richardwilkes/unison"
+)
+
+// Menu and menu item IDs
+const (
+	NewWorldItemID = unison.UserBaseID + iota
+	OpenItemID
+	RecentFilesMenuID
+	CloseTabItemID
+	SaveItemID
+	SaveAsItemID
+	// RecentFileBaseItemID is the ID of the first recent file. Those after it follow on, so it must stay last.
+	RecentFileBaseItemID
+)
 
 // SetupMenuBar installs the application's menu bar for the window.
 func SetupMenuBar(wnd *unison.Window) {
@@ -18,5 +36,41 @@ func SetupMenuBar(wnd *unison.Window) {
 		if std := bar.Item(unison.PreferencesItemID); std != nil {
 			std.Menu().RemoveItem(std.Index())
 		}
+		setupFileMenu(bar.Menu(unison.FileMenuID))
 	})
+}
+
+func setupFileMenu(m unison.Menu) {
+	f := m.Factory()
+	m.InsertItem(0, newWorldAction().NewMenuItem(f))
+	m.InsertItem(1, openAction().NewMenuItem(f))
+	m.InsertMenu(2, f.NewMenu(RecentFilesMenuID, i18n.Text("Open Recent"), updateRecentFilesMenu))
+	i := m.Item(unison.CloseItemID).Index()
+	m.RemoveItem(i)
+	m.InsertItem(i, closeAction().NewMenuItem(f))
+	m.InsertSeparator(i+1, false)
+	m.InsertItem(i+2, saveAction().NewMenuItem(f))
+	m.InsertItem(i+3, saveAsAction().NewMenuItem(f))
+}
+
+func updateRecentFilesMenu(m unison.Menu) {
+	m.RemoveAll()
+	f := m.Factory()
+	list := settings.Global().ListRecentFiles()
+	if len(list) == 0 {
+		m.InsertItem(-1, f.NewItem(0, i18n.Text("No recent files available"), unison.KeyBinding{},
+			func(unison.MenuItem) bool { return false }, nil))
+		return
+	}
+	counts := make(map[string]int, len(list))
+	for _, one := range list {
+		counts[filepath.Base(one)]++
+	}
+	for i, one := range list {
+		title := filepath.Base(one)
+		if counts[title] > 1 {
+			title = one
+		}
+		m.InsertItem(-1, openRecentAction(i, title, one).NewMenuItem(f))
+	}
 }

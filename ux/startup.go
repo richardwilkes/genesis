@@ -16,8 +16,8 @@ import (
 	"github.com/richardwilkes/unison"
 )
 
-// StartOptions returns the options to pass to unison.Start for starting the Genesis UI.
-func StartOptions() []unison.StartupOption {
+// StartOptions returns the options to pass to unison.Start for starting the Genesis UI and opening the files.
+func StartOptions(files []string) []unison.StartupOption {
 	settings.Global() // Loads the settings now, so that any problem with them is logged at startup
 	return []unison.StartupOption{
 		unison.StartupFinishedCallback(func() {
@@ -25,7 +25,9 @@ func StartOptions() []unison.StartupOption {
 			xos.ExitIfErr(err)
 			SetupMenuBar(wnd)
 			InitWorkspace(wnd)
+			OpenFiles(files)
 		}),
+		unison.OpenFilesCallback(OpenFiles),
 		unison.AllowQuitCallback(func() bool {
 			for _, wnd := range unison.Windows() {
 				if !wnd.AttemptClose() || wnd.IsValid() {

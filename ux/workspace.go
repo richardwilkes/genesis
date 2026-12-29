@@ -12,6 +12,7 @@ package ux
 import (
 	"log/slog"
 	"slices"
+	"strings"
 
 	"github.com/richardwilkes/genesis/model/settings"
 	"github.com/richardwilkes/toolbox/v3/errs"
@@ -21,6 +22,9 @@ import (
 )
 
 const (
+	// fileDockKeyPrefix starts the dock key of a dockable that is backed by a file. The path of the file follows it.
+	fileDockKeyPrefix = "file:"
+
 	defaultNavigatorWidth = 300
 	minWorkspaceFrameSize = 100
 )
@@ -31,6 +35,8 @@ var Workspace struct {
 	TopDock      *unison.Dock
 	Navigator    *Navigator
 	DocumentDock *DocumentDock
+	pendingFiles []string // Files to open once ready is true
+	ready        bool     // True once the layout has been restored
 }
 
 // KeyedDockable is a unison.Dockable that can be put back where it was when the workspace's layout is restored.
@@ -42,6 +48,7 @@ type KeyedDockable interface {
 
 // InitWorkspace initializes the Workspace singleton.
 func InitWorkspace(wnd *unison.Window) {
+	Workspace.ready = false
 	Workspace.Window = wnd
 	Workspace.TopDock = unison.NewDock()
 	Workspace.Navigator = NewNavigator()
@@ -72,9 +79,14 @@ func finishInit() {
 	Workspace.Window.ResizedCallback = nil
 	Workspace.TopDock.RootDockLayout().SetDividerPosition(defaultNavigatorWidth)
 	xos.SafeCall(restoreDockState, func(err error) { slog.Warn("unable to restore the workspace", "error", err) })
+	Workspace.ready = true
+	files := Workspace.pendingFiles
+	Workspace.pendingFiles = nil
+	OpenFiles(files)
 }
 
-// restoreDockState puts the docks back the way they were when the workspace was last closed.
+// restoreDockState puts the docks back the way they were when the workspace was last closed, reopening the files that
+// were open, and returns the focus to the document that had it.
 func restoreDockState() {
 	global := settings.Global()
 	// A layout that lacks either part would leave no way to get it back.
@@ -91,6 +103,36 @@ func restoreDockState() {
 			}
 		})
 	}
+	documents := make(map[string]unison.Dockable)
+	for _, key := range dockStateKeys(global.DocDockState) {
+		documents[key] = reopenDocument(key)
+	}
+	if len(documents) == 0 {
+		return
+	}
+	global.DocDockState.Apply(Workspace.DocumentDock.Dock, func(key string) unison.Dockable { return documents[key] })
+	d, ok := documents[global.FocusedDockKey]
+	if !ok {
+		d = ActiveDockable()
+	}
+	if d != nil {
+		ActivateDockable(d)
+	}
+}
+
+// reopenDocument returns a new dockable for the document recorded under the key or, if it cannot be opened, one that
+// says so.
+func reopenDocument(key string) unison.Dockable {
+	filePath, ok := strings.CutPrefix(key, fileDockKeyPrefix)
+	if !ok {
+		return newUnavailableDockable(key)
+	}
+	d, err := loadDockable(filePath)
+	if err != nil {
+		errs.Log(errs.NewWithCause("unable to reopen file", err), "path", filePath)
+		return newUnavailableDockable(filePath)
+	}
+	return d
 }
 
 // dockStateKeys returns the keys of the dockables the dock state records, in layout order.
@@ -115,8 +157,34 @@ func dockKeyFor(d unison.Dockable) string {
 	return ""
 }
 
+// isWorkspaceAllowedToClose gives the user the chance to save each document with unsaved changes. Nothing is closed
+// until all of them have been dealt with, so canceling leaves the workspace as it was.
 func isWorkspaceAllowedToClose() bool {
-	settings.Global().TopDockState = unison.NewDockState(Workspace.TopDock, dockKeyFor)
+	all := AllDockables()
+	for _, d := range all {
+		if tc, ok := d.(unison.TabCloser); ok && !tc.MayAttemptClose() {
+			return false
+		}
+		if fbd, ok := d.(FileBackedDockable); ok && !attemptSaveIfModified(fbd) {
+			return false
+		}
+	}
+	// Close what won't be restored before recording the layout, so that it holds no empty areas.
+	for _, d := range all {
+		if dockKeyFor(d) == "" {
+			closeDockable(d)
+		}
+	}
+	global := settings.Global()
+	global.TopDockState = unison.NewDockState(Workspace.TopDock, dockKeyFor)
+	global.DocDockState = unison.NewDockState(Workspace.DocumentDock.Dock, dockKeyFor)
+	global.FocusedDockKey = ""
+	if d := ActiveDockable(); d != nil {
+		global.FocusedDockKey = dockKeyFor(d)
+	}
+	for _, d := range AllDockables() {
+		closeDockable(d)
+	}
 	return true
 }
 
@@ -132,5 +200,93 @@ func workspaceWillClose() {
 func saveSettings() {
 	if err := settings.Global().Save(settings.Path); err != nil {
 		errs.Log(errs.NewWithCause("unable to save the settings", err), "path", settings.Path)
+	}
+}
+
+// AllDockables returns the dockables in the document dock.
+func AllDockables() []unison.Dockable {
+	var all []unison.Dockable
+	Workspace.DocumentDock.RootDockLayout().ForEachDockContainer(func(dc *unison.DockContainer) bool {
+		all = append(all, dc.Dockables()...)
+		return false
+	})
+	return all
+}
+
+// ActiveDockable returns the current dockable of the document container that has the keyboard focus or, if nothing in
+// the workspace has it, of the first one. Returns nil if the focus is elsewhere or no documents are open.
+func ActiveDockable() unison.Dockable {
+	if Workspace.Window.CurrentFocus() != nil {
+		if dc := focusedDocumentContainer(); dc != nil {
+			return dc.CurrentDockable()
+		}
+		return nil
+	}
+	if dc := firstDocumentContainer(); dc != nil {
+		return dc.CurrentDockable()
+	}
+	return nil
+}
+
+func focusedDocumentContainer() *unison.DockContainer {
+	dc := unison.AncestorOrSelf[*unison.DockContainer](Workspace.Window.CurrentFocus())
+	if dc != nil && dc.Dock == Workspace.DocumentDock.Dock {
+		return dc
+	}
+	return nil
+}
+
+func firstDocumentContainer() *unison.DockContainer {
+	var first *unison.DockContainer
+	Workspace.DocumentDock.RootDockLayout().ForEachDockContainer(func(dc *unison.DockContainer) bool {
+		first = dc
+		return true
+	})
+	return first
+}
+
+// DisplayNewDockable adds the dockable to the document dock, beside the active document if there is one, and activates
+// it.
+func DisplayNewDockable(d unison.Dockable) {
+	dc := focusedDocumentContainer()
+	if dc == nil {
+		dc = firstDocumentContainer()
+	}
+	if dc != nil {
+		dc.Stack(d, -1)
+	} else {
+		Workspace.DocumentDock.DockTo(d, nil, side.Right)
+	}
+	ActivateDockable(d)
+}
+
+// ActivateDockable brings the dockable to the front and gives it the keyboard focus.
+func ActivateDockable(d unison.Dockable) {
+	// Each dock the dockable is within may have another container maximized or, in the case of the document dock, be
+	// behind another tab itself.
+	var current unison.Paneler = d
+	for dc := unison.Ancestor[*unison.DockContainer](d); dc != nil; dc = unison.Ancestor[*unison.DockContainer](dc) {
+		if dc.Dock.MaximizedContainer != nil && dc.Dock.MaximizedContainer != dc {
+			dc.Dock.Restore()
+		}
+		if one := unison.AncestorOrSelf[unison.Dockable](current); one != nil {
+			dc.SetCurrentDockable(one)
+		}
+		current = dc
+	}
+	Workspace.Window.ToFront()
+}
+
+// UpdateTitleForDockable updates the tab of the dockable after a change to its title or to whether it is modified.
+func UpdateTitleForDockable(d unison.Dockable) {
+	if dc := unison.Ancestor[*unison.DockContainer](d); dc != nil {
+		dc.UpdateTitle(d)
+	}
+}
+
+// closeDockable closes the dockable without asking about unsaved changes.
+func closeDockable(d unison.Dockable) {
+	if dc := unison.Ancestor[*unison.DockContainer](d); dc != nil {
+		dc.Close(d)
 	}
 }

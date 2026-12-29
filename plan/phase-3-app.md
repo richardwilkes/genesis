@@ -13,7 +13,7 @@ Each task is one commit.
 - [x] `model/settings`: app preferences, loaded at startup and saved on change.
 - [x] `ux`: the workspace window with a navigator area and a document dock, menus and the about window, following
       `../gcs/ux/workspace.go`.
-- [ ] `ux`: the `.genesis` file type, with New World, Open, Save and Save As.
+- [x] `ux`: the `.genesis` file type, with New World, Open, Save and Save As.
 - [ ] `ux`: the map dockable. Draw the rendered map, drag to pan, wheel to zoom, and show the hover readout.
 - [ ] `ux`: the dockable's toolbar, with the style popup, overlay toggles and zoom.
 - [ ] `ux`: background generation with a progress display and cancel, returning results through `unison.InvokeTask`.
@@ -36,3 +36,7 @@ Each task is one commit.
   names another file to use in its place.
 - The navigator is an empty container until its own task fills it. The about window has no icon, since the app has none
   yet, and dockables cannot be moved to windows of their own as they can in GCS.
+- A world that has never been saved goes by its seed, both in its tab and as the file name Save offers. As in GCS, one
+  that has not been changed since it was created is closed without asking.
+- Canceling a save prompt while quitting leaves every document open, where GCS may have closed some by then.
+- Nothing warns yet when a file's `gen_version` differs from `gen.Version`. That belongs with background generation.

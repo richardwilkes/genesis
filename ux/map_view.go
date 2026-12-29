@@ -64,6 +64,10 @@ type picturing struct {
 	look     style.Style
 }
 
+func (p *picturing) draw() (*unison.Image, error) {
+	return render.Picture(p.m, p.look, &p.view, p.overlays)
+}
+
 // NewMapView creates a MapView, which has no map to begin with. The frame sets the projection and which part of it to
 // show when zoomed to fit. The frame may be of any size, since it is scaled to the panel.
 func NewMapView(frame *render.View, look style.Style, overlays render.Overlays) *MapView {
@@ -169,6 +173,13 @@ func (v *MapView) ZoomToFit() {
 	v.port.fit()
 	v.updateHover()
 	v.MarkForRedraw()
+}
+
+// shown returns what a picture of the map has to show to match the panel.
+func (v *MapView) shown() picturing {
+	p := v.wanted
+	p.view = v.port.view
+	return p
 }
 
 func (v *MapView) zoomAbout(factor, px, py float64) {
@@ -288,8 +299,7 @@ func (v *MapView) draw(gc *unison.Canvas, dirty geom.Rect) {
 // one is drawn at a time, so an older one can never replace a newer one. If more has changed by the time it is done,
 // the redraw that follows starts the next.
 func (v *MapView) refreshPicture() {
-	next := v.wanted
-	next.view = v.port.view
+	next := v.shown()
 	if v.drawing || next == v.pictured {
 		return
 	}
@@ -297,7 +307,7 @@ func (v *MapView) refreshPicture() {
 	go func() {
 		// The overlays are drawn here too, rather than each time the panel is, since outlining the coasts of a world can
 		// take a tenth of a second and the panel is drawn each time the mouse moves.
-		img, err := render.Picture(next.m, next.look, &next.view, next.overlays)
+		img, err := next.draw()
 		unison.InvokeTask(func() {
 			v.drawing = false
 			if err != nil {

@@ -25,6 +25,7 @@ const (
 	CloseTabItemID
 	SaveItemID
 	SaveAsItemID
+	ExportImageItemID
 	UndoItemID
 	RedoItemID
 	// RecentFileBaseItemID is the ID of the first recent file. Those after it follow on, so it must stay last.
@@ -54,6 +55,8 @@ func setupFileMenu(m unison.Menu) {
 	m.InsertSeparator(i+1, false)
 	m.InsertItem(i+2, saveAction().NewMenuItem(f))
 	m.InsertItem(i+3, saveAsAction().NewMenuItem(f))
+	m.InsertSeparator(i+4, false)
+	m.InsertItem(i+5, exportImageAction().NewMenuItem(f))
 }
 
 func setupEditMenu(m unison.Menu) {

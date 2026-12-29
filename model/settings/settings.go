@@ -33,6 +33,8 @@ const (
 	FileType = "settings"
 	// WorldsLastDirKey is the last-used directory key for world files.
 	WorldsLastDirKey = "worlds"
+	// ImagesLastDirKey is the last-used directory key for exported images.
+	ImagesLastDirKey = "images"
 
 	maxRecentFiles = 20
 	damagedSuffix  = ".bad"

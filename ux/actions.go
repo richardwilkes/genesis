@@ -80,6 +80,15 @@ func saveAsAction() *unison.Action {
 		unison.KeyBinding{KeyCode: unison.KeyS, Modifiers: mod.Shift | mod.OSMenuCommand()})
 }
 
+func exportImageAction() *unison.Action {
+	return &unison.Action{
+		ID:              ExportImageItemID,
+		Title:           i18n.Text("Export Image…"),
+		EnabledCallback: func(_ *unison.Action, _ any) bool { return exportSource() != nil },
+		ExecuteCallback: func(_ *unison.Action, _ any) { exportImage() },
+	}
+}
+
 // undoAction returns the action that undoes the last edit to the active world or, while something typed into the
 // inspector has yet to become an edit, discards that.
 func undoAction() *unison.Action {

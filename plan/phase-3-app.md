@@ -22,7 +22,7 @@ Each task is one commit.
       and regenerate the map.
 - [x] `ux`: opening a child node in its own tab. Until phase 4 a continent tab shows the world map framed on that
       continent through the local projection.
-- [ ] `ux`: Export Image.
+- [x] `ux`: Export Image.
 - [ ] `ux/uxtest` and the headless tests for behavior that needs the real UI.
 
 ## Done when
@@ -82,3 +82,5 @@ Each task is one commit.
 - Going back to a continent's tab from another part of the workspace selects the continent in the navigator again.
 - A continent's center and radius, which frame its tab, now describe its mainland alone. With its islands counted, a
   continent that has a far-off island was framed so widely that its tab showed most of the globe.
+- An exported image is transparent where there is no map, such as around the globe of a continent's tab. The name the
+  dialog offers is the title of the tab.

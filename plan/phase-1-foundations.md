@@ -12,7 +12,7 @@ Each task is one commit and includes the tests named for its package in the desi
 
 - [x] `cmd/enumgen`: a table and template that write `*_gen.go` files, run by `./build.sh -G`. First enum: level
       (world, continent, region, settlement).
-- [ ] `model/jio`: `Header`, `NewHeader`, `CheckHeader`, `LoadFromFile`, `SaveToFile`, following `../gcs/model/jio`.
+- [x] `model/jio`: `Header`, `NewHeader`, `CheckHeader`, `LoadFromFile`, `SaveToFile`, following `../gcs/model/jio`.
 - [ ] `model/seed`: a seed from any text, `Derive(parts...)`, an own PRNG, and the distributions the stages need
       (float, bounded integer, normal, shuffle). It satisfies `xrand.Randomizer`.
 - [ ] `model/noise`: seeded 3D simplex noise, fBm, ridged noise and domain warp, with kernels written so FMA fusion
@@ -35,3 +35,5 @@ Each task is one commit and includes the tests named for its package in the desi
 - Generated enums each get a package of their own under `model/enums`, as GCS does, so the first is
   `model/enums/level`. Unlike GCS's, `UnmarshalText` refuses a key it does not know, so that a typo in a hand-edited
   spec is reported rather than read as the default.
+- `model/jio` has one loader: `LoadFromFile` always checks the header before decoding, and a missing `file_type` or
+  `version` is refused, since Genesis has no older headerless files to stay compatible with.

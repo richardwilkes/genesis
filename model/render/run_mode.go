@@ -17,6 +17,7 @@ import (
 	"image/png"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -164,9 +165,33 @@ func Render(opts *Options, files []string, stats io.Writer) error {
 		}
 		fmt.Fprintf(stats, "ocean:       %.1f%%\n", 100*sea/total)
 		fmt.Fprintf(stats, "elevation:   %.0f m to %.0f m\n", lowest, highest)
+		var landRain, seaRain, landWarmth float64
+		for i, height := range m.Elevation {
+			if height < 0 {
+				seaRain += m.AnnualPrecipitation[i] * m.Mesh.Area[i]
+			} else {
+				landRain += m.AnnualPrecipitation[i] * m.Mesh.Area[i]
+				landWarmth += m.MeanTemperature[i] * m.Mesh.Area[i]
+			}
+		}
+		if land := total - sea; land > 0 {
+			fmt.Fprintf(stats, "land:        %.1f °C, %.0f mm a year\n", landWarmth/land, landRain/land)
+			var rains []float64
+			for i, height := range m.Elevation {
+				if height >= 0 {
+					rains = append(rains, m.AnnualPrecipitation[i])
+				}
+			}
+			slices.Sort(rains)
+			fmt.Fprintf(stats, "land rain:   %.0f / %.0f / %.0f / %.0f / %.0f mm at the 10th / 25th / 50th / 75th / 90th percentile\n",
+				rains[len(rains)/10], rains[len(rains)/4], rains[len(rains)/2], rains[len(rains)*3/4], rains[len(rains)*9/10])
+		}
+		if sea > 0 {
+			fmt.Fprintf(stats, "sea:         %.0f mm a year\n", seaRain/sea)
+		}
 		fmt.Fprintf(stats, "generated:   %v\n", generated.Round(time.Millisecond))
 		for _, one := range timings {
-			fmt.Fprintf(stats, "  %-10s %v\n", one.stage+":", one.took.Round(time.Millisecond))
+			fmt.Fprintf(stats, "  %-14s %v\n", one.stage+":", one.took.Round(time.Millisecond))
 		}
 		fmt.Fprintf(stats, "drawn:       %v (%d x %d)\n", drawn.Round(time.Millisecond), view.Width, view.Height)
 	}

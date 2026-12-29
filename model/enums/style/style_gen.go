@@ -22,6 +22,7 @@ import (
 const (
 	Elevation Style = iota
 	Temperature
+	Precipitation
 	Plates
 )
 
@@ -38,6 +39,7 @@ const LastStyle Style = Plates
 var Styles = []Style{
 	Elevation,
 	Temperature,
+	Precipitation,
 	Plates,
 }
 
@@ -59,6 +61,8 @@ func (enum Style) Key() string {
 		return "elevation"
 	case Temperature:
 		return "temperature"
+	case Precipitation:
+		return "precipitation"
 	case Plates:
 		return "plates"
 	default:
@@ -73,6 +77,8 @@ func (enum Style) String() string {
 		return i18n.Text(`Elevation`)
 	case Temperature:
 		return i18n.Text(`Temperature`)
+	case Precipitation:
+		return i18n.Text(`Precipitation`)
 	case Plates:
 		return i18n.Text(`Plates`)
 	default:

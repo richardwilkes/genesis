@@ -50,6 +50,10 @@ type Map struct {
 	// Wind holds the prevailing wind over each cell in each season, as a vector along the surface that points the way
 	// the air moves. Its length is the wind's strength, where 1 is a steady trade wind.
 	Wind [SeasonCount][]sphere.Vec3
+	// Precipitation holds the rain and snow that falls on each cell in each season, in millimeters of water.
+	Precipitation [SeasonCount][]float64
+	// AnnualPrecipitation holds the rain and snow that falls on each cell over the year, in millimeters of water.
+	AnnualPrecipitation []float64
 }
 
 // The seasons climate is worked out for, named for what the northern hemisphere has. The southern hemisphere has the

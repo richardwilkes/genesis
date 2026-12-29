@@ -44,6 +44,22 @@ func smallWorld(seedText string) *spec.Spec {
 	return s
 }
 
+// averageOver returns the area-weighted average of a value over the cells that match.
+func averageOver(t *testing.T, m *Map, value func(cell int) float64, match func(cell int) bool) float64 {
+	t.Helper()
+	var sum, area float64
+	for i, cellArea := range m.Mesh.Area {
+		if match(i) {
+			sum += value(i) * cellArea
+			area += cellArea
+		}
+	}
+	if area == 0 {
+		t.Fatal("no cells matched")
+	}
+	return sum / area
+}
+
 // shareOf returns the share of the map's area taken up by the cells that match.
 func shareOf(m *Map, match func(cell int) bool) float64 {
 	var matched, total float64
@@ -167,19 +183,8 @@ func TestTemperature(t *testing.T) {
 	m := generateThrough(t, s, "temperature")
 	mesh := m.Mesh
 	latitude := func(cell int) float64 { return math.Asin(mesh.Pos[cell].Z) * 180 / math.Pi }
-	// average returns the area-weighted average of a value over the cells that match.
 	average := func(value func(cell int) float64, match func(cell int) bool) float64 {
-		var sum, area float64
-		for i := range mesh.Pos {
-			if match(i) {
-				sum += value(i) * mesh.Area[i]
-				area += mesh.Area[i]
-			}
-		}
-		if area == 0 {
-			t.Fatal("no cells matched")
-		}
-		return sum / area
+		return averageOver(t, m, value, match)
 	}
 	mean := func(cell int) float64 { return m.MeanTemperature[cell] }
 	swing := func(cell int) float64 { return m.Temperature[Summer][cell] - m.Temperature[Winter][cell] }
@@ -281,6 +286,62 @@ func TestWinds(t *testing.T) {
 			eastward, northward := blowing(tc.south, tc.north)
 			c.True(eastward*tc.eastward*spin > 0.3, "%s blow %v to the east", tc.name, eastward)
 			c.True(northward*tc.northward > 0.1, "%s blow %v to the north", tc.name, northward)
+		}
+	}
+}
+
+func TestPrecipitation(t *testing.T) {
+	for _, moisture := range []float64{1, 2.5} {
+		c := check.New(t)
+		s := smallWorld("precipitation")
+		s.World.Moisture = new(moisture)
+		m := generateThrough(t, s, "precipitation")
+		mesh := m.Mesh
+		for i, annual := range m.AnnualPrecipitation {
+			var sum float64
+			for season := range m.Precipitation {
+				fall := m.Precipitation[season][i]
+				if !(fall >= 0) || math.IsInf(fall, 1) {
+					t.Fatalf("cell %d gets %v in season %d", i, fall, season)
+				}
+				sum += fall
+			}
+			if math.Abs(sum-annual) > 1e-9*max(annual, 1) {
+				t.Fatalf("cell %d gets %v over the seasons but %v over the year", i, sum, annual)
+			}
+		}
+		latitude := func(cell int) float64 { return math.Abs(math.Asin(mesh.Pos[cell].Z)) * 180 / math.Pi }
+		annual := func(cell int) float64 { return m.AnnualPrecipitation[cell] }
+		sea := func(cell int) bool { return m.Elevation[cell] < 0 }
+
+		// The moisture parameter sets how much falls on the world as a whole.
+		world := averageOver(t, m, annual, func(int) bool { return true })
+		c.True(math.Abs(world/(1000*moisture)-1) < 1e-9, "the world gets %v", world)
+
+		// It rains most where the trade winds meet, less under the sinking air of the subtropics and least at the poles.
+		tropics := averageOver(t, m, annual, func(cell int) bool { return sea(cell) && latitude(cell) < 8 })
+		subtropics := averageOver(t, m, annual, func(cell int) bool {
+			return sea(cell) && latitude(cell) > 20 && latitude(cell) < 32
+		})
+		polar := averageOver(t, m, annual, func(cell int) bool { return latitude(cell) > 75 })
+		c.True(tropics > 1.5*subtropics, "the tropical sea gets %v and the subtropical sea %v", tropics, subtropics)
+		c.True(polar < 0.25*subtropics, "the poles get %v and the subtropical sea %v", polar, subtropics)
+
+		// Air that the wind drives up a slope drops more than air that sinks down one.
+		surface := make([]float64, len(mesh.Pos))
+		for i, height := range m.Elevation {
+			surface[i] = max(height, 0)
+		}
+		for season := range m.Precipitation {
+			climb := func(cell int) float64 {
+				east, north := sphere.Tangent(mesh.Pos[cell])
+				slopeEast, slopeNorth := mesh.Gradient(surface, int32(cell))
+				return m.Wind[season][cell].Dot(east)*slopeEast + m.Wind[season][cell].Dot(north)*slopeNorth
+			}
+			fall := func(cell int) float64 { return m.Precipitation[season][cell] }
+			windward := averageOver(t, m, fall, func(cell int) bool { return climb(cell) > 20000 })
+			leeward := averageOver(t, m, fall, func(cell int) bool { return climb(cell) < -20000 })
+			c.True(windward > 3*leeward, "in season %d rising air drops %v and sinking air %v", season, windward, leeward)
 		}
 	}
 }

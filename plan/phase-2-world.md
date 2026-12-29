@@ -20,7 +20,7 @@ Each task is one commit. Rendering comes early in the order so that every later 
       light erosion. Add the elevation style with hillshade.
 - [x] Climate: temperature per season. Add the temperature style.
 - [x] Climate: prevailing winds per season.
-- [ ] Climate: precipitation per season, with orographic rain and rain shadow. Add the precipitation style.
+- [x] Climate: precipitation per season, with orographic rain and rain shadow. Add the precipitation style.
 - [ ] Hydrology stage: depression filling, flow, accumulation, rivers, lakes.
 - [ ] `model/render`: overlays for rivers, coastline and graticule.
 - [ ] Biomes stage: the biome enum and lookup table, elevation zones, ice and wetland rules. Add the biome style.
@@ -43,3 +43,5 @@ Each task is one commit. Rendering comes early in the order so that every later 
   only the pixels a view shows however far it is zoomed in, and takes about 10 ms for a 2048-pixel world map.
 - `-render` has no `-node` option yet. It arrives with the partition stage, since there are no continents to name before
   then.
+- Precipitation is its own stage, and it retuned the winds stage: the pull of warm land on the wind is weaker than it
+  first was, since at full strength it emptied the continental interiors of moisture.

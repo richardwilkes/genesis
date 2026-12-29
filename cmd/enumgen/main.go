@@ -74,6 +74,7 @@ var allEnums = []*enumInfo{
 		Values: []*enumValue{
 			{Key: "elevation"},
 			{Key: "temperature"},
+			{Key: "precipitation"},
 			{Key: "plates"},
 		},
 	},

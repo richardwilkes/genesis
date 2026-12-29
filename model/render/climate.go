@@ -28,6 +28,22 @@ var temperatureStops = []stop{
 	{at: 34, color: color.RGBA{R: 200, G: 50, B: 40, A: 255}},
 }
 
+// precipitationStops colors the precipitation over the year, in millimeters.
+var precipitationStops = []stop{
+	{at: 0, color: color.RGBA{R: 226, G: 196, B: 150, A: 255}},
+	{at: 250, color: color.RGBA{R: 236, G: 226, B: 170, A: 255}},
+	{at: 500, color: color.RGBA{R: 192, G: 222, B: 150, A: 255}},
+	{at: 1000, color: color.RGBA{R: 112, G: 192, B: 132, A: 255}},
+	{at: 2000, color: color.RGBA{R: 50, G: 142, B: 160, A: 255}},
+	{at: 3500, color: color.RGBA{R: 40, G: 72, B: 160, A: 255}},
+	{at: 6000, color: color.RGBA{R: 62, G: 30, B: 120, A: 255}},
+}
+
+// precipitationShader colors each point by the rain and snow that falls on it over the year.
+func precipitationShader(m *gen.Map) shader {
+	return layerShader(m, m.AnnualPrecipitation, precipitationStops)
+}
+
 // temperatureShader colors each point by its average temperature over the year.
 func temperatureShader(m *gen.Map) shader {
 	return layerShader(m, m.MeanTemperature, temperatureStops)

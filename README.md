@@ -12,6 +12,20 @@ Genesis relies on [Unison](https://github.com/richardwilkes/unison) for the UI a
 [prerequisites](https://github.com/richardwilkes/unison/blob/main/README.md) apply here too. Once you have them, build
 with `./build.sh`. Add `-h` to see the available options.
 
+## Drawing a map from the command line
+
+Genesis can write a map of a world to a PNG file without opening a window. The world is either the one a seed
+generates or the one saved in a `.genesis` file:
+
+```
+./genesis -render world.png -seed "my campaign"
+./genesis -render temperature.png -style temperature -size 4096 world.genesis
+./genesis -render continent.png -node c2 -overlays rivers,coastline,graticule -stats world.genesis
+```
+
+`-style` is one of biome, elevation, temperature, precipitation or plates. `-node` picks out a continent, largest
+first from `c1`. `-stats` reports on what was generated. `./genesis -h` lists every option.
+
 ## License
 
 Genesis is licensed under the [Mozilla Public License, version 2.0](LICENSE).

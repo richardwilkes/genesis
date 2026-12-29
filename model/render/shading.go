@@ -21,12 +21,14 @@ import (
 // shading holds what is worked out from a map in order to draw it. It is worked out when first needed and kept for
 // as long as the map is, since a map is drawn many times over and its finer levels have millions of cells.
 type shading struct {
-	light     []float64
-	lakes     []float64
-	covers    []bool
-	lightOnce sync.Once
-	lakesOnce sync.Once
-	coverOnce sync.Once
+	light      []float64
+	lakes      []float64
+	covers     []bool
+	borders    [][]sphere.Vec3
+	lightOnce  sync.Once
+	lakesOnce  sync.Once
+	coverOnce  sync.Once
+	borderOnce sync.Once
 }
 
 var (
@@ -86,6 +88,13 @@ func covered(m *gen.Map) []bool {
 		}
 	})
 	return s.covers
+}
+
+// regionBorders returns the lines along which the regions of a continent's map meet, as traceBorders has them.
+func regionBorders(m *gen.Map) [][]sphere.Vec3 {
+	s := shadingOf(m)
+	s.borderOnce.Do(func() { s.borders = traceBorders(m) })
+	return s.borders
 }
 
 // coveredBy returns a function that reports whether any of up to three cells of the map above m, which are the

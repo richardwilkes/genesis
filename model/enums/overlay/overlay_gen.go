@@ -23,6 +23,8 @@ const (
 	Rivers Overlay = iota
 	Coastline
 	Graticule
+	Regions
+	Cities
 )
 
 // DefaultOverlay is the default value.
@@ -32,13 +34,15 @@ const DefaultOverlay Overlay = Rivers
 const FirstOverlay Overlay = Rivers
 
 // LastOverlay is the last valid value.
-const LastOverlay Overlay = Graticule
+const LastOverlay Overlay = Cities
 
 // Overlays holds all possible values.
 var Overlays = []Overlay{
 	Rivers,
 	Coastline,
 	Graticule,
+	Regions,
+	Cities,
 }
 
 // Overlay identifies something that can be drawn over a rendered map.
@@ -61,6 +65,10 @@ func (enum Overlay) Key() string {
 		return "coastline"
 	case Graticule:
 		return "graticule"
+	case Regions:
+		return "regions"
+	case Cities:
+		return "cities"
 	default:
 		return DefaultOverlay.Key()
 	}
@@ -75,6 +83,10 @@ func (enum Overlay) String() string {
 		return i18n.Text(`Coastline`)
 	case Graticule:
 		return i18n.Text(`Graticule`)
+	case Regions:
+		return i18n.Text(`Regions`)
+	case Cities:
+		return i18n.Text(`Cities`)
 	default:
 		return DefaultOverlay.String()
 	}

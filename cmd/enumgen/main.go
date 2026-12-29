@@ -111,6 +111,8 @@ var allEnums = []*enumInfo{
 			{Key: "rivers"},
 			{Key: "coastline"},
 			{Key: "graticule"},
+			{Key: "regions"},
+			{Key: "cities"},
 		},
 	},
 	{

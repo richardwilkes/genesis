@@ -50,7 +50,7 @@ Each task is one commit. Tests are written with the stage they belong to.
 - [x] Cities stage: the major cities, each in a region, with a population.
 - [x] Names stage: the regions, the cities and the lakes and rivers the world does not have, with the spec's name
       overrides. Re-rolling one continent leaves the others unchanged.
-- [ ] `model/render`: overlays for the region borders and for the cities and their names.
+- [x] `model/render`: overlays for the region borders and for the cities and their names.
 - [ ] `ux`: a continent's tab generates its own map, with progress and cancel, and shows it. The readout names the
       region and the city under the mouse.
 - [ ] `ux`: regions and cities in the navigator and the inspector, and a region opened in a tab of its own, which until
@@ -133,3 +133,12 @@ Each task is one commit. Tests are written with the stage they belong to.
 - Land that the world's map has only sea around, which the detail can raise anywhere in the shallows, was taken to be
   the continent's own wherever it lay, so a strip of another continent's coast could end up in a region. It now goes
   with the nearest land that the world's map does have.
+- The two new overlays, regions and cities, are on unless turned off, both in the app and for `-render`. A settings
+  file from before them lists the overlays it had on, so there they start off.
+- A border is drawn through the middles of the edges between cells of different regions, with its corners rounded
+  off, as dashes. unison has no dashed lines, so each dash is a small rectangle stamped along the line.
+- Borders, marks and names keep their size in points up to the scale at which a continent about fills a window, and
+  grow slowly beyond it as the coastline and the rivers do. `render.View` gained the display's density for that,
+  which the app fills in. A picture drawn for a file has a density of 1.
+- A name goes to the right of its city's mark, or failing that to its left, above it or below it, and is left out
+  if it would cover a mark or a name already placed there.

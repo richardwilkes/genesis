@@ -18,7 +18,9 @@ import (
 	"github.com/richardwilkes/genesis/model/enums/style"
 	"github.com/richardwilkes/genesis/model/gen"
 	"github.com/richardwilkes/genesis/model/render"
+	"github.com/richardwilkes/genesis/model/spec"
 	"github.com/richardwilkes/genesis/model/sphere"
+	"github.com/richardwilkes/toolbox/v3/check"
 )
 
 // picture returns the pixels of a map drawn with a set of overlays.
@@ -194,4 +196,109 @@ func TestOverlays(t *testing.T) {
 			}
 		}
 	}
+}
+
+func TestContinentOverlays(t *testing.T) {
+	c := check.New(t)
+	s := spec.New("render", gen.Version)
+	s.World.MeshLevel.World = new(spec.MinWorldMeshLevel)
+	m, err := gen.NewAtlas(s).Node(t.Context(), "c1", nil)
+	c.NoError(err)
+	continent := &m.Parent.Continents[0]
+	view := render.Frame(continent.Center, continent.Radius, 512)
+	plain := picture(t, m, &view, 0)
+	// changed returns the pixels that an overlay draws on.
+	changed := func(view *render.View, kind overlay.Overlay) [][2]int {
+		drawn := picture(t, m, view, render.NewOverlays(kind))
+		var pixels [][2]int
+		for py := range view.Height {
+			for px := range view.Width {
+				if drawn.NRGBAAt(px, py) != plain.NRGBAAt(px, py) {
+					pixels = append(pixels, [2]int{px, py})
+				}
+			}
+		}
+		return pixels
+	}
+
+	// A border is drawn only where land of more than one region lies within a few pixels. A point is looked for in the
+	// continent's map from the cell of the world's that holds it, since a search across a gap in the map can fail.
+	world := m.Parent
+	var from int32
+	borders := changed(&view, overlay.Regions)
+	c.True(len(borders) > 0, "no border is drawn")
+	for _, pixel := range borders {
+		first := int32(-2)
+		parted := false
+		for dy := -4; dy <= 4 && !parted; dy++ {
+			for dx := -4; dx <= 4 && !parted; dx++ {
+				p, ok := view.Projection.Inverse(view.Plane(float64(pixel[0]+dx)+0.5, float64(pixel[1]+dy)+0.5))
+				if !ok {
+					continue
+				}
+				held, _, _ := world.Mesh.Locate(p, from)
+				from = held[0]
+				start := m.Mesh.Carried(from)
+				if start == sphere.NoVertex {
+					continue
+				}
+				cells, _, found := m.Mesh.Locate(p, start)
+				if !found {
+					continue
+				}
+				for _, cell := range cells {
+					switch {
+					case m.Elevation[cell] < 0:
+					case first == -2:
+						first = m.Region[cell]
+					case m.Region[cell] != first:
+						parted = true
+					}
+				}
+			}
+		}
+		if !parted {
+			t.Fatalf("a border is drawn at pixel %d, %d, where no regions meet", pixel[0], pixel[1])
+		}
+	}
+
+	// Each city is marked where it is, and nothing is drawn further from a city than its name reaches.
+	spots := make([][2]float64, len(m.Cities))
+	for i := range m.Cities {
+		x, y, ok := view.Projection.Forward(m.Mesh.Pos[m.Cities[i].Cell])
+		c.True(ok)
+		spots[i][0], spots[i][1] = view.Pixel(x, y)
+	}
+	marks := changed(&view, overlay.Cities)
+	marked := make(map[[2]int]bool, len(marks))
+	named := 0
+	for _, pixel := range marks {
+		marked[pixel] = true
+		near, beside := false, false
+		for _, spot := range spots {
+			dx := math.Abs(float64(pixel[0]) + 0.5 - spot[0])
+			dy := math.Abs(float64(pixel[1]) + 0.5 - spot[1])
+			near = near || dx < 110 && dy < 26
+			beside = beside || dx < 8 && dy < 8
+		}
+		if !near {
+			t.Fatalf("pixel %d, %d is drawn on, far from any city", pixel[0], pixel[1])
+		}
+		if !beside {
+			named++
+		}
+	}
+	c.True(len(spots) > 0 && named > 0, "%d cities have %d pixels of names", len(spots), named)
+	for i, spot := range spots {
+		if spot[0] >= 0 && spot[1] >= 0 && spot[0] < float64(view.Width) && spot[1] < float64(view.Height) {
+			c.True(marked[[2]int{int(spot[0]), int(spot[1])}], "city %d is not marked", i)
+		}
+	}
+
+	// On a denser display, what is drawn is larger.
+	dense := view
+	dense.Density = 2
+	wider := len(changed(&dense, overlay.Regions))
+	c.True(float64(wider) > 1.3*float64(len(borders)), "%d pixels of borders, and %d at twice the density", len(borders),
+		wider)
 }

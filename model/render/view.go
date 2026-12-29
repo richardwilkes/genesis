@@ -27,6 +27,16 @@ type View struct {
 	// Width and Height are the size of the image, in pixels.
 	Width  int
 	Height int
+	// Density is the number of pixels to a point on the display the image is for, which sizes what has no size on the
+	// map, such as the letters of a name. None is taken to be 1.
+	Density float64
+}
+
+func (v *View) density() float64 {
+	if v.Density <= 0 {
+		return 1
+	}
+	return v.Density
 }
 
 // Fit returns the view that shows all of the projected sphere in an image no larger than the given size. The image

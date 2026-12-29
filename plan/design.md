@@ -173,8 +173,10 @@ backlog.
   interpolated, the coastline at the interpolated sea-level contour, and hillshade. Outside a patch it falls back to
   the parent map, so a continent is never drawn in a void, and so do the overlays. A style whose layers a node's map
   lacks, such as the plates, is drawn from the nearest map above it that has them.
-- Overlays are drawn as paths on a `*unison.Canvas`: rivers by flux, graticule, borders, and later roads, markers and
-  labels.
+- Overlays are drawn as paths on a `*unison.Canvas`: rivers by flux, the coastline, the graticule, the borders of a
+  continent's regions as dashed lines, and its cities as marks with their names, largest first, wherever a name fits
+  without covering another. Roads come later. A view carries the density of the display it is for, which sizes what
+  has no size on the map, such as the letters of a name.
 - Styles: biome, elevation, temperature, precipitation, plates.
 - One renderer serves the app and the command line. Off screen it uses `unison.NewImageFromDrawing`, which is CPU-only
   (see `../unison/image.go`), and `Image.ToPNG`. If that turns out to need a running app, it falls back to
@@ -186,8 +188,8 @@ There is no second binary. As GCS does for `-convert` and `-sync`, `model/render
 `runmode.Factories` from `init`, and `main` dispatches to it instead of starting the UI:
 
 ```
-genesis -render out.png [-seed text | file.genesis] [-node c2] [-style biome] [-overlays rivers,coastline]
-        [-size 2048] [-stats]
+genesis -render out.png [-seed text | file.genesis] [-node c2] [-style biome]
+        [-overlays rivers,coastline,regions,cities] [-size 2048] [-stats]
 ```
 
 ## App

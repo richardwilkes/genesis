@@ -218,11 +218,13 @@ func (v *MapView) ZoomToFit() {
 func (v *MapView) shown() picturing {
 	p := v.wanted
 	p.view = v.port.view
+	p.view.Density = v.port.density
 	if shrink := math.Ceil(math.Sqrt(float64(p.view.Width*p.view.Height) / turningPixels)); shrink > 1 && v.dragging &&
 		isGlobe(p.view.Projection) {
 		p.view.Width = int(math.Ceil(float64(p.view.Width) / shrink))
 		p.view.Height = int(math.Ceil(float64(p.view.Height) / shrink))
 		p.view.Scale /= shrink
+		p.view.Density /= shrink
 	}
 	return p
 }

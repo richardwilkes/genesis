@@ -19,7 +19,7 @@ Each task is one commit. Rendering comes early in the order so that every later 
 - [x] Elevation stage: crust base level, boundary uplift and trenches, warped fBm, hotspots, sea level by percentile,
       light erosion. Add the elevation style with hillshade.
 - [x] Climate: temperature per season. Add the temperature style.
-- [ ] Climate: prevailing winds per season.
+- [x] Climate: prevailing winds per season.
 - [ ] Climate: precipitation per season, with orographic rain and rain shadow. Add the precipitation style.
 - [ ] Hydrology stage: depression filling, flow, accumulation, rivers, lakes.
 - [ ] `model/render`: overlays for rivers, coastline and graticule.

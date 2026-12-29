@@ -16,6 +16,7 @@ import (
 	"github.com/richardwilkes/genesis/model/enums/boundary"
 	"github.com/richardwilkes/genesis/model/enums/level"
 	"github.com/richardwilkes/genesis/model/spec"
+	"github.com/richardwilkes/genesis/model/sphere"
 	"github.com/richardwilkes/toolbox/v3/check"
 )
 
@@ -228,6 +229,58 @@ func TestTemperature(t *testing.T) {
 	for i := range mesh.Pos {
 		if math.Abs(changed.MeanTemperature[i]-m.MeanTemperature[i]-5) > 1e-9 {
 			t.Fatalf("cell %d is %v warmer", i, changed.MeanTemperature[i]-m.MeanTemperature[i])
+		}
+	}
+}
+
+func TestWinds(t *testing.T) {
+	for _, retrograde := range []bool{false, true} {
+		c := check.New(t)
+		s := smallWorld("winds")
+		s.World.Retrograde = new(retrograde)
+		m := generateThrough(t, s, "winds")
+		mesh := m.Mesh
+		// blowing returns the average wind to the east and north over the sea between two latitudes, over the year.
+		blowing := func(south, north float64) (eastward, northward float64) {
+			var area float64
+			for i, p := range mesh.Pos {
+				latitude := math.Asin(p.Z) * 180 / math.Pi
+				if m.Elevation[i] >= 0 || latitude < south || latitude > north {
+					continue
+				}
+				east, up := sphere.Tangent(p)
+				for season := range m.Wind {
+					wind := m.Wind[season][i]
+					if math.Abs(wind.Dot(p)) > 1e-9 {
+						t.Fatalf("the wind over cell %d does not follow the surface", i)
+					}
+					eastward += wind.Dot(east) * mesh.Area[i]
+					northward += wind.Dot(up) * mesh.Area[i]
+					area += mesh.Area[i]
+				}
+			}
+			return eastward / area, northward / area
+		}
+		spin := 1.0
+		if retrograde {
+			spin = -1
+		}
+		// The trade winds blow against the spin and toward the equator, and the westerlies with it and toward the poles.
+		for _, tc := range []struct {
+			name      string
+			south     float64
+			north     float64
+			eastward  float64
+			northward float64
+		}{
+			{name: "northern trades", south: 8, north: 22, eastward: -1, northward: -1},
+			{name: "southern trades", south: -22, north: -8, eastward: -1, northward: 1},
+			{name: "northern westerlies", south: 38, north: 52, eastward: 1, northward: 1},
+			{name: "southern westerlies", south: -52, north: -38, eastward: 1, northward: -1},
+		} {
+			eastward, northward := blowing(tc.south, tc.north)
+			c.True(eastward*tc.eastward*spin > 0.3, "%s blow %v to the east", tc.name, eastward)
+			c.True(northward*tc.northward > 0.1, "%s blow %v to the north", tc.name, northward)
 		}
 	}
 }

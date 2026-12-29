@@ -47,6 +47,9 @@ type Map struct {
 	Temperature [SeasonCount][]float64
 	// MeanTemperature holds each cell's average air temperature over the year, in degrees Celsius.
 	MeanTemperature []float64
+	// Wind holds the prevailing wind over each cell in each season, as a vector along the surface that points the way
+	// the air moves. Its length is the wind's strength, where 1 is a steady trade wind.
+	Wind [SeasonCount][]sphere.Vec3
 }
 
 // The seasons climate is worked out for, named for what the northern hemisphere has. The southern hemisphere has the

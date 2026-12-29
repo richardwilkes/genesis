@@ -92,3 +92,55 @@ func smoothstep(x float64) float64 {
 	x = min(max(x, 0), 1)
 	return x * x * (3 - 2*x)
 }
+
+// smooth replaces each value with a blend of itself and the average of its neighbors, the given number of times, which
+// spreads sharp local differences out over a wider area.
+func smooth(mesh *sphere.Mesh, values []float64, passes int) []float64 {
+	next := make([]float64, len(values))
+	for range passes {
+		parallel(len(values), func(start, end int) {
+			for i := start; i < end; i++ {
+				neighbors := mesh.Neighbors(int32(i))
+				var sum float64
+				for _, neighbor := range neighbors {
+					sum += values[neighbor]
+				}
+				next[i] = (values[i] + sum/float64(len(neighbors))) / 2
+			}
+		})
+		values, next = next, values
+	}
+	return values
+}
+
+// latitudeBands is the number of bands of latitude that zonalMean averages over.
+const latitudeBands = 36
+
+// zonalMean returns a function that gives the average of a layer of values around the world at the latitude whose
+// sine is given, blending between bands of latitude so that it changes smoothly from pole to pole.
+func zonalMean(mesh *sphere.Mesh, values []float64) func(sinLatitude float64) float64 {
+	var sums, areas [latitudeBands]float64
+	position := func(sinLatitude float64) float64 {
+		return (math.Asin(min(max(sinLatitude, -1), 1))/math.Pi + 0.5) * latitudeBands
+	}
+	for i, p := range mesh.Pos {
+		band := min(int(position(p.Z)), latitudeBands-1)
+		sums[band] += values[i] * mesh.Area[i]
+		areas[band] += mesh.Area[i]
+	}
+	var means [latitudeBands]float64
+	for band := range means {
+		if areas[band] > 0 {
+			means[band] = sums[band] / areas[band]
+		} else if band > 0 {
+			means[band] = means[band-1]
+		}
+	}
+	return func(sinLatitude float64) float64 {
+		// Bands are centered half a band in from their edges.
+		at := min(max(position(sinLatitude)-0.5, 0), latitudeBands-1)
+		low := min(int(at), latitudeBands-2)
+		share := at - float64(low)
+		return means[low]*(1-share) + means[low+1]*share
+	}
+}

@@ -16,11 +16,18 @@ import (
 	"sync"
 
 	"github.com/richardwilkes/genesis/model/gen"
+	"github.com/richardwilkes/genesis/model/sphere"
 )
 
-// reliefExaggeration is how much steeper slopes are made for shading. A world map covers so much ground that its true
-// slopes would hardly shade at all.
-const reliefExaggeration = 45
+const (
+	// reliefExaggeration is how much steeper slopes are made for shading. A world map covers so much ground that its
+	// true slopes would hardly shade at all.
+	reliefExaggeration = 45
+	// reliefDetail is how much of the slope that a region's map adds to its continent's counts toward its shading. The
+	// cells of a region are so small that what is added between them, shaded in full, looks like sandpaper beside the
+	// continent around it.
+	reliefDetail = 0.35
+)
 
 // seaStops colors the sea by depth and landStops the land by height, both in meters.
 var (
@@ -68,9 +75,28 @@ func elevationShader(m *gen.Map) shader {
 func shadeHills(m *gen.Map) []float64 {
 	mesh := m.Mesh
 	light := make([]float64, len(mesh.Pos))
-	cells := func(start, end int) {
+	// coarse holds the slope of the ground at each cell of a continent's map, for the map of one of its regions.
+	var coarse []sphere.Vec3
+	var lineage *sphere.Lineage
+	if m.Parent != nil && m.Parent.Parent != nil {
+		coarse = slopes(m.Parent)
+		lineage = mesh.Lineage()
+	}
+	spread(len(light), func(start, end int) {
 		for i := start; i < end; i++ {
 			east, north := mesh.Gradient(m.Elevation, int32(i))
+			if coarse != nil {
+				var around sphere.Vec3
+				for k, corner := range lineage.Corners[i] {
+					if corner != sphere.NoVertex {
+						around = around.Add(coarse[mesh.Source[corner]].Scale(lineage.Weights[i][k]))
+					}
+				}
+				eastward, northward := sphere.Tangent(mesh.Pos[i])
+				aroundEast, aroundNorth := around.Dot(eastward), around.Dot(northward)
+				east = aroundEast + reliefDetail*(east-aroundEast)
+				north = aroundNorth + reliefDetail*(north-aroundNorth)
+			}
 			slopeEast := east * reliefExaggeration / 6371000
 			slopeNorth := north * reliefExaggeration / 6371000
 			// The dot product of the ground's normal with the direction of the sun, relative to that of level ground.
@@ -78,12 +104,30 @@ func shadeHills(m *gen.Map) []float64 {
 				math.Sqrt(slopeEast*slopeEast+slopeNorth*slopeNorth+1) / (math.Sqrt2 / 2)
 			light[i] = min(max(1+0.85*(facing-1), 0.4), 1.4)
 		}
-	}
-	workers := min(runtime.GOMAXPROCS(0), len(light))
+	})
+	return light
+}
+
+// slopes returns how fast the ground rises at each cell of a map, per radian of arc, as a vector that points uphill.
+func slopes(m *gen.Map) []sphere.Vec3 {
+	mesh := m.Mesh
+	all := make([]sphere.Vec3, len(mesh.Pos))
+	spread(len(all), func(start, end int) {
+		for i := start; i < end; i++ {
+			east, north := mesh.Gradient(m.Elevation, int32(i))
+			eastward, northward := sphere.Tangent(mesh.Pos[i])
+			all[i] = eastward.Scale(east).Add(northward.Scale(north))
+		}
+	})
+	return all
+}
+
+// spread calls work with each of the parts that it divides count items into, at the same time.
+func spread(count int, work func(start, end int)) {
+	workers := max(min(runtime.GOMAXPROCS(0), count), 1)
 	var wg sync.WaitGroup
 	for i := range workers {
-		wg.Go(func() { cells(i*len(light)/workers, (i+1)*len(light)/workers) })
+		wg.Go(func() { work(i*count/workers, (i+1)*count/workers) })
 	}
 	wg.Wait()
-	return light
 }

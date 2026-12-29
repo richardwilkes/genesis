@@ -13,3 +13,6 @@ package render
 
 // TraceBorders returns the lines along which the regions of a continent's map meet.
 var TraceBorders = traceBorders
+
+// Hillshade returns how brightly each cell of a map is lit.
+var Hillshade = hillshade

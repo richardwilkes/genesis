@@ -165,3 +165,31 @@ func TestRasterOfPatch(t *testing.T) {
 	// The continent's map has no plates.
 	c.Equal(render.Raster(world, style.Plates, &view).Pix, render.Raster(m, style.Plates, &view).Pix)
 }
+
+// TestRegionRelief pins that a region's map is shaded much as its continent's map shades the same ground, and not by
+// every slope between its own far smaller cells.
+func TestRegionRelief(t *testing.T) {
+	c := check.New(t)
+	s := spec.New("render", gen.Version)
+	s.World.MeshLevel.World = new(spec.MinWorldMeshLevel)
+	atlas := gen.NewAtlas(s)
+	m, err := atlas.Node(t.Context(), "c1/r1", nil)
+	c.NoError(err)
+	continent := m.Parent
+	own := render.Hillshade(m)
+	around := render.Hillshade(continent)
+	var apart float64
+	var count int
+	for cell := range around {
+		at := m.Mesh.Carried(int32(cell))
+		if at != sphere.NoVertex && m.Mesh.Complete(at) && continent.Elevation[cell] > 0 {
+			apart += math.Abs(own[at] - around[cell])
+			count++
+		}
+	}
+	if count < 100 {
+		t.Fatalf("the region's map has %d of the continent's cells", count)
+	}
+	apart /= float64(count)
+	c.True(apart < 0.03, "the light on a cell differs by %.3f on average", apart)
+}

@@ -38,7 +38,7 @@ See [design.md](design.md): "Continent and region stages" and "Spec and override
 - [x] `ux`: a region's tab generates its own map, with progress and cancel, and shows it. The readout names the
       settlement under the mouse. Only the regions that are open keep their maps.
 - [x] `ux`: settlements in the navigator and the inspector, where one can be added, removed and renamed.
-- [ ] Visual review: render every style for the regions of several seeds, tune the stages, and record what was changed
+- [x] Visual review: render every style for the regions of several seeds, tune the stages, and record what was changed
       below.
 
 Each task brings its own tests. Among them: a settlement the spec adds appears where the spec puts it, and generating
@@ -103,8 +103,8 @@ one region afresh leaves the others as they were.
   continent's map has there, and the continent's cities around it. A town has a smaller mark than a city and a
   village a smaller one still, with its name in smaller letters.
 - The lesser roads are drawn first, so that where roads share the way the busiest shows.
-- The relief shading of a region is rougher than that of the continent's map around it, since the same slopes are
-  seen closer. It is left for the visual review.
+- The relief shading of a region was rougher than that of the continent's map around it, since the same slopes are
+  seen closer. The visual review changed it, as below.
 - The atlas can now be told to forget a node's map, which the app does when a region's tab is closed. Until then the
   atlas kept every map it had made for as long as the world's spec stayed as it was.
 - Canceling a continent's map cancels those of its regions, which cannot be made without it, and generating either
@@ -128,3 +128,22 @@ one region afresh leaves the others as they were.
 - A region's map now says which of the towns and villages it keeps aside the spec removes, as opposed to those that
   an added place stands in the way of. Without it the navigator lost one for a moment when it was put back.
 - A region can now be generated afresh from the inspector, which was held back until it had a map of its own.
+
+### Visual review
+
+Eleven regions of the seeds "demo", "alpha" and "gamma" were drawn in the biome style, and one of them in the other
+four: deserts, a polar coast, an archipelago, river plains and mountains.
+
+- Changed: a region is now shaded by the slopes of its continent's map, with only 35% of what its own map adds to
+  them. Shaded in full, the detail between cells under a kilometer apart looked like sandpaper, and set the region
+  off from the land around it as a darker, rougher patch. The heights themselves are as they were.
+- Left alone: the settlements and the roads read well at the size a tab opens at, with the highways, the roads and
+  the tracks told apart and the names of the larger places kept where they crowd.
+- Left alone: on a plain a road runs dead straight between two places, since nothing there costs it anything. It
+  looks drawn with a ruler where several meet.
+- Left alone: a road may run for a way on the land of the next region, where that is the easier ground. A border is
+  no wall.
+- Left alone: zoomed far in, a low coast is a lace of small bays and points, each a few cells across. That is the
+  detail the region's map adds to a shore that is nearly level, and it is not seen at the size a tab opens at.
+- Left alone: the plates style draws a region from the world's map, as it does a continent, which leaves nearly all
+  of one region a single color.

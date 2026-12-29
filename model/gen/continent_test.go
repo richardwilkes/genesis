@@ -609,6 +609,90 @@ func TestSettlements(t *testing.T) {
 	c.True(watered > 1.5*share, "%v of the settlements are by water, and %v of the land", watered, share)
 }
 
+// TestSettlementOverrides checks that the spec can remove a city, a town and a village and add ones of its own, and
+// that every other place stays as it was.
+func TestSettlementOverrides(t *testing.T) {
+	c := check.New(t)
+	s := smallWorld("hydrology")
+	// The region is the first with several cities.
+	at := -1
+	generate := func() (continent *Map, region *Region, m *Map) {
+		atlas := NewAtlas(s)
+		continent, err := atlas.Node(t.Context(), "c1", nil)
+		c.NoError(err)
+		if at < 0 {
+			at = slices.IndexFunc(continent.Regions, func(one Region) bool { return len(one.Cities) > 2 })
+		}
+		region = &continent.Regions[at]
+		m, err = atlas.Node(t.Context(), spec.Path("c1").Child(region.ID), nil)
+		c.NoError(err)
+		return continent, region, m
+	}
+	_, region, before := generate()
+	cities := len(region.Cities)
+	if len(before.Settlements) < cities+10 {
+		t.Fatalf("the region has %d settlements", len(before.Settlements))
+	}
+	path := spec.Path("c1").Child(region.ID)
+
+	// Remove the largest city, the largest town and a village, put a village where another village is and a city
+	// where yet another is.
+	gone := []string{before.Settlements[0].ID, before.Settlements[cities].ID, before.Settlements[cities+5].ID}
+	for _, id := range gone {
+		s.SetNode(path.Child(id), spec.Node{Removed: true})
+	}
+	under := &before.Settlements[cities+7]
+	lat, lon := before.Mesh.Pos[under.Cell].LatLon()
+	village := spec.Placed{ID: "p1", Name: "Placed", Lat: lat, Lon: lon, Population: 700}
+	beside := &before.Settlements[cities+9]
+	lat, lon = before.Mesh.Pos[beside.Cell].LatLon()
+	city := spec.Placed{ID: "p2", Lat: lat, Lon: lon, Kind: settlement.City}
+	s.SetNode(path, spec.Node{Settlements: []spec.Placed{village, city}})
+	continent, region, after := generate()
+
+	// The continent's map has the city that was added and not the one that was removed, which it keeps aside.
+	c.Equal(1, len(continent.Removed))
+	c.Equal(gone[0], continent.Removed[0].ID)
+	c.Equal(cities, len(region.Cities))
+	held := make(map[string]*City)
+	for _, index := range region.Cities {
+		held[continent.Cities[index].ID] = &continent.Cities[index]
+	}
+	c.True(held[gone[0]] == nil, "the city that was removed is on the continent's map")
+	if held["p2"] == nil {
+		t.Fatal("the city that was added is not on the continent's map")
+	}
+	c.Equal(placedPeople[settlement.City], held["p2"].Population)
+	c.True(held["p2"].Name != "", "the city that was added has no name")
+
+	// The region's map has what was added where the spec puts it, and has lost what was removed and what stood where
+	// something was added.
+	want := make(map[string]Settlement)
+	for _, one := range before.Settlements {
+		if !slices.Contains(gone, one.ID) && one.ID != under.ID && one.ID != beside.ID {
+			one.City = None
+			want[one.ID] = one
+		}
+	}
+	want["p1"] = Settlement{ID: "p1", Name: "Placed", Cell: under.Cell, City: None, Population: 700, Traits: under.Traits}
+	want["p2"] = Settlement{
+		ID:         "p2",
+		Name:       held["p2"].Name,
+		Cell:       beside.Cell,
+		City:       None,
+		Population: placedPeople[settlement.City],
+		Kind:       settlement.City,
+		Traits:     beside.Traits,
+	}
+	got := make(map[string]Settlement)
+	for i, one := range after.Settlements {
+		c.Equal(i < cities, one.City != None, "settlement %d", i)
+		one.City = None
+		got[one.ID] = one
+	}
+	c.Equal(want, got)
+}
+
 func TestContinentNames(t *testing.T) {
 	c := check.New(t)
 	s := smallWorld("hydrology")

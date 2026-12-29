@@ -31,7 +31,7 @@ See [design.md](design.md): "Continent and region stages" and "Spec and override
 - [x] `model/gen`: settlements. How many people each cell feeds, from its warmth, water and slope; the tiers of
       settlement, their spacing and their rank-size populations; the continent's cities kept as they are; a type and
       the traits of its site for each.
-- [ ] `model/spec` and `model/gen`: settlement overrides: add one at a place, remove one and rename one.
+- [x] `model/spec` and `model/gen`: settlement overrides: add one at a place, remove one and rename one.
 - [ ] `model/gen`: names for the settlements and for the lakes and rivers that the continent's map lacks.
 - [ ] `model/gen`: roads between settlements by least-cost path, in classes.
 - [ ] `model/render`: overlays for the roads and for the settlements and their names.
@@ -78,5 +78,10 @@ one region afresh leaves the others as they were.
   second and keeps places a few kilometers apart at the least.
 - The towns and villages of the regions looked at hold 5 to 8% of the region's people, and all but a few of them
   stand on a river, a lake or the coast.
+- A settlement that the spec adds has an ID of its own kind, `p1` rather than `s1`, which the spec gives it, so that
+  adding one renumbers nothing. Its path is valid, but all that the spec says of it is in its region's entry, and an
+  entry of its own is refused.
+- Renaming is not part of this task: a region's settlements get their names in the next one, where a name that the
+  spec gives is honored.
 - The relief shading of a region is rougher than that of the continent's map around it, since the same slopes are
   seen closer. It is left for the visual review.

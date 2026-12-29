@@ -10,10 +10,12 @@
 package gen
 
 import (
+	"cmp"
 	"slices"
 
 	"github.com/richardwilkes/genesis/model/naming"
 	"github.com/richardwilkes/genesis/model/seed"
+	"github.com/richardwilkes/genesis/model/spec"
 	"github.com/richardwilkes/toolbox/v3/errs"
 	"github.com/richardwilkes/toolbox/v3/i18n"
 )
@@ -105,6 +107,8 @@ func nameContinent(ctx *StageCtx) error {
 	}
 	for i := range m.Cities {
 		used[given(&m.Regions[m.Cities[i].Region], &m.Cities[i])] = true
+		// A city that the spec adds may come with its name.
+		used[m.Cities[i].Name] = true
 	}
 	name := func(from seed.Seed) string {
 		for attempt := uint64(0); ; attempt++ {
@@ -127,9 +131,32 @@ func nameContinent(ctx *StageCtx) error {
 	}
 	// A city, a lake or a river is known by the ID of the cell it stands in or starts at, so that its name does not
 	// depend on what else there is.
+	// The cities that were generated are named first, the ones that the spec removes among them, so that the spec
+	// adding or removing a city changes no other name.
 	towns := ctx.Seed.Derive("city")
+	order := make([]*City, 0, len(m.Cities)+len(m.Removed))
+	var added []*City
 	for i := range m.Cities {
-		city := &m.Cities[i]
+		if spec.PlacedID(m.Cities[i].ID) {
+			added = append(added, &m.Cities[i])
+		} else {
+			order = append(order, &m.Cities[i])
+		}
+	}
+	for i := range m.Removed {
+		order = append(order, &m.Removed[i])
+	}
+	slices.SortStableFunc(order, func(a, b *City) int {
+		if a.Population != b.Population {
+			return cmp.Compare(b.Population, a.Population)
+		}
+		return cmp.Compare(mesh.IDs[a.Cell], mesh.IDs[b.Cell])
+	})
+	for _, city := range append(order, added...) {
+		if city.Name != "" {
+			// The spec added it, and named it.
+			continue
+		}
 		city.Name = name(towns.DeriveN(mesh.IDs[city.Cell]))
 		if replaced := given(&m.Regions[city.Region], city); replaced != "" {
 			city.Name = replaced

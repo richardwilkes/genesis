@@ -17,6 +17,7 @@ import (
 	"testing/fstest"
 
 	"github.com/richardwilkes/genesis/model/enums/level"
+	"github.com/richardwilkes/genesis/model/enums/settlement"
 	"github.com/richardwilkes/genesis/model/spec"
 	"github.com/richardwilkes/toolbox/v3/check"
 )
@@ -44,7 +45,25 @@ const savedSpec = `{
 			"reroll": 1
 		},
 		"c2/r5": {
-			"reroll": 2
+			"reroll": 2,
+			"settlements": [
+				{
+					"id": "p1",
+					"name": "Highgate",
+					"lat": 41.2,
+					"lon": -3.5,
+					"type": "city"
+				},
+				{
+					"id": "p2",
+					"lat": -40,
+					"lon": 3,
+					"population": 800
+				}
+			]
+		},
+		"c2/r5/s17": {
+			"removed": true
 		}
 	}
 }
@@ -60,7 +79,11 @@ func TestSaveThenLoad(t *testing.T) {
 	s.World.MeshLevel.World = new(6)
 	s.SetNode(spec.WorldPath, spec.Node{Name: "Aerth"})
 	s.SetNode("c2", spec.Node{Name: "Ardenmark", Reroll: 1})
-	s.SetNode("c2/r5", spec.Node{Reroll: 2})
+	s.SetNode("c2/r5", spec.Node{Reroll: 2, Settlements: []spec.Placed{
+		{ID: "p1", Name: "Highgate", Lat: 41.2, Lon: -3.5, Kind: settlement.City},
+		{ID: "p2", Lat: -40, Lon: 3, Population: 800},
+	}})
+	s.SetNode("c2/r5/s17", spec.Node{Removed: true})
 	s.SetNode("c7", spec.Node{Name: "Gone"})
 	s.SetNode("c7", spec.Node{})
 	path := filepath.Join(t.TempDir(), "world"+spec.Extension)
@@ -98,6 +121,14 @@ func TestLoadRefusals(t *testing.T) {
 		{name: "bad path", rest: `, "nodes": {"x1": {"name": "x"}}`},
 		{name: "negative reroll", rest: `, "nodes": {"c1": {"reroll": -1}}`},
 		{name: "world reroll", rest: `, "nodes": {"": {"reroll": 1}}`},
+		{name: "region removed", rest: `, "nodes": {"c1/r1": {"removed": true}}`},
+		{name: "continent with settlements", rest: `, "nodes": {"c1": {"settlements": [{"id": "p1", "lat": 0, "lon": 0}]}}`},
+		{name: "added with a generated ID", rest: `, "nodes": {"c1/r1": {"settlements": [{"id": "s1", "lat": 0, "lon": 0}]}}`},
+		{name: "added twice", rest: `, "nodes": {"c1/r1": {"settlements": [{"id": "p1", "lat": 0, "lon": 0}, {"id": "p1", "lat": 1, "lon": 1}]}}`},
+		{name: "added off the planet", rest: `, "nodes": {"c1/r1": {"settlements": [{"id": "p1", "lat": 91, "lon": 0}]}}`},
+		{name: "added with no one", rest: `, "nodes": {"c1/r1": {"settlements": [{"id": "p1", "lat": 0, "lon": 0, "population": -1}]}}`},
+		{name: "added of no kind", rest: `, "nodes": {"c1/r1": {"settlements": [{"id": "p1", "lat": 0, "lon": 0, "type": "hamlet"}]}}`},
+		{name: "added and overridden", rest: `, "nodes": {"c1/r1/p1": {"name": "x"}}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			head := tc.head
@@ -216,11 +247,14 @@ func TestPath(t *testing.T) {
 		id     string
 		level  level.Level
 		bad    bool
+		placed bool
 	}{
 		{path: "", level: level.World},
 		{path: "c2", id: "c2", level: level.Continent},
 		{path: "c12/r5", parent: "c12", id: "r5", level: level.Region},
 		{path: "c2/r5/s17", parent: "c2/r5", id: "s17", level: level.Settlement},
+		{path: "c2/r5/p3", parent: "c2/r5", id: "p3", level: level.Settlement, placed: true},
+		{path: "c2/p3", bad: true},
 		{path: "c0", id: "c0", level: level.Continent},
 		{path: "c2/r5/s17/s1", bad: true},
 		{path: "r5", bad: true},
@@ -241,18 +275,20 @@ func TestPath(t *testing.T) {
 		c.Equal(tc.level, tc.path.Level(), string(tc.path))
 		c.Equal(tc.parent, tc.path.Parent(), string(tc.path))
 		c.Equal(tc.id, tc.path.ID(), string(tc.path))
+		c.Equal(tc.placed, tc.path.Placed(), string(tc.path))
 		if tc.path != spec.WorldPath {
 			c.Equal(tc.path, tc.path.Parent().Child(tc.id))
 		}
 	}
 }
 
-// TestClone checks that a clone equals the original yet shares none of its pointers or its map, whichever fields the
-// world parameters have.
+// TestClone checks that a clone equals the original yet shares none of its pointers, its map or its lists, whichever
+// fields the world parameters have.
 func TestClone(t *testing.T) {
 	c := check.New(t)
 	s := spec.New("demo", 1)
 	s.SetNode("c1", spec.Node{Name: "One"})
+	s.SetNode("c1/r1", spec.Node{Settlements: []spec.Placed{{ID: "p1", Name: "Placed"}}})
 	var pointers []reflect.Value
 	var fill func(v reflect.Value)
 	fill = func(v reflect.Value) {
@@ -288,4 +324,6 @@ func TestClone(t *testing.T) {
 	}
 	clone.SetNode("c1", spec.Node{})
 	c.Equal("One", s.Nodes["c1"].Name)
+	clone.Nodes["c1/r1"].Settlements[0].Name = "Changed"
+	c.Equal("Placed", s.Nodes["c1/r1"].Settlements[0].Name)
 }

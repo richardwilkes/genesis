@@ -71,7 +71,8 @@ tab-indented deterministic output through `xos.WriteSafeFile`.
 ```
 
 - Every field is optional. Unset values resolve to a default, and some defaults are themselves drawn from the seed.
-- Nodes are addressed by path: `""` world, `c2` continent, `c2/r5` region, `c2/r5/s17` settlement.
+- Nodes are addressed by path: `""` world, `c2` continent, `c2/r5` region, `c2/r5/s17` settlement, and `c2/r5/p1` for
+  a settlement that the spec adds.
 - Node seed = `parentSeed.Derive(childID).DeriveN(reroll)`, so overriding or re-rolling one node never changes its
   siblings.
 - Loading validates: a member Genesis does not know, an enum key it does not know or a value out of range is refused.
@@ -92,7 +93,16 @@ Initial world parameters:
 | `mesh_level.continent` | 10            | about 7.5 km apart               |
 | `mesh_level.region`    | 13            | about 0.9 km apart               |
 
-Per-node overrides to start: `name`, `reroll`, and (regions, from phase 5) settlements to add, remove or rename.
+Per-node overrides: `name`, `reroll`, `removed` for a settlement, and for a region the `settlements` to add, each with
+an `id` of `p` and a number, a `lat` and `lon`, and optionally a `name`, a `type` (`village`, `town` or `city`) and a
+`population`.
+
+- A settlement is numbered before the spec has its say, and the places around it are chosen as if nothing had been
+  added or removed, so an override never changes what another override applies to.
+- A city that is added or removed is added to or removed from its continent's map. The continent's map keeps the
+  cities that were removed to one side, for its regions' maps to be generated around.
+- A settlement that is added stands on the land of its region nearest to where it is put, and a generated town or
+  village that would stand too near it is left out.
 
 ## Sphere mesh and refinement
 

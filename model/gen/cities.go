@@ -16,7 +16,9 @@ import (
 	"strconv"
 	"sync"
 
+	"github.com/richardwilkes/genesis/model/enums/settlement"
 	"github.com/richardwilkes/genesis/model/noise"
+	"github.com/richardwilkes/genesis/model/spec"
 	"github.com/richardwilkes/genesis/model/sphere"
 )
 
@@ -65,9 +67,13 @@ const (
 	cityShare = 0.2
 )
 
+// placedPeople holds how many people a settlement of each kind that the spec adds has, unless the spec says.
+var placedPeople = [...]int{settlement.Village: 1500, settlement.Town: 10000, settlement.City: 50000}
+
 // City is one of a continent's major cities.
 type City struct {
-	// ID identifies the city within its region. A region's largest city is "s1", its next largest "s2" and so on.
+	// ID identifies the city within its region. The largest city that is generated for a region is "s1", the next
+	// largest "s2" and so on. One that the spec adds has the ID it is given there.
 	ID string
 	// Name is the city's name.
 	Name string
@@ -195,13 +201,64 @@ func cities(ctx *StageCtx) error {
 		m.Cities[k] = City{Cell: cell, Region: region, Population: max(int(math.Round(size/100)), 1) * 100}
 	}
 	// The order in which the cities were chosen settles that of any that are the same size.
-	slices.SortStableFunc(m.Cities, func(a, b City) int { return cmp.Compare(b.Population, a.Population) })
+	bySize := func(a, b City) int { return cmp.Compare(b.Population, a.Population) }
+	slices.SortStableFunc(m.Cities, bySize)
+
+	// A city is numbered before the spec has its say, so that removing or adding one leaves the rest as they were.
+	numbered := make([]int, len(m.Regions))
+	generated := m.Cities
+	m.Cities = make([]City, 0, len(generated))
+	for i := range generated {
+		city := &generated[i]
+		region := &m.Regions[city.Region]
+		numbered[city.Region]++
+		city.ID = "s" + strconv.Itoa(numbered[city.Region])
+		if ctx.Spec.Nodes[m.Path.Child(region.ID).Child(city.ID)].Removed {
+			m.Removed = append(m.Removed, *city)
+		} else {
+			m.Cities = append(m.Cities, *city)
+		}
+	}
+	for i := range m.Regions {
+		region := &m.Regions[i]
+		for _, placed := range ctx.Spec.Nodes[m.Path.Child(region.ID)].Settlements {
+			if placed.Kind != settlement.City {
+				continue
+			}
+			// It stands on the dry land of its region that is nearest to where the spec puts it.
+			p := sphere.FromLatLon(placed.Lat, placed.Lon)
+			cell := None
+			for _, one := range region.Cells {
+				if m.Lake[one] == None && (cell == None || p.Dot(mesh.Pos[one]) > p.Dot(mesh.Pos[cell])) {
+					cell = int(one)
+				}
+			}
+			if cell == None {
+				continue
+			}
+			m.Cities = append(m.Cities, City{
+				ID:         placed.ID,
+				Name:       placed.Name,
+				Cell:       int32(cell),
+				Region:     int32(i),
+				Population: placedSize(&placed),
+			})
+		}
+	}
+	slices.SortStableFunc(m.Cities, bySize)
 	for i := range m.Cities {
 		region := &m.Regions[m.Cities[i].Region]
 		region.Cities = append(region.Cities, int32(i))
-		m.Cities[i].ID = "s" + strconv.Itoa(len(region.Cities))
 	}
 	return nil
+}
+
+// placedSize returns how many people a settlement that the spec adds has.
+func placedSize(placed *spec.Placed) int {
+	if placed.Population > 0 {
+		return placed.Population
+	}
+	return placedPeople[placed.Kind]
 }
 
 // habitat returns how many people a square kilometer of each cell feeds, which goes by its warmth, its water and its

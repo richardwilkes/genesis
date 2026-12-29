@@ -89,6 +89,10 @@ type Map struct {
 	Region []int32
 	// Cities holds the major cities of a continent, largest first. Only a continent's map has them.
 	Cities []City
+	// Removed holds the cities that were generated for a continent and that the spec removes. They are not part of
+	// the world, but the continent's regions are generated as if they were, so that removing a city leaves the towns
+	// and villages around it as they were.
+	Removed []City
 	// Settlements holds the places of a region where people live: its continent's cities that are in it, as they are
 	// numbered there, and then its towns and villages, largest first. Only a region's map has them.
 	Settlements []Settlement

@@ -20,6 +20,10 @@ import (
 // WorldPath is the path of the world itself.
 const WorldPath Path = ""
 
+// placedPrefix is the letter that starts the ID of a settlement that the spec adds, in place of the one that starts
+// the ID of a settlement that is generated.
+const placedPrefix = 'p'
+
 // idPrefixes holds the letter that starts the ID of a node at each level below the world.
 var idPrefixes = map[level.Level]byte{
 	level.Continent:  'c',
@@ -28,8 +32,18 @@ var idPrefixes = map[level.Level]byte{
 }
 
 // Path addresses a node by the IDs that lead to it from the world: "" is the world, "c2" a continent, "c2/r5" a region
-// of that continent and "c2/r5/s17" a settlement in that region.
+// of that continent and "c2/r5/s17" a settlement in that region, or "c2/r5/p1" for one that the spec adds to it.
 type Path string
+
+// Placed reports whether the path addresses a settlement that the spec adds.
+func (p Path) Placed() bool {
+	return p.Level() == level.Settlement && PlacedID(p.ID())
+}
+
+// PlacedID reports whether the ID is that of a settlement that the spec adds.
+func PlacedID(id string) bool {
+	return validID(id, placedPrefix)
+}
 
 // Level returns the level of the node the path addresses. Only meaningful for a valid path.
 func (p Path) Level() level.Level {
@@ -71,7 +85,8 @@ func (p Path) Validate() error {
 		return errs.New(i18n.Text("the path %q is too deep", string(p)))
 	}
 	for i, id := range ids {
-		if !validID(id, idPrefixes[level.Level(i+1)]) {
+		at := level.Level(i + 1)
+		if !validID(id, idPrefixes[at]) && (at != level.Settlement || !validID(id, placedPrefix)) {
 			return errs.New(i18n.Text("the path %q is not valid", string(p)))
 		}
 	}

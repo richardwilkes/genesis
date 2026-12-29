@@ -13,9 +13,11 @@ import (
 	"encoding/json/v2"
 	"io/fs"
 	"maps"
+	"math"
 	"slices"
 
 	"github.com/richardwilkes/genesis/model/enums/level"
+	"github.com/richardwilkes/genesis/model/enums/settlement"
 	"github.com/richardwilkes/genesis/model/jio"
 	"github.com/richardwilkes/genesis/model/seed"
 	"github.com/richardwilkes/toolbox/v3/errs"
@@ -50,6 +52,32 @@ type Node struct {
 	// Reroll generates the node afresh each time it is changed, leaving the rest of the world as it was. The world
 	// itself has none: change the seed instead.
 	Reroll int `json:"reroll,omitzero"`
+	// Removed leaves a settlement out of the world. Only a settlement that is generated can be removed this way: one
+	// that the spec adds is taken out of its region's Settlements instead.
+	Removed bool `json:"removed,omitzero"`
+	// Settlements holds the settlements added to a region.
+	Settlements []Placed `json:"settlements,omitempty"`
+}
+
+// Placed is a settlement that the spec adds to a region, at a place of its choosing.
+type Placed struct {
+	// ID identifies the settlement within its region. It is the letter p followed by a number, as in "p1".
+	ID string `json:"id"`
+	// Name is the settlement's name. One is generated if it is empty.
+	Name string `json:"name,omitzero"`
+	// Lat and Lon are where the settlement is, in degrees north and east. It stands on the land of its region that is
+	// nearest to there.
+	Lat float64 `json:"lat"`
+	Lon float64 `json:"lon"`
+	// Population is how many people live there. A usual number for a place of its kind is used if it is 0.
+	Population int `json:"population,omitzero"`
+	// Kind says how large a place it is. A city is one of its continent's, and so is on the continent's map too.
+	Kind settlement.Kind `json:"type,omitzero"`
+}
+
+// empty reports whether the node overrides nothing.
+func (n *Node) empty() bool {
+	return n.Name == "" && n.Reroll == 0 && !n.Removed && len(n.Settlements) == 0
 }
 
 // New returns a spec with the given seed and no overrides, for the given version of the generation algorithms.
@@ -91,8 +119,29 @@ func (s *Spec) Validate() error {
 		if err := p.Validate(); err != nil {
 			return err
 		}
-		if node := s.Nodes[p]; node.Reroll < 0 || (node.Reroll != 0 && p.Level() == level.World) {
+		node := s.Nodes[p]
+		if node.Reroll < 0 || (node.Reroll != 0 && p.Level() == level.World) {
 			return errs.New(i18n.Text("the reroll of %q is not valid", string(p)))
+		}
+		if p.Placed() {
+			return errs.New(i18n.Text("%q is added by its region, which holds all that is said of it", string(p)))
+		}
+		if node.Removed && p.Level() != level.Settlement {
+			return errs.New(i18n.Text("only a settlement can be removed, which %q is not", string(p)))
+		}
+		if len(node.Settlements) != 0 && p.Level() != level.Region {
+			return errs.New(i18n.Text("only a region can have settlements added, which %q is not", string(p)))
+		}
+		for i := range node.Settlements {
+			one := &node.Settlements[i]
+			if !PlacedID(one.ID) ||
+				slices.ContainsFunc(node.Settlements[:i], func(other Placed) bool { return other.ID == one.ID }) {
+				return errs.New(i18n.Text("the settlement %q added to %q has an ID that is not valid", one.ID, string(p)))
+			}
+			if math.Abs(one.Lat) > 90 || math.Abs(one.Lon) > 180 || one.Population < 0 ||
+				one.Kind > settlement.LastKind {
+				return errs.New(i18n.Text("the settlement %q added to %q is not valid", one.ID, string(p)))
+			}
 		}
 	}
 	return nil
@@ -116,6 +165,10 @@ func (s *Spec) Clone() *Spec {
 		},
 	}
 	c.Nodes = maps.Clone(s.Nodes)
+	for p, node := range c.Nodes {
+		node.Settlements = slices.Clone(node.Settlements)
+		c.Nodes[p] = node
+	}
 	return &c
 }
 
@@ -133,7 +186,7 @@ func (s *Spec) Params() Params {
 
 // SetNode replaces the overrides of the node at path, removing its entry when there are none.
 func (s *Spec) SetNode(path Path, node Node) {
-	if node == (Node{}) {
+	if node.empty() {
 		delete(s.Nodes, path)
 		return
 	}

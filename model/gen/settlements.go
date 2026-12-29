@@ -17,6 +17,7 @@ import (
 
 	"github.com/richardwilkes/genesis/model/enums/settlement"
 	"github.com/richardwilkes/genesis/model/noise"
+	"github.com/richardwilkes/genesis/model/spec"
 	"github.com/richardwilkes/genesis/model/sphere"
 	"github.com/richardwilkes/toolbox/v3/errs"
 	"github.com/richardwilkes/toolbox/v3/i18n"
@@ -189,7 +190,7 @@ func settlements(ctx *StageCtx) error {
 	}
 	// taken makes the sites around a place of the given size worth less, or nothing, to those that come after it.
 	taken := func(cell int32, people float64) {
-		near := min(settleNear*math.Pow(max(people/settleLeast, 1), settleSpread), settleNearMost)
+		near := apart(people)
 		far := settleFar * near
 		reach := math.Cos(far / kmPerRadian)
 		p := mesh.Pos[cell]
@@ -201,44 +202,76 @@ func settlements(ctx *StageCtx) error {
 		}
 	}
 
-	// The cities come first, as the continent's map has them. That map says where a city is only to the nearest of
-	// its cells, so here the city takes the best site about that cell or one of those beside it, which puts it on the
-	// river or the shore that it is there for.
-	people := float64(region.Population)
-	first := settleFirst * math.Sqrt(people)
-	m.Settlements = make([]Settlement, 0, len(region.Cities))
-	for _, index := range region.Cities {
-		city := &parent.Cities[index]
+	// The continent's map says where a city is only to the nearest of its cells, so here the city takes the best site
+	// about that cell or one of those beside it, which puts it on the river or the shore that it is there for.
+	site := func(city *City) int32 {
 		cell := mesh.Carried(city.Cell)
-		if cell == sphere.NoVertex {
-			return errs.New(i18n.Text("the city %q is not on the map of its region", city.ID))
-		}
 		var most float64
-		if site := best[city.Cell]; site != None {
-			cell = site
-			most = worth[site]
+		if at := best[city.Cell]; at != None {
+			cell = at
+			most = worth[at]
 		}
 		for _, neighbor := range parent.Mesh.Neighbors(city.Cell) {
-			if site := best[neighbor]; site != None && worth[site] > most {
-				cell = site
-				most = worth[site]
+			if at := best[neighbor]; at != None && worth[at] > most {
+				cell = at
+				most = worth[at]
 			}
 		}
-		m.Settlements = append(m.Settlements, Settlement{
+		return cell
+	}
+	// nearest returns the cell of the region's dry land that is nearest to a place.
+	nearest := func(lat, lon float64) int32 {
+		p := sphere.FromLatLon(lat, lon)
+		cell := int32(None)
+		for i, from := range home {
+			if from != None && m.Lake[i] == None && (cell == None || p.Dot(mesh.Pos[i]) > p.Dot(mesh.Pos[cell])) {
+				cell = int32(i)
+			}
+		}
+		return cell
+	}
+
+	// The towns and villages are chosen around the cities that were generated for the region, the ones that the spec
+	// removes among them, and are numbered after those, so that what the spec adds and removes changes neither which
+	// places there are nor what they are called.
+	people := float64(region.Population)
+	first := settleFirst * math.Sqrt(people)
+	numbered := 0
+	shapes := func(city *City) {
+		taken(site(city), float64(city.Population))
+		first = min(first, settleBelow*float64(city.Population))
+		numbered++
+	}
+	added := ctx.Spec.Nodes[m.Path].Settlements
+	var cities []Settlement
+	for _, index := range region.Cities {
+		city := &parent.Cities[index]
+		one := Settlement{
 			ID:         city.ID,
 			Name:       city.Name,
-			Cell:       cell,
 			City:       index,
 			Population: city.Population,
 			Kind:       settlement.City,
-		})
-		taken(cell, float64(city.Population))
-		first = min(first, settleBelow*float64(city.Population))
+		}
+		if k := slices.IndexFunc(added, func(placed spec.Placed) bool { return placed.ID == city.ID }); k >= 0 {
+			one.Cell = nearest(added[k].Lat, added[k].Lon)
+		} else {
+			one.Cell = site(city)
+			shapes(city)
+		}
+		if one.Cell == None {
+			return errs.New(i18n.Text("the city %q is not on the map of its region", city.ID))
+		}
+		cities = append(cities, one)
+	}
+	for i := range parent.Removed {
+		if parent.Removed[i].Region == int32(at) {
+			shapes(&parent.Removed[i])
+		}
 	}
 
-	cities := len(m.Settlements)
 	vary := ctx.Seed.Derive("population")
-	var sizes []float64
+	var towns []Settlement
 	for k := 1; k <= settleMost; k++ {
 		size := first * math.Pow(float64(k), -settleRank)
 		if size < settleLeast {
@@ -257,25 +290,63 @@ func settlements(ctx *StageCtx) error {
 		taken(cell, size)
 		rnd := vary.DeriveN(mesh.IDs[cell]).Rand()
 		size *= 1 + settleVary*(2*rnd.Float64()-1)
-		m.Settlements = append(m.Settlements, Settlement{Cell: cell, City: None})
-		sizes = append(sizes, size)
-	}
-	for k, size := range sizes {
-		one := &m.Settlements[cities+k]
-		one.Population = max(int(math.Round(size/10)), 1) * 10
+		one := Settlement{Cell: cell, City: None, Population: max(int(math.Round(size/10)), 1) * 10}
 		if one.Kind = settlement.Village; one.Population >= settleTown {
 			one.Kind = settlement.Town
 		}
+		towns = append(towns, one)
 	}
 	// The order in which the places were chosen settles that of any that are the same size.
-	slices.SortStableFunc(m.Settlements[cities:], func(a, b Settlement) int {
-		return cmp.Compare(b.Population, a.Population)
-	})
+	bySize := func(a, b Settlement) int { return cmp.Compare(b.Population, a.Population) }
+	slices.SortStableFunc(towns, bySize)
+	for i := range towns {
+		towns[i].ID = "s" + strconv.Itoa(numbered+i+1)
+	}
+
+	// The spec's say: a place it removes is left out, as is one that stands too near a place it adds.
+	var placed []Settlement
+	for i := range added {
+		if added[i].Kind == settlement.City {
+			continue
+		}
+		cell := nearest(added[i].Lat, added[i].Lon)
+		if cell == None {
+			continue
+		}
+		placed = append(placed, Settlement{
+			ID:         added[i].ID,
+			Name:       added[i].Name,
+			Cell:       cell,
+			City:       None,
+			Population: placedSize(&added[i]),
+			Kind:       added[i].Kind,
+		})
+	}
+	crowded := func(cell int32) bool {
+		for _, group := range [][]Settlement{cities, placed} {
+			for i := range group {
+				if !spec.PlacedID(group[i].ID) {
+					continue
+				}
+				near := apart(float64(group[i].Population))
+				if mesh.Pos[cell].AngleTo(mesh.Pos[group[i].Cell])*kmPerRadian < near {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	m.Settlements = cities
+	rest := placed
+	for i := range towns {
+		if !ctx.Spec.Nodes[m.Path.Child(towns[i].ID)].Removed && !crowded(towns[i].Cell) {
+			rest = append(rest, towns[i])
+		}
+	}
+	slices.SortStableFunc(rest, bySize)
+	m.Settlements = append(m.Settlements, rest...)
 	for i := range m.Settlements {
 		one := &m.Settlements[i]
-		if i >= cities {
-			one.ID = "s" + strconv.Itoa(i+1)
-		}
 		if m.Flow[one.Cell] >= cityStream {
 			one.Traits |= Riverside
 		}
@@ -291,4 +362,9 @@ func settlements(ctx *StageCtx) error {
 		}
 	}
 	return nil
+}
+
+// apart returns how far, in kilometers, a place of the given number of people keeps other places away.
+func apart(people float64) float64 {
+	return min(settleNear*math.Pow(max(people/settleLeast, 1), settleSpread), settleNearMost)
 }

@@ -16,7 +16,7 @@ Each task is one commit.
       `../gcs/LICENSE`) and a short `README.md`.
 - [x] Add `AGENTS.md`, adapted from `../gcs/AGENTS.md`: formatting, comments, source conventions and build commands,
       plus a pointer to `plan/`.
-- [ ] Add `.golangci.yml` and `build.sh`, adapted from `../gcs`. Keep the generate, build, format, lint, test and race
+- [x] Add `.golangci.yml` and `build.sh`, adapted from `../gcs`. Keep the generate, build, format, lint, test and race
       options; leave out packaging and translation extraction.
 - [ ] Add `early` (`Configure` sets the names in the README's naming table), `runmode` (`Mode`, `Factories`) and a
       `main.go` that dispatches run modes and otherwise opens an empty workspace window with the standard menus.
@@ -33,3 +33,8 @@ Each task is one commit.
 - Rich initialized the repository, made the first commit (`go.mod`, `LICENSE` and `plan/`) and added the GitHub remote
   himself. The "`git remote -v` is empty" criterion was therefore dropped here and from the design's verification list.
   Claude still never pushes.
+- `build.sh` keeps only the options the task lists. Beyond packaging and translation extraction, it also leaves out
+  GCS's cross-compilation target, distribution build, headless API build and `go.work` handling. `-r` runs the whole
+  suite under `-race` instead of GCS's `TestRace` wrappers, and the generate step is skipped until `cmd/enumgen` exists.
+- The copyright header's year is checked with goheader's `{{YEAR-RANGE}}`, so from 2027 on new and edited files carry
+  `2026-<current year>`.

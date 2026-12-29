@@ -63,8 +63,11 @@ Each task is one commit.
   active document is moved, or made smaller, only if it does not already show all of the node, so stepping through the
   rows of a map that is in view moves nothing but the line around what is selected. A row of another world brings that
   world's tab to the front first. The line is drawn each time the map is, not into its cached picture, so it shows at
-  once. Where a tab shows a coarser map than the one a region's line comes from, such as the world's, the line follows
-  the finer coast and so parts from the one drawn.
+  once when the view stays as it is. When the view has to change, neither the new view nor the line shows until there is
+  a picture of that view, and then both do in the same redraw. At first the line and the old picture, moved to where the
+  new one would be, showed at once and the new picture some time later, which Rich found jarring. Where a tab shows a
+  coarser map than the one a region's line comes from, such as the world's, the line follows the finer coast and so
+  parts from the one drawn.
 - The inspector is docked to the right of the documents. A saved layout from before it existed is dropped for the
   default one.
 - The inspector follows the document that last had the focus, so it stays put while the focus is in the inspector or

@@ -24,7 +24,7 @@ func (n *Navigator) Table() *unison.Table[*navigatorRow] {
 
 // Drawn returns true if the panel shows a picture of its map as it is now, rather than an earlier one.
 func (v *MapView) Drawn() bool {
-	return v.picture != nil && v.pictured == v.shown()
+	return v.picture != nil && v.pictured == v.shown() && v.revealing == nil && v.highlight == v.wantedHighlight
 }
 
 // Path returns the path of the node the row is for.
@@ -40,4 +40,19 @@ func (d *WorldDockable) NodeMap(path spec.Path) *gen.Map {
 // SelectNode selects the row for a node of a world, if there is one.
 func (n *Navigator) SelectNode(world *WorldDockable, path spec.Path) {
 	n.selectNode(world, path)
+}
+
+// HoldPictures has the pictures that map views ask for from here on wait to be drawn until the function it returns is
+// called. Both it and that function may only be called on the UI thread.
+func HoldPictures() (release func()) {
+	gate := make(chan struct{})
+	draw := drawPicture
+	drawPicture = func(p *picturing) (*unison.Image, error) {
+		<-gate
+		return draw(p)
+	}
+	return func() {
+		drawPicture = draw
+		close(gate)
+	}
 }

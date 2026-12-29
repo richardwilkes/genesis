@@ -236,7 +236,8 @@ One workspace window, as in `../gcs/ux/workspace.go`: a navigator, a document do
   same for a region, but only while the region's tab is open, since a region's map can take a gigabyte. Selecting a row
   brings what it is for into view on the map of the active document, which moves or shrinks only if it has to, and draws
   attention to it on every map of its world: a continent or a region by a line around it in a color no style uses, and a
-  settlement by a ring. A tab draws no line around the node it is itself for.
+  settlement by a ring. A new view and the line show together, once there is a picture of that view. A tab draws no line
+  around the node it is itself for.
 - Map dockable: one tab per opened node, so drilling into a continent opens a tab beside the world. Drag to pan, wheel
   to zoom, hover readout (lat/long, elevation, temperature, rainfall, biome, river or lake, city, town or village,
   region, continent), double-click to open a child, and a menu that adds a settlement where the mouse is or removes the

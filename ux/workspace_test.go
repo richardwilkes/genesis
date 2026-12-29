@@ -19,6 +19,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/richardwilkes/genesis/model/enums/overlay"
@@ -515,6 +516,18 @@ func (s *session) highlit(p unison.Paneler) int {
 	return count
 }
 
+// holdPictures has the pictures that map views ask for from here on wait to be drawn until the function it returns is
+// called, or the test ends.
+func (s *session) holdPictures() (release func()) {
+	s.t.Helper()
+	var held func()
+	s.True(s.Do(func() { held = ux.HoldPictures() }))
+	var once sync.Once
+	release = func() { once.Do(func() { s.Do(held) }) }
+	s.t.Cleanup(release)
+	return release
+}
+
 // TestSelectingInTheNavigatorShowsWhatIsSelected pins that selecting a row of the navigator brings what it is for into
 // view on the map of the active document and draws a line around it there, that selecting the world takes the line
 // away again, and that a tab draws no line around the node that it is itself for.
@@ -545,15 +558,32 @@ func TestSelectingInTheNavigatorShowsWhatIsSelected(t *testing.T) {
 	}
 	s.Equal(0, s.highlit(view))
 	zoomed := onUI(s, view.View).Scale
+
+	// The line and the new view show at the same time, which is once there is a picture of that view to show.
+	release := s.holdPictures()
 	selectRow(1 + at)
 	s.Equal([]string{"world"}, s.titles())
+	s.Equal(zoomed, onUI(s, view.View).Scale, "the view changed before there was a picture of it")
+	s.Equal(0, s.highlit(view), "the line was drawn before there was a picture of the new view")
+	release()
+	s.waitForMap()
 	s.True(shows(m.Continents[at].Center), "the continent that was selected is not in view")
 	s.True(onUI(s, view.View).Scale < zoomed, "the map still has no room for the continent")
 	s.True(s.highlit(view) > 100, "no line is drawn around the continent")
 	uxtest.Capture(t, s.HeadlessScreen, "selected")
 
+	// With no new view to wait for, a change to what is selected shows at once.
+	release = s.holdPictures()
 	selectRow(0)
 	s.Equal(0, s.highlit(view))
+	other := (at + 1) % len(m.Continents)
+	if !shows(m.Continents[other].Center) {
+		t.Fatal("the map, zoomed out for one continent, does not show the next")
+	}
+	selectRow(1 + other)
+	s.True(s.highlit(view) > 100, "the line waited for a picture that was not needed")
+	selectRow(0)
+	release()
 
 	// The tab of a continent draws a line around a region of it that is selected and a ring around a city, but nothing
 	// around the continent.

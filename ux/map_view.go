@@ -62,24 +62,36 @@ type MapView struct {
 	// there is nothing to offer there.
 	menuCallback func(readout *mapReadout, p sphere.Vec3, reach float64) unison.Menu
 	readout      *mapReadout
-	highlight    *render.Highlight // What to draw attention to, or nil
-	revealing    *revealed         // What has yet to be brought into view, or nil
-	picture      *unison.Image     // The last picture drawn, or nil if there is none or it could not be drawn
-	pictured     picturing         // What picture shows
-	wanted       picturing         // What it should show, other than for the view, which port has
-	frames       MapFrames
-	port         viewport
-	mouse        geom.Point
-	globe        bool
-	hovering     bool
-	dragging     bool
-	drawing      bool // True while another goroutine is drawing a picture
+	// highlight is what the map draws attention to, or nil, and wantedHighlight what it should. The two differ while
+	// a view waits to be shown, since what is selected and the view that shows it appear together.
+	highlight       *render.Highlight
+	wantedHighlight *render.Highlight
+	revealing       *revealed     // What has yet to be brought into view, or nil
+	awaited         *awaited      // The view that waits to be shown, or nil
+	picture         *unison.Image // The last picture drawn, or nil if there is none or it could not be drawn
+	pictured        picturing     // What picture shows
+	wanted          picturing     // What it should show, other than for the view, which port has
+	frames          MapFrames
+	port            viewport
+	mouse           geom.Point
+	globe           bool
+	hovering        bool
+	dragging        bool
+	drawing         bool // True while another goroutine is drawing a picture
 }
 
 // revealed is the part of the sphere within an angle, in radians, of a point of it.
 type revealed struct {
 	center sphere.Vec3
 	radius float64
+}
+
+// awaited is a view that takes the place of the one shown once there is a picture of it, along with what it was made
+// to bring into view. Until then nothing changes, so the map is never shown as the old picture moved to where the new
+// one is going to be.
+type awaited struct {
+	port     viewport
+	revealed revealed
 }
 
 // picturing is everything the picture of a map depends on.
@@ -93,6 +105,9 @@ type picturing struct {
 func (p *picturing) draw() (*unison.Image, error) {
 	return render.Picture(p.m, p.look, &p.view, p.overlays)
 }
+
+// drawPicture draws the picture that a map view shows. It is a variable so that a test can hold a picture back.
+var drawPicture = (*picturing).draw
 
 // NewMapView creates a MapView, which has no map to begin with. It shows a globe if globe is true and a flat map
 // otherwise.
@@ -185,6 +200,7 @@ func (v *MapView) frame() *render.View {
 }
 
 func (v *MapView) showFrame() {
+	v.settle()
 	v.port.setFrame(v.frame())
 	v.updateHover()
 	v.MarkForRedraw()
@@ -222,20 +238,39 @@ func (v *MapView) SetOverlays(overlays render.Overlays) {
 	v.MarkForRedraw()
 }
 
-// SetHighlight sets what to draw attention to on the map, which is nothing if it is nil.
+// SetHighlight sets what to draw attention to on the map, which is nothing if it is nil. It shows when the panel is
+// next drawn, unless Reveal has a new view on its way, in which case it shows along with that.
 func (v *MapView) SetHighlight(highlight *render.Highlight) {
-	if v.highlight != highlight {
-		v.highlight = highlight
+	if v.wantedHighlight != highlight {
+		v.wantedHighlight = highlight
 		v.MarkForRedraw()
 	}
 }
 
 // Reveal brings the part of the map within an angle, in radians, of a point of the unit sphere into view, unless all
 // of it is there already, by moving the map or turning the globe and, if it would not otherwise fit, making the map
-// smaller. That happens when the panel is next drawn, which is when its size is known.
+// smaller. The new view is worked out when the panel is next drawn, which is when its size is known, and is shown once
+// there is a picture of it.
 func (v *MapView) Reveal(center sphere.Vec3, radius float64) {
 	v.revealing = &revealed{center: center, radius: radius}
 	v.MarkForRedraw()
+}
+
+// settle drops whatever view is on its way, for something else that is about to change the one shown.
+func (v *MapView) settle() {
+	if v.revealing != nil || v.awaited != nil {
+		v.revealing = nil
+		v.awaited = nil
+		v.MarkForRedraw()
+	}
+}
+
+// adopt shows the view that was waiting to be shown.
+func (v *MapView) adopt() {
+	v.port = v.awaited.port
+	v.awaited = nil
+	v.highlight = v.wantedHighlight
+	v.updateHover()
 }
 
 // Zoom enlarges the map by the factor about the middle of the panel.
@@ -245,6 +280,7 @@ func (v *MapView) Zoom(factor float64) {
 
 // ZoomToFit shows the part of the map that the view frames, which turns a globe back to how it started.
 func (v *MapView) ZoomToFit() {
+	v.settle()
 	v.port.fit()
 	v.updateHover()
 	v.MarkForRedraw()
@@ -254,8 +290,12 @@ func (v *MapView) ZoomToFit() {
 // picture of fewer pixels, which is stretched to fit.
 func (v *MapView) shown() picturing {
 	p := v.wanted
-	p.view = v.port.view
-	p.view.Density = v.port.density
+	port := &v.port
+	if v.awaited != nil {
+		port = &v.awaited.port
+	}
+	p.view = port.view
+	p.view.Density = port.density
 	if shrink := math.Ceil(math.Sqrt(float64(p.view.Width*p.view.Height) / turningPixels)); shrink > 1 && v.dragging &&
 		isGlobe(p.view.Projection) {
 		p.view.Width = int(math.Ceil(float64(p.view.Width) / shrink))
@@ -267,6 +307,7 @@ func (v *MapView) shown() picturing {
 }
 
 func (v *MapView) zoomAbout(factor, px, py float64) {
+	v.settle()
 	v.port.zoom(factor, px, py)
 	v.updateHover()
 	v.MarkForRedraw()
@@ -280,6 +321,11 @@ func (v *MapView) syncSize() {
 	height := int(math.Ceil(float64(size.Height) * density))
 	if width != v.port.view.Width || height != v.port.view.Height || density != v.port.density {
 		v.port.resize(width, height, density)
+		// A view that was on its way was made for the size the panel had.
+		if v.awaited != nil {
+			v.revealing = &v.awaited.revealed
+			v.awaited = nil
+		}
 	}
 }
 
@@ -312,6 +358,7 @@ func (v *MapView) mouseDown(where geom.Point, button, clickCount int, _ mod.Modi
 			}
 		}
 	}
+	v.settle()
 	v.port.grab(v.toPixels(where))
 	v.dragging = true
 	v.UpdateCursorNow()
@@ -368,10 +415,17 @@ func (v *MapView) draw(gc *unison.Canvas, dirty geom.Rect) {
 	gc.DrawRect(dirty, unison.ThemeSurface.Paint(gc, dirty, paintstyle.Fill))
 	v.syncSize()
 	if v.revealing != nil {
-		if v.port.reveal(v.revealing.center, v.revealing.radius) {
-			v.updateHover()
+		v.awaited = nil
+		if port := v.port; port.reveal(v.revealing.center, v.revealing.radius) {
+			v.awaited = &awaited{port: port, revealed: *v.revealing}
 		}
 		v.revealing = nil
+	}
+	switch {
+	case v.awaited == nil:
+		v.highlight = v.wantedHighlight
+	case v.wanted.m == nil:
+		v.adopt() // There is no picture to wait for
 	}
 	if v.wanted.m == nil {
 		return
@@ -392,9 +446,12 @@ func (v *MapView) draw(gc *unison.Canvas, dirty geom.Rect) {
 	gc.Scale(geom.NewPoint(scale, scale))
 	gc.DrawImageInRect(v.picture, geom.NewRect(float32(left), float32(top), float32(right-left), float32(bottom-top)),
 		nil, nil)
-	// The highlight is drawn each time, rather than into the picture, so that it shows as soon as it is set.
+	// The highlight is drawn each time, rather than into the picture, so that it need not wait for a new picture when
+	// the view stays as it is. It is drawn where the picture has what it is for, which on a globe that has since been
+	// turned is not where the view does.
 	if v.highlight != nil {
 		view := v.port.view
+		view.Projection = was.Projection
 		view.Density = v.port.density
 		render.DrawHighlight(gc, &view, v.highlight)
 	}
@@ -409,14 +466,19 @@ func (v *MapView) refreshPicture() {
 		return
 	}
 	v.drawing = true
+	draw := drawPicture
 	go func() {
 		// The overlays are drawn here too, rather than each time the panel is, since outlining the coasts of a world can
 		// take a tenth of a second and the panel is drawn each time the mouse moves.
-		img, err := next.draw()
+		img, err := draw(&next)
 		unison.InvokeTask(func() {
 			v.drawing = false
 			if err != nil {
 				errs.Log(errs.NewWithCause("unable to draw the map", err))
+			}
+			// The view that was waiting for this picture is shown along with it.
+			if v.awaited != nil && next == v.shown() {
+				v.adopt()
 			}
 			// A picture of an earlier view is still of use, but not one of another map, projection or style.
 			current := v.wanted

@@ -47,7 +47,7 @@ Each task is one commit. Tests are written with the stage they belong to.
 - [x] Hydrology stage: the world's stage with the world's lakes and rivers pinned in place.
 - [x] Biomes stage at the fine resolution.
 - [x] Regions stage: regions bounded by ridges, large rivers and coasts, with stable IDs.
-- [ ] Cities stage: the major cities, each in a region, with a population.
+- [x] Cities stage: the major cities, each in a region, with a population.
 - [ ] Names stage: the regions, the cities and the lakes and rivers the world does not have, with the spec's name
       overrides. Re-rolling one continent leaves the others unchanged.
 - [ ] `model/render`: overlays for the region borders and for the cities and their names.
@@ -114,3 +114,17 @@ Each task is one commit. Tests are written with the stage they belong to.
   the world's digests. Those of the stages that leave layers empty were recorded again.
 - A continent's map has no winds, since nothing below the world's map moves air about. Ground that stands 300 m above
   the ground around it gets a fifth more rain and snow, and ground that lies as far below it a fifth less.
+- A continent has a city for every 400,000 km² of its land, so about two to a region, though the regions where few
+  can live have none: 109 cities for the largest continent of the seed "demo", in 44 of its 54 regions. No two are
+  within 150 km, and a site within 600 km of a city counts for less the nearer it is, which leaves most about 500 km
+  from the next.
+- The best land feeds 15 people to the square kilometer, which gives that continent 373 million, about 8.5 to the
+  square kilometer. The first city chosen has 50 times the square root of the continent's people, here 940,000, the
+  k-th has that over k to the power of 0.8, and none has more than a fifth of its region's. The stage also gives each
+  region its population, which phase 5 can spread over the region's own map.
+- The people within reach of a site are reckoned on the world's cells, so reach is about two of those, 120 km at the
+  default mesh levels.
+- The stage takes 70 ms for that continent.
+- `kmPerRadian` was a whole number as far as the compiler was concerned, so dividing it by another whole number
+  dropped the remainder. The stretches of country that make the going for regions rougher or easier were 80.6 km wide
+  rather than 80 for it. It is 6371.0 now.

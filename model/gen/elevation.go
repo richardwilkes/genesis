@@ -20,7 +20,7 @@ import (
 
 // kmPerRadian turns distances over the mesh into the kilometers they would be on a planet the size of Earth. Landforms
 // are sized by it whatever the planet's radius, so a planet of another size is the same map at another scale.
-const kmPerRadian = 6371
+const kmPerRadian = 6371.0
 
 // The parts a plate boundary cell can play in shaping the land around it.
 const (

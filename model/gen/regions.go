@@ -60,6 +60,10 @@ type Region struct {
 	// to the farthest of its cells. Its islands are left out, as a continent's are.
 	Center sphere.Vec3
 	Radius float64
+	// Population is how many people the region's land feeds, to the nearest thousand.
+	Population int
+	// Cities holds the indexes in the map's Cities of the region's cities, largest first.
+	Cities []int32
 }
 
 // regions divides a continent's land into regions. Each region grows from one place over the land around it until it

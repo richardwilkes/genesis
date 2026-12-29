@@ -84,6 +84,8 @@ type Map struct {
 	// Region holds the index in Regions of the region each cell of the continent's land belongs to, and None for the
 	// sea and for land that is another continent's.
 	Region []int32
+	// Cities holds the major cities of a continent, largest first. Only a continent's map has them.
+	Cities []City
 }
 
 // The seasons climate is worked out for, named for what the northern hemisphere has. The southern hemisphere has the

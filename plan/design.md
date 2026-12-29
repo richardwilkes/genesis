@@ -153,6 +153,11 @@ backlog.
 - Regions: each grows from one place over the land around it until it meets its neighbors, by distances that count high
   ground, climbs, lakes and the crossing of a large river as further than they are, so that the borders settle on
   ridges and rivers. The largest is `r1`. Islands too small for a region of their own join the nearest.
+- Cities: the land feeds as many people as its warmth, its water and its slope allow, which gives each region its
+  population. A site is worth the people within reach of it, times what a river, a lake shore, the coast and level
+  ground add. The best site is taken first, and each city after it is the best of the sites far enough from those
+  chosen. Populations follow a rank-size curve from the continent's total. A city is numbered within its region,
+  largest first, so the largest city of `c2/r5` is `c2/r5/s1`.
 - Region: refine again, then score cells for habitability (fertility, fresh water, harbors, river crossings, slope),
   derive a population from carrying capacity, place settlements by tier with minimum spacing and a rank-size population
   curve, honor the continent's cities and any pinned settlements, and route roads by least-cost path.

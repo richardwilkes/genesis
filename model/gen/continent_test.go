@@ -324,3 +324,67 @@ func TestRegions(t *testing.T) {
 	overall := averageOver(t, m, height, func(cell int) bool { return m.Region[cell] != None })
 	c.True(along > 1.2*overall, "the borders lie at %v, and the land at %v", along, overall)
 }
+
+func TestCities(t *testing.T) {
+	c := check.New(t)
+	m := generateNodeThrough(t, smallWorld("hydrology"), "c1", "cities")
+	mesh := m.Mesh
+	const squareKm = kmPerRadian * kmPerRadian
+
+	// A region's land feeds no more people than the best land would, and each region lists its own cities, largest
+	// first.
+	var people, land float64
+	listed := 0
+	for i := range m.Regions {
+		region := &m.Regions[i]
+		c.True(float64(region.Population) <= cityDensity*region.Area*squareKm+1000, "region %d has %d people", i,
+			region.Population)
+		people += float64(region.Population)
+		land += region.Area
+		for k, at := range region.Cities {
+			c.Equal(int32(i), m.Cities[at].Region)
+			c.Equal("s"+strconv.Itoa(k+1), m.Cities[at].ID)
+			c.True(k == 0 || at > region.Cities[k-1], "city %d of region %d is out of order", k, i)
+		}
+		listed += len(region.Cities)
+	}
+	c.True(people > 0)
+	c.Equal(len(m.Cities), listed)
+	wanted := land * squareKm / cityArea
+	count := float64(len(m.Cities))
+	c.True(count > wanted/2 && count-wanted < 1, "%v cities where the land calls for %v", count, wanted)
+
+	// The cities are in order of size, each on the dry land of its region and none near another.
+	byWater := func(cell int) bool {
+		return m.Flow[cell] >= cityStream || slices.ContainsFunc(mesh.Neighbors(int32(cell)), func(neighbor int32) bool {
+			return m.Lake[neighbor] == None && m.Elevation[neighbor] < 0
+		})
+	}
+	var watered float64
+	for i := range m.Cities {
+		city := &m.Cities[i]
+		if m.Region[city.Cell] != city.Region || m.Lake[city.Cell] != None {
+			t.Fatalf("city %d is not on the land of region %d", i, city.Region)
+		}
+		c.True(city.Population > 0 && (i == 0 || city.Population <= m.Cities[i-1].Population), "city %d has %d people", i,
+			city.Population)
+		for k := range i {
+			if km := mesh.Pos[city.Cell].AngleTo(mesh.Pos[m.Cities[k].Cell]) * kmPerRadian; km < cityNear {
+				t.Fatalf("cities %d and %d are %v km apart", k, i, km)
+			}
+		}
+		if byWater(int(city.Cell)) {
+			watered++
+		}
+		// No city stands where the land feeds no one.
+		c.True(m.MeanTemperature[city.Cell] > cityCold, "city %d is at %v degrees", i, m.MeanTemperature[city.Cell])
+		c.True(m.AnnualPrecipitation[city.Cell] > cityDry || m.Flow[city.Cell] >= cityStream, "city %d gets %v mm", i,
+			m.AnnualPrecipitation[city.Cell])
+	}
+
+	// Far more of the cities are on a river or the coast than of the land is.
+	settled := func(cell int) bool { return m.Region[cell] != None && m.Lake[cell] == None }
+	share := shareOf(m, func(cell int) bool { return settled(cell) && byWater(cell) }) / shareOf(m, settled)
+	watered /= float64(len(m.Cities))
+	c.True(watered > 1.5*share, "%v of the cities are by water, and %v of the land", watered, share)
+}

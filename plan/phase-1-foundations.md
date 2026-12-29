@@ -1,6 +1,6 @@
 # Phase 1: foundations
 
-Status: in progress
+Status: done
 
 Goal: the UI-free building blocks every generation stage depends on.
 
@@ -21,7 +21,7 @@ Each task is one commit and includes the tests named for its package in the desi
 - [x] `model/sphere`: the icosphere at a given level, with vertex IDs, neighbor lists, triangles and cell areas.
 - [x] `model/sphere`: patch refinement. A set of parent cells plus a halo ring is subdivided further, and each new
       vertex records the parent edge it came from.
-- [ ] `model/spec`: `Spec`, world parameters with defaults and resolution from the seed, node overrides by path,
+- [x] `model/spec`: `Spec`, world parameters with defaults and resolution from the seed, node overrides by path,
       validation, and load and save through `model/jio`.
 
 ## Done when
@@ -54,3 +54,7 @@ Each task is one commit and includes the tests named for its package in the desi
   order, so both are identical in a patch and in the whole sphere, not just IDs and positions.
 - `Mesh.Refine` does not yet say which parent cell each fine cell belongs to. Phase 4 needs that to tell a node's own
   cells from its halo; the nearest carried-over vertex can be handed down from the two ends of each new vertex's edge.
+- The spec holds `name` and `reroll` overrides. Settlement overrides wait for phase 5, which defines the settlement type
+  enum they need. A spec file with a member Genesis does not know is refused, as is a `reroll` on the world itself:
+  change the seed instead. A mesh level that is not given keeps its default distance from the level above it, and each
+  level must be one to four levels finer than the one above.

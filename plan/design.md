@@ -72,7 +72,9 @@ tab-indented deterministic output through `xos.WriteSafeFile`.
 
 - Every field is optional. Unset values resolve to a default, and some defaults are themselves drawn from the seed.
 - Nodes are addressed by path: `""` world, `c2` continent, `c2/r5` region, `c2/r5/s17` settlement.
-- Node seed = `Derive(parentSeed, childID, reroll)`, so overriding or re-rolling one node never changes its siblings.
+- Node seed = `parentSeed.Derive(childID).DeriveN(reroll)`, so overriding or re-rolling one node never changes its
+  siblings.
+- Loading validates: a member Genesis does not know, an enum key it does not know or a value out of range is refused.
 - Rule throughout: parents constrain children; children never alter parents.
 
 Initial world parameters:
@@ -90,7 +92,7 @@ Initial world parameters:
 | `mesh_level.continent` | 10            | about 7.5 km apart               |
 | `mesh_level.region`    | 13            | about 0.9 km apart               |
 
-Per-node overrides to start: `name`, `reroll`, and (regions) settlements to add, remove or rename.
+Per-node overrides to start: `name`, `reroll`, and (regions, from phase 5) settlements to add, remove or rename.
 
 ## Sphere mesh and refinement
 

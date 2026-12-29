@@ -608,9 +608,6 @@ func TestPartition(t *testing.T) {
 				if m.Continent[cell] != int32(i) {
 					t.Fatalf("cell %d of continent %d is marked as in %d", cell, i, m.Continent[cell])
 				}
-				if far := continent.Center.AngleTo(m.Mesh.Pos[cell]); far > continent.Radius+1e-12 {
-					t.Fatalf("cell %d is %v from the center of continent %d, whose radius is %v", cell, far, i, continent.Radius)
-				}
 			}
 			c.True(math.Abs(area-continent.Area) < 1e-9, "continent %d has area %v, not %v", i, area, continent.Area)
 		}
@@ -645,6 +642,12 @@ func TestPartition(t *testing.T) {
 	c.Equal(int32(1), m.Continent[mesh.Nearest(sphere.Vec3{Z: -1}, 0)])
 	c.Equal(int32(0), m.Continent[northern])
 	c.Equal(int32(1), m.Continent[southern])
+
+	// A continent's center and radius take in its mainland and not its islands.
+	north := &m.Continents[0]
+	c.True(north.Center.AngleTo(sphere.Vec3{Z: 1}) < 1e-6, "the northern continent is centered on %v", north.Center)
+	reach := math.Acos(0.8)
+	c.True(north.Radius > reach-0.05 && north.Radius <= reach, "the northern continent has a radius of %v", north.Radius)
 }
 
 func TestNames(t *testing.T) {

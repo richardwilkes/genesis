@@ -34,8 +34,9 @@ type Continent struct {
 	Cells []int32
 	// Area is the area of those cells, in steradians.
 	Area float64
-	// Center is the point of the unit sphere at the middle of the continent, and Radius the angle, in radians, from
-	// there to the farthest of its cells.
+	// Center is the point of the unit sphere at the middle of the continent's mainland, and Radius the angle, in
+	// radians, from there to the farthest of the mainland's cells. The islands are left out, since one far from the
+	// mainland would make them describe much more than the continent.
 	Center sphere.Vec3
 	Radius float64
 }
@@ -149,7 +150,9 @@ func partition(ctx *StageCtx) error {
 		continent := &m.Continents[owner[mass[i]]]
 		continent.Cells = append(continent.Cells, i)
 		continent.Area += mesh.Area[i]
-		continent.Center = continent.Center.Add(mesh.Pos[i].Scale(mesh.Area[i]))
+		if mass[i] == order[owner[mass[i]]] {
+			continent.Center = continent.Center.Add(mesh.Pos[i].Scale(mesh.Area[i]))
+		}
 	}
 	for i := range m.Continents {
 		continent := &m.Continents[i]
@@ -159,7 +162,9 @@ func partition(ctx *StageCtx) error {
 		}
 		continent.Center = continent.Center.Normalize()
 		for _, cell := range continent.Cells {
-			continent.Radius = max(continent.Radius, continent.Center.AngleTo(mesh.Pos[cell]))
+			if mass[cell] == order[i] {
+				continent.Radius = max(continent.Radius, continent.Center.AngleTo(mesh.Pos[cell]))
+			}
 		}
 	}
 	return nil

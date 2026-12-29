@@ -80,3 +80,5 @@ Each task is one commit.
 - A continent's radius takes in its islands, so the tab of one with far-flung islands shows much of the world.
 - Tabs for continents are not restored, so if one was active when the app was closed, its world is active the next time.
 - Going back to a continent's tab from another part of the workspace selects the continent in the navigator again.
+- A continent's center and radius, which frame its tab, now describe its mainland alone. With its islands counted, a
+  continent that has a far-off island was framed so widely that its tab showed most of the globe.

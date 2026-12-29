@@ -14,7 +14,7 @@ Each task is one commit.
 - [x] `ux`: the workspace window with a navigator area and a document dock, menus and the about window, following
       `../gcs/ux/workspace.go`.
 - [x] `ux`: the `.genesis` file type, with New World, Open, Save and Save As.
-- [ ] `ux`: the map dockable. Draw the rendered map, drag to pan, wheel to zoom, and show the hover readout.
+- [x] `ux`: the map dockable. Draw the rendered map, drag to pan, wheel to zoom, and show the hover readout.
 - [ ] `ux`: the dockable's toolbar, with the style popup, overlay toggles and zoom.
 - [ ] `ux`: background generation with a progress display and cancel, returning results through `unison.InvokeTask`.
 - [ ] `ux`: the navigator, listing open worlds and their continents.
@@ -40,3 +40,11 @@ Each task is one commit.
   that has not been changed since it was created is closed without asking.
 - Canceling a save prompt while quitting leaves every document open, where GCS may have closed some by then.
 - Nothing warns yet when a file's `gen_version` differs from `gen.Version`. That belongs with background generation.
+- The map's overlays are drawn into the cached picture along with the base layer, on the goroutine that makes it, not
+  each time the panel is drawn. Outlining the coasts of a world 2800 pixels wide took a tenth of a second when drawn by
+  the CPU, and the panel is drawn each time the mouse moves.
+- A new picture is started as soon as the last one is done, even in the middle of a drag, so there is no wait for the
+  gesture to pause. Only one is drawn at a time.
+- The map stops at the date line, since the projection does. It does not wrap around.
+- The readout gives the level of a lake's surface, not of its bed, and names the largest river that crosses the cell
+  under the mouse.

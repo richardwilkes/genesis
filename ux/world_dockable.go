@@ -11,10 +11,14 @@ package ux
 
 import (
 	"bytes"
+	"context"
 	"path/filepath"
 
+	"github.com/richardwilkes/genesis/model/enums/overlay"
+	"github.com/richardwilkes/genesis/model/enums/style"
 	"github.com/richardwilkes/genesis/model/gen"
 	"github.com/richardwilkes/genesis/model/jio"
+	"github.com/richardwilkes/genesis/model/render"
 	"github.com/richardwilkes/genesis/model/seed"
 	"github.com/richardwilkes/genesis/model/settings"
 	"github.com/richardwilkes/genesis/model/spec"
@@ -34,8 +38,9 @@ var (
 // WorldDockable is the document for a world. It owns the world's spec.
 type WorldDockable struct {
 	unison.Panel
-	spec *spec.Spec
-	path string // Empty until the world has been saved
+	spec    *spec.Spec
+	mapView *MapView
+	path    string // Empty until the world has been saved
 	// savedData is the spec as it was when created, loaded or last saved, in the form it is saved in.
 	savedData []byte
 }
@@ -62,34 +67,57 @@ func newWorldDockable(s *spec.Spec, filePath string) *WorldDockable {
 	d.Self = d
 	d.savedData = d.data()
 	d.SetLayout(&unison.FlexLayout{Columns: 1})
-	content := d.createContent()
-	content.SetLayoutData(&unison.FlexLayoutData{
+	d.addContent()
+	d.InstallCmdHandlers(SaveItemID, func(_ any) bool { return d.path == "" || d.Modified() },
+		func(_ any) { d.Save(false) })
+	d.InstallCmdHandlers(SaveAsItemID, unison.AlwaysEnabled, func(_ any) { d.Save(true) })
+	d.generate()
+	return d
+}
+
+// addContent adds the map and the status line below it. The map can take the keyboard focus, which is needed for commands
+// such as Save, since they are routed through the focus.
+func (d *WorldDockable) addContent() {
+	frame := render.Fit(render.Equirectangular{}, 2048, 1024)
+	d.mapView = NewMapView(&frame, style.DefaultStyle, render.NewOverlays(overlay.Rivers, overlay.Coastline))
+	d.mapView.SetLayoutData(&unison.FlexLayoutData{
 		HAlign: align.Fill,
 		VAlign: align.Fill,
 		HGrab:  true,
 		VGrab:  true,
 	})
-	d.AddChild(content)
-	d.InstallCmdHandlers(SaveItemID, func(_ any) bool { return d.path == "" || d.Modified() },
-		func(_ any) { d.Save(false) })
-	d.InstallCmdHandlers(SaveAsItemID, unison.AlwaysEnabled, func(_ any) { d.Save(true) })
-	return d
+	d.AddChild(d.mapView)
+	status := newStatusLine()
+	d.mapView.HoverCallback = func(text string) {
+		status.SetTitle(text)
+		status.MarkForRedraw()
+	}
+	d.AddChild(status)
 }
 
-// createContent returns the panel that shows the world, which for now is just its seed. The panel must be able to take
-// the keyboard focus, since commands such as Save are routed through the focus.
-func (d *WorldDockable) createContent() *unison.Panel {
-	content := unison.NewPanel()
-	content.SetLayout(&unison.FlexLayout{
-		Columns: 1,
-		HAlign:  align.Middle,
-		VAlign:  align.Middle,
+// newStatusLine returns a label that takes up one line and whatever width there is no matter what its text is, so that
+// the text can change without disturbing the layout.
+func newStatusLine() *unison.Label {
+	status := unison.NewLabel()
+	status.SetBorder(unison.NewEmptyBorder(unison.StdInsets()))
+	status.SetSizer(func(_ geom.Size) (minSize, prefSize, maxSize geom.Size) {
+		size := geom.NewSize(0, status.Font.LineHeight()).Add(status.Border().Insets().Size()).Ceil()
+		return size, size, unison.MaxSize(size)
 	})
-	content.SetFocusable(true)
-	label := unison.NewLabel()
-	label.SetTitle(i18n.Text("Seed: %s", d.spec.Seed))
-	content.AddChild(label)
-	return content
+	status.SetLayoutData(&unison.FlexLayoutData{
+		HAlign: align.Fill,
+		HGrab:  true,
+	})
+	return status
+}
+
+// generate generates the world and shows it.
+func (d *WorldDockable) generate() {
+	m, err := gen.NewAtlas(d.spec).Node(context.Background(), spec.WorldPath, nil)
+	if err != nil {
+		errs.Log(errs.NewWithCause("unable to generate the world", err))
+	}
+	d.mapView.SetMap(m)
 }
 
 // DockKey implements KeyedDockable.

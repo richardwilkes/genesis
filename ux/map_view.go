@@ -1,0 +1,238 @@
+// Copyright (c) 2026 by Richard A. Wilkes. All rights reserved.
+//
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, version 2.0. If a copy of the MPL was not distributed with
+// this file, You can obtain one at http://mozilla.org/MPL/2.0/.
+//
+// This Source Code Form is "Incompatible With Secondary Licenses", as
+// defined by the Mozilla Public License, version 2.0.
+
+package ux
+
+import (
+	"math"
+
+	"github.com/richardwilkes/genesis/model/enums/style"
+	"github.com/richardwilkes/genesis/model/gen"
+	"github.com/richardwilkes/genesis/model/render"
+	"github.com/richardwilkes/toolbox/v3/errs"
+	"github.com/richardwilkes/toolbox/v3/geom"
+	"github.com/richardwilkes/toolbox/v3/i18n"
+	"github.com/richardwilkes/unison"
+	"github.com/richardwilkes/unison/enums/mod"
+	"github.com/richardwilkes/unison/enums/paintstyle"
+	"github.com/richardwilkes/unison/enums/role"
+)
+
+const (
+	// wheelZoomRate is how fast the mouse wheel zooms: the natural logarithm of the factor for each point that it would
+	// have scrolled by.
+	wheelZoomRate = 0.003
+	// maxWheelZoom is the largest factor a single turn of the mouse wheel can zoom by.
+	maxWheelZoom = 2.0
+)
+
+// MapView is a panel that shows a map. Dragging the map pans it and the mouse wheel zooms it.
+type MapView struct {
+	unison.Panel
+	// HoverCallback is called with a line that describes the point of the map under the mouse, each time that may have
+	// changed. The line is empty when there is no such point.
+	HoverCallback func(text string)
+	readout       *mapReadout
+	picture       *unison.Image // The last picture drawn, or nil if there is none or it could not be drawn
+	pictured      picturing     // What picture shows
+	wanted        picturing     // What it should show, other than for the view, which port has
+	port          viewport
+	grabX         float64 // The position on the projection's plane being dragged
+	grabY         float64
+	mouse         geom.Point
+	hovering      bool
+	dragging      bool
+	drawing       bool // True while another goroutine is drawing a picture
+}
+
+// picturing is everything the picture of a map depends on.
+type picturing struct {
+	m        *gen.Map
+	view     render.View
+	overlays render.Overlays
+	look     style.Style
+}
+
+// NewMapView creates a MapView, which has no map to begin with. The frame sets the projection and which part of it to
+// show when zoomed to fit. The frame may be of any size, since it is scaled to the panel.
+func NewMapView(frame *render.View, look style.Style, overlays render.Overlays) *MapView {
+	v := &MapView{
+		wanted: picturing{look: look, overlays: overlays},
+		port:   newViewport(frame),
+	}
+	v.Self = v
+	v.SetFocusable(true)
+	v.SetSizer(func(_ geom.Size) (minSize, prefSize, maxSize geom.Size) {
+		prefSize = geom.NewSize(800, 400)
+		return geom.NewSize(50, 50), prefSize, unison.MaxSize(prefSize)
+	})
+	v.Accessibility.Role = role.Image
+	v.Accessibility.Name = i18n.Text("Map")
+	v.DrawCallback = v.draw
+	v.UpdateCursorCallback = func(_ geom.Point) *unison.Cursor {
+		if v.dragging {
+			return unison.MoveCursor()
+		}
+		return unison.ArrowCursor()
+	}
+	v.MouseDownCallback = v.mouseDown
+	v.MouseDragCallback = v.mouseDrag
+	v.MouseUpCallback = v.mouseUp
+	v.MouseMoveCallback = func(where geom.Point, _ mod.Modifiers) bool {
+		v.mouse = where
+		v.hovering = true
+		v.updateHover()
+		return true
+	}
+	v.MouseExitCallback = func() bool {
+		v.hovering = false
+		v.updateHover()
+		return true
+	}
+	v.MouseWheelCallback = v.mouseWheel
+	return v
+}
+
+// SetMap sets the map to show, which may be nil. The part of the projection shown stays the same.
+func (v *MapView) SetMap(m *gen.Map) {
+	v.wanted.m = m
+	if m == nil {
+		v.readout = nil
+		v.picture = nil
+		v.pictured = picturing{}
+	} else {
+		v.readout = newMapReadout(m)
+	}
+	v.updateHover()
+	v.MarkForRedraw()
+}
+
+func (v *MapView) zoomAbout(factor, px, py float64) {
+	v.port.zoom(factor, px, py)
+	v.updateHover()
+	v.MarkForRedraw()
+}
+
+// syncSize brings the viewport up to date with the size of the panel and the density of the display it is on.
+func (v *MapView) syncSize() {
+	size := v.ContentRect(true).Size
+	density := float64(v.Window().BackingScale().X)
+	width := int(math.Ceil(float64(size.Width) * density))
+	height := int(math.Ceil(float64(size.Height) * density))
+	if width != v.port.view.Width || height != v.port.view.Height || density != v.port.density {
+		v.port.resize(width, height, density)
+	}
+}
+
+func (v *MapView) toPixels(where geom.Point) (px, py float64) {
+	return float64(where.X) * v.port.density, float64(where.Y) * v.port.density
+}
+
+func (v *MapView) mouseDown(where geom.Point, button, _ int, _ mod.Modifiers) bool {
+	v.RequestFocus()
+	if button != unison.ButtonLeft {
+		return false
+	}
+	v.grabX, v.grabY = v.port.view.Plane(v.toPixels(where))
+	v.dragging = true
+	v.UpdateCursorNow()
+	return true
+}
+
+func (v *MapView) mouseDrag(where geom.Point, _ int, _ mod.Modifiers) bool {
+	if !v.dragging {
+		return false
+	}
+	px, py := v.toPixels(where)
+	v.port.hold(v.grabX, v.grabY, px, py)
+	v.mouse = where
+	v.updateHover()
+	v.MarkForRedraw()
+	return true
+}
+
+func (v *MapView) mouseUp(_ geom.Point, _ int, _ mod.Modifiers) bool {
+	if !v.dragging {
+		return false
+	}
+	v.dragging = false
+	v.UpdateCursorNow()
+	return true
+}
+
+func (v *MapView) mouseWheel(where, delta geom.Point, _ mod.Modifiers) bool {
+	factor := math.Exp(float64(delta.Y*unison.MouseWheelMultiplier) * wheelZoomRate)
+	px, py := v.toPixels(where)
+	v.zoomAbout(min(max(factor, 1/maxWheelZoom), maxWheelZoom), px, py)
+	return true
+}
+
+func (v *MapView) updateHover() {
+	if v.HoverCallback == nil {
+		return
+	}
+	var text string
+	if v.hovering && v.readout != nil {
+		if p, ok := v.port.view.Projection.Inverse(v.port.view.Plane(v.toPixels(v.mouse))); ok {
+			text = v.readout.text(p)
+		}
+	}
+	v.HoverCallback(text)
+}
+
+func (v *MapView) draw(gc *unison.Canvas, dirty geom.Rect) {
+	gc.DrawRect(dirty, unison.ThemeSurface.Paint(gc, dirty, paintstyle.Fill))
+	v.syncSize()
+	if v.wanted.m == nil {
+		return
+	}
+	v.refreshPicture()
+	if v.picture == nil {
+		return
+	}
+	// Until there is a picture of the current view, the last one is shown, moved and scaled to match.
+	was := &v.pictured.view
+	left, top := v.port.view.Pixel(was.Plane(0, 0))
+	right, bottom := v.port.view.Pixel(was.Plane(float64(was.Width), float64(was.Height)))
+	scale := float32(1 / v.port.density)
+	gc.Scale(geom.NewPoint(scale, scale))
+	gc.DrawImageInRect(v.picture, geom.NewRect(float32(left), float32(top), float32(right-left), float32(bottom-top)),
+		nil, nil)
+}
+
+// refreshPicture starts another goroutine drawing a new picture if the one there is does not show what it should. Only
+// one is drawn at a time, so an older one can never replace a newer one. If more has changed by the time it is done,
+// the redraw that follows starts the next.
+func (v *MapView) refreshPicture() {
+	next := v.wanted
+	next.view = v.port.view
+	if v.drawing || next == v.pictured {
+		return
+	}
+	v.drawing = true
+	go func() {
+		// The overlays are drawn here too, rather than each time the panel is, since outlining the coasts of a world can
+		// take a tenth of a second and the panel is drawn each time the mouse moves.
+		img, err := render.Picture(next.m, next.look, &next.view, next.overlays)
+		unison.InvokeTask(func() {
+			v.drawing = false
+			if err != nil {
+				errs.Log(errs.NewWithCause("unable to draw the map", err))
+			}
+			// A picture of an earlier view is still of use, but not one of another map or in another style.
+			current := v.wanted
+			current.view = next.view
+			if next == current {
+				v.picture = img
+				v.pictured = next
+			}
+			v.MarkForRedraw()
+		})
+	}()
+}

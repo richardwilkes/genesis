@@ -1,0 +1,113 @@
+// Copyright (c) 2026 by Richard A. Wilkes. All rights reserved.
+//
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, version 2.0. If a copy of the MPL was not distributed with
+// this file, You can obtain one at http://mozilla.org/MPL/2.0/.
+//
+// This Source Code Form is "Incompatible With Secondary Licenses", as
+// defined by the Mozilla Public License, version 2.0.
+
+package ux
+
+import (
+	"math"
+	"testing"
+
+	"github.com/richardwilkes/genesis/model/render"
+	"github.com/richardwilkes/genesis/model/sphere"
+	"github.com/richardwilkes/toolbox/v3/check"
+)
+
+// testFrames holds a frame for a map of the world and one for a map of part of it.
+func testFrames() map[string]render.View {
+	return map[string]render.View{
+		"world":     render.Fit(render.Equirectangular{}, 2048, 1024),
+		"continent": render.Frame(sphere.FromLatLon(40, 100), 0.4, 500),
+	}
+}
+
+func TestViewportFitShowsTheWholeFrame(t *testing.T) {
+	for name, frame := range testFrames() {
+		for _, size := range [][2]int{{900, 300}, {300, 900}} {
+			t.Run(name, func(t *testing.T) {
+				c := check.New(t)
+				port := newViewport(&frame)
+				port.resize(size[0], size[1], 1)
+				left, top := port.view.Pixel(frame.Plane(0, 0))
+				right, bottom := port.view.Pixel(frame.Plane(float64(frame.Width), float64(frame.Height)))
+				// The frame is centered, and reaches the edges of the panel in one direction.
+				c.True(math.Abs(left+right-float64(size[0])) < 1e-6)
+				c.True(math.Abs(top+bottom-float64(size[1])) < 1e-6)
+				c.True(math.Abs(min(left, top)) < 1e-6)
+			})
+		}
+	}
+}
+
+func TestViewportZoomKeepsThePointUnderTheMouse(t *testing.T) {
+	for name, frame := range testFrames() {
+		t.Run(name, func(t *testing.T) {
+			c := check.New(t)
+			port := newViewport(&frame)
+			port.resize(800, 400, 1)
+			port.zoom(3, 400, 200)
+			for _, factor := range []float64{1.5, 2, 0.75} {
+				x, y := port.view.Plane(620, 90)
+				scale := port.view.Scale
+				port.zoom(factor, 620, 90)
+				c.True(math.Abs(port.view.Scale/scale-factor) < 1e-9)
+				px, py := port.view.Pixel(x, y)
+				c.True(math.Abs(px-620) < 1e-6 && math.Abs(py-90) < 1e-6)
+			}
+		})
+	}
+}
+
+func TestViewportStaysWithinTheMap(t *testing.T) {
+	for name, frame := range testFrames() {
+		t.Run(name, func(t *testing.T) {
+			c := check.New(t)
+			port := newViewport(&frame)
+			port.resize(900, 300, 1)
+			halfWidth, halfHeight := frame.Projection.Extent()
+			least := min(900/(2*halfWidth), 300/(2*halfHeight))
+
+			port.zoom(1e-6, 100, 100)
+			c.Equal(least, port.view.Scale)
+			c.Equal(0.0, port.view.X)
+			c.Equal(0.0, port.view.Y)
+
+			port.zoom(1e6, 450, 150)
+			c.Equal(least*maxZoom, port.view.Scale)
+
+			// Dragged as far as can be, the corners of the map end up in the corners of the panel.
+			port.hold(0, 0, 1e9, 1e9)
+			x, y := port.view.Plane(0, 0)
+			c.True(math.Abs(x+halfWidth) < 1e-9 && math.Abs(y-halfHeight) < 1e-9)
+			port.hold(0, 0, -1e9, -1e9)
+			x, y = port.view.Plane(900, 300)
+			c.True(math.Abs(x-halfWidth) < 1e-9 && math.Abs(y+halfHeight) < 1e-9)
+		})
+	}
+}
+
+func TestViewportResize(t *testing.T) {
+	c := check.New(t)
+	frame := render.Fit(render.Equirectangular{}, 2048, 1024)
+	port := newViewport(&frame)
+	port.resize(800, 400, 1)
+	port.resize(400, 200, 1)
+	c.True(math.Abs(port.view.Scale-400/(2*math.Pi)) < 1e-9, "still fits when made smaller")
+
+	port.zoom(8, 100, 50)
+	want := port.view
+	port.resize(1000, 600, 2)
+	c.Equal(want.Scale*2, port.view.Scale, "the same size in points")
+	c.Equal(want.X, port.view.X)
+	c.Equal(want.Y, port.view.Y)
+
+	port.resize(400, 200, 1)
+	port.zoom(1e-6, 0, 0)
+	port.resize(2000, 1000, 1)
+	c.True(math.Abs(port.view.Scale-2000/(2*math.Pi)) < 1e-9, "zooming all the way out has the map fit from then on")
+}

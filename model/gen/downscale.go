@@ -33,7 +33,8 @@ func downscale(ctx *StageCtx) error {
 	for i, height := range parent.Elevation {
 		ground[i] = max(height, 0)
 	}
-	layers := [][]float64{ground}
+	layers := make([][]float64, 0, 1+2*SeasonCount)
+	layers = append(layers, ground)
 	for season := range SeasonCount {
 		seaLevel := make([]float64, len(ground))
 		for i, t := range parent.Temperature[season] {

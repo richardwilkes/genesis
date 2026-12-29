@@ -1,0 +1,35 @@
+# Phase 3: the app
+
+Status: not started
+
+Goal: the unison app, with a world you can generate, view, edit, save and reopen, and the plumbing for drilling down.
+
+See [design.md](design.md): "App", "Reuse" and "Verification".
+
+## Tasks
+
+Each task is one commit.
+
+- [ ] `model/settings`: app preferences, loaded at startup and saved on change.
+- [ ] `ux`: the workspace window with a navigator area and a document dock, menus and the about window, following
+      `../gcs/ux/workspace.go`.
+- [ ] `ux`: the `.genesis` file type, with New World, Open, Save and Save As.
+- [ ] `ux`: the map dockable. Draw the rendered map, drag to pan, wheel to zoom, and show the hover readout.
+- [ ] `ux`: the dockable's toolbar, with the style popup, overlay toggles and zoom.
+- [ ] `ux`: background generation with a progress display and cancel, returning results through `unison.InvokeTask`.
+- [ ] `ux`: the navigator, listing open worlds and their continents.
+- [ ] `ux`: the inspector dockable, with the seed, a randomize button and the world parameters. Edits go through undo
+      and regenerate the map.
+- [ ] `ux`: opening a child node in its own tab. Until phase 4 a continent tab shows the world map framed on that
+      continent through the local projection.
+- [ ] `ux`: Export Image.
+- [ ] `ux/uxtest` and the headless tests for behavior that needs the real UI.
+
+## Done when
+
+- Verification steps 1, 4 and 6 in the design pass.
+- Rich has reviewed the world-level output, and his feedback is recorded below or in [backlog.md](backlog.md).
+
+## Notes and deviations
+
+None yet.

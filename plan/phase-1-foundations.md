@@ -1,0 +1,35 @@
+# Phase 1: foundations
+
+Status: not started
+
+Goal: the UI-free building blocks every generation stage depends on.
+
+See [design.md](design.md): "Determinism", "Spec and overrides", "Sphere mesh and refinement" and "Tests".
+
+## Tasks
+
+Each task is one commit and includes the tests named for its package in the design.
+
+- [ ] `cmd/enumgen`: a table and template that write `*_gen.go` files, run by `./build.sh -G`. First enum: level
+      (world, continent, region, settlement).
+- [ ] `model/jio`: `Header`, `NewHeader`, `CheckHeader`, `LoadFromFile`, `SaveToFile`, following `../gcs/model/jio`.
+- [ ] `model/seed`: a seed from any text, `Derive(parts...)`, an own PRNG, and the distributions the stages need
+      (float, bounded integer, normal, shuffle). It satisfies `xrand.Randomizer`.
+- [ ] `model/noise`: seeded 3D simplex noise, fBm, ridged noise and domain warp, with kernels written so FMA fusion
+      cannot change results.
+- [ ] `model/sphere`: `Vec3`, lat/long conversion and great-circle distance.
+- [ ] `model/sphere`: the icosphere at a given level, with vertex IDs, neighbor lists, triangles and cell areas.
+- [ ] `model/sphere`: patch refinement. A set of parent cells plus a halo ring is subdivided further, and each new
+      vertex records the parent edge it came from.
+- [ ] `model/spec`: `Spec`, world parameters with defaults and resolution from the seed, node overrides by path,
+      validation, and load and save through `model/jio`.
+
+## Done when
+
+- `./build.sh -a` passes.
+- A refined patch yields the same vertex IDs and positions as subdividing the whole sphere.
+- A spec file round-trips, and a file with a newer `version` or the wrong `file_type` is refused.
+
+## Notes and deviations
+
+None yet.

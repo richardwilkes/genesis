@@ -1,0 +1,226 @@
+# Genesis design
+
+The architecture behind the phases listed in [README.md](README.md). Revise this file whenever the architecture changes.
+
+## Layout
+
+The layout mirrors GCS: `early`, `model/...`, `ux`, `runmode` and `cmd/...` at the top level.
+
+```
+main.go                 entry: early.Configure, run-mode dispatch, unison.Start (pattern: ../gcs/main.go)
+early/                  app identity (pattern: ../gcs/early)
+runmode/                Mode + Factories registry (pattern: ../gcs/runmode)
+cmd/enumgen/            generates *_gen.go enums from a table (pattern: ../gcs/cmd/enumgen)
+model/jio               JSON load/save, file header and version check (pattern: ../gcs/model/jio)
+model/seed              Seed, Derive, own PRNG and distributions
+model/noise             seeded 3D simplex, fBm, ridged, domain warp
+model/sphere            Vec3, lat/long, icosphere mesh, patches, adjacency, cell areas
+model/spec              Spec file: seed + overrides, defaults, validation
+model/gen               stage pipeline + stages (one file per stage), Map data, Atlas (node tree + cache)
+model/naming            seeded phonotactic name generator
+model/render            projections, styles, software rasterizer, vector overlays; registers the -render run mode
+model/settings          app preferences
+ux/                     workspace, navigator, document dock, map dockable, inspector, menus, actions, file types
+ux/uxtest               headless workspace helpers for ux tests (pattern: ../gcs/ux/uxtest)
+plan/                   this plan
+AGENTS.md               formatting, comment, source and build conventions (pattern: ../gcs/AGENTS.md)
+```
+
+Only `model/render` and `model/settings` import unison; `seed`, `noise`, `sphere`, `spec`, `gen` and `naming` do not.
+Enums with stored keys and display names (level, biome, style, boundary kind, settlement type) are generated.
+
+## Conventions
+
+Repository conventions follow GCS:
+
+- Every `.go` file carries the MPL 2.0 header, enforced by the `goheader` linter.
+- `build.sh` and `.golangci.yml` are adapted from `../gcs`, and `AGENTS.md` carries the same rules.
+- User-visible strings go through `i18n.Text`.
+- The module is cgo-free and builds with `GOEXPERIMENT=simd`.
+- Dependencies: `github.com/richardwilkes/toolbox/v3 v3.0.0` and `github.com/richardwilkes/unison v0.127.0`.
+- No app bundle packaging yet.
+
+## Determinism
+
+- A seed is any text, hashed to 64 bits. Every consumer gets its own stream: `seed.Derive(parts...)` (stage name, node
+  path, vertex ID). No stage shares a stream, so adding or reordering stages does not disturb others.
+- `model/seed` has its own PRNG and distributions rather than the `math/rand/v2` helpers, so a Go upgrade cannot shift
+  output. It also satisfies `xrand.Randomizer` from toolbox.
+- Nothing depends on map iteration order or goroutine scheduling: parallel work is split by index and is pure.
+- `gen.Version` is bumped whenever an algorithm change alters output. It is stored in the spec file, and the app warns
+  on a mismatch.
+- Guarantee: same spec + same `gen.Version` + same CPU architecture ⇒ identical output. Cross-architecture identity is
+  best effort, because FMA fusion and the assembly `math.Exp` differ by an ulp between arm64 and amd64.
+
+## Spec and overrides
+
+The document is a small JSON file (`*.genesis`): seed + overrides. Generated data is a cache, never the source of truth.
+It is read and written the GCS way: a `file_type` and `version` header checked on load, snake_case keys, and
+tab-indented deterministic output through `xos.WriteSafeFile`.
+
+```json
+{"file_type": "world", "version": 1, "gen_version": 1, "seed": "my-campaign",
+ "world": {"ocean_fraction": 0.6, "plates": 14},
+ "nodes": {"c2": {"name": "Ardenmark", "reroll": 1},
+           "c2/r5": {"settlements": [{"id": "p1", "name": "Highgate", "lat": 41.2, "lon": -3.5, "type": "city"}]}}}
+```
+
+- Every field is optional. Unset values resolve to a default, and some defaults are themselves drawn from the seed.
+- Nodes are addressed by path: `""` world, `c2` continent, `c2/r5` region, `c2/r5/s17` settlement.
+- Node seed = `Derive(parentSeed, childID, reroll)`, so overriding or re-rolling one node never changes its siblings.
+- Rule throughout: parents constrain children; children never alter parents.
+
+Initial world parameters:
+
+| Parameter              | Default       | Meaning                          |
+|------------------------|---------------|----------------------------------|
+| `radius_km`            | 6371          | Planet radius                    |
+| `ocean_fraction`       | 0.70          | Share of surface below sea level |
+| `plates`               | seeded, 10–18 | Tectonic plate count             |
+| `axial_tilt_deg`       | 23.5          | Drives seasons and climate belts |
+| `retrograde`           | false         | Reverses prevailing winds        |
+| `temp_offset_c`        | 0             | Warmer or colder planet          |
+| `moisture`             | 1.0           | Wetter or drier planet           |
+| `mesh_level.world`     | 7             | 163,842 cells, about 60 km apart |
+| `mesh_level.continent` | 10            | about 7.5 km apart               |
+| `mesh_level.region`    | 13            | about 0.9 km apart               |
+
+Per-node overrides to start: `name`, `reroll`, and (regions) settlements to add, remove or rename.
+
+## Sphere mesh and refinement
+
+- Geometry is a subdivided icosahedron. A cell is a vertex and its surrounding hexagon; 12 cells are pentagons. Level L
+  has 10·4^L + 2 cells. This was chosen over Voronoi/Delaunay because levels nest exactly, cells have near-equal area,
+  and there is no floating-point triangulation to go wrong.
+- A vertex ID is a 64-bit hash of its two parent vertex IDs, and the 12 base vertices are 0–11. An ID and its position
+  are therefore the same no matter which patch produced them.
+- A child node's map is a patch: its parent cells plus a halo ring, subdivided three more levels. Parent vertices keep
+  their parent values exactly. New vertices get interpolated parent values plus detail noise evaluated at their 3D
+  position and band-limited to that level. Neighboring patches therefore agree on shared borders before local
+  simulation, and the halo keeps them close after it.
+
+## Pipeline and atlas
+
+- A level is an ordered list of `Stage{Name, Run(*StageCtx) error}`. `StageCtx` supplies the node's resolved parameters,
+  the parent map, a per-stage random stream, progress reporting and a `context.Context` for cancellation.
+- `Map` = mesh patch + per-cell layers (elevation, plate, temperature, precipitation, flow, biome) + features (rivers,
+  lakes, child footprints, settlements, roads).
+- `Atlas.Node(ctx, path)` generates missing ancestors, then the node, and caches results in memory.
+
+## World stages (phase 2)
+
+1. Tectonics: seeded plate growth by noisy flood fill, oceanic or continental crust, an Euler pole and spin per plate,
+   and boundaries classed convergent, divergent or transform from relative motion.
+2. Elevation: crust base level + uplift and trenches by distance from each boundary type + warped fBm + hotspots. Sea
+   level is set by percentile to hit `ocean_fraction`, followed by a light erosion pass.
+3. Climate, computed per season and then averaged:
+   - temperature from latitude, tilt, elevation lapse and distance to sea;
+   - prevailing winds from the three-cell circulation model with seasonally shifting pressure belts;
+   - precipitation by carrying moisture downwind over the mesh, with orographic rain and rain shadow.
+4. Hydrology: depression filling, steepest-descent flow, accumulation weighted by rainfall, rivers above a flux
+   threshold, lakes in closed basins.
+5. Biomes: table lookup on temperature and precipitation, with elevation zones and ice and wetland rules.
+6. Partition: landmasses by connectivity. Large ones become continents with stable IDs, largest first, and islands
+   attach to the nearest.
+7. Names: one generated phonology per continent.
+
+"Weather" in this design means climate: seasonal normals. A per-day weather generator built on those normals is in the
+backlog.
+
+## Continent and region stages (phases 4–5)
+
+- Continent: refine the patch, downscale climate onto fine elevation, recompute hydrology with the world's rivers pinned
+  in place, recompute biomes, split into regions bounded by ridges, large rivers and coasts, and place major cities.
+- Region: refine again, then score cells for habitability (fertility, fresh water, harbors, river crossings, slope),
+  derive a population from carrying capacity, place settlements by tier with minimum spacing and a rank-size population
+  curve, honor the continent's cities and any pinned settlements, and route roads by least-cost path.
+
+## Rendering
+
+- A `Projection` interface with forward and inverse: equirectangular for the world, Lambert azimuthal equal-area for
+  continents and regions.
+- Base layer: an own software rasterizer fills projected mesh triangles into an RGBA buffer, with continuous values
+  interpolated, the coastline at the interpolated sea-level contour, and hillshade. Outside a patch it falls back to
+  the parent map, so a continent is never drawn in a void.
+- Overlays are drawn as paths on a `*unison.Canvas`: rivers by flux, graticule, borders, and later roads, markers and
+  labels.
+- Styles: biome, elevation, temperature, precipitation, plates.
+- One renderer serves the app and the command line. Off screen it uses `unison.NewImageFromDrawing`, which is CPU-only
+  (see `../unison/image.go`), and `Image.ToPNG`. If that turns out to need a running app, it falls back to
+  `unison.StartHeadless`.
+
+## Command line
+
+There is no second binary. As GCS does for `-convert` and `-sync`, `model/render` appends a factory to
+`runmode.Factories` from `init`, and `main` dispatches to it instead of starting the UI:
+
+```
+genesis -render out.png [-seed text | file.genesis] [-node c2] [-style biome] [-size 2048] [-stats]
+```
+
+## App
+
+One workspace window, as in `../gcs/ux/workspace.go`: a navigator beside a document dock.
+
+- Navigator: open worlds, each expanding to continents → regions → settlements as they are generated.
+- Map dockable: one tab per opened node, so drilling into a continent opens a tab beside the world. Drag to pan, wheel
+  to zoom, hover readout (lat/long, elevation, temperature, rainfall, biome, node), double-click to open a child. Pan
+  and zoom handling borrows from `../maptics/internal/battlemap`.
+- Toolbar on the dockable: style popup, overlay toggles, zoom.
+- Inspector dockable: seed with a randomize button, world parameters, the selected node's overrides. Edits go through
+  undo, as GCS settings dockables do.
+- File menu: New World, Open, Save, Save As (`.genesis`, registered in `ux/file_types.go`), Export Image.
+- Generation runs on a goroutine with progress and cancel; results return through `unison.InvokeTask`.
+- Until phase 4, opening a continent shows the world map framed on it through the local projection. The atlas, paths,
+  navigator and patch code that phase 4 needs already exist by then.
+
+## Reuse
+
+| Need                       | Use                                                                            |
+|----------------------------|--------------------------------------------------------------------------------|
+| Entry point and run modes  | `../gcs/main.go`, `../gcs/runmode`, `../gcs/model/gurps/datasync/run_modes.go` |
+| App identity               | `../gcs/early`                                                                 |
+| JSON files and versioning  | pattern of `../gcs/model/jio` (`Header`, `CheckHeader`, `SaveToFile`)          |
+| Generated enums            | pattern of `../gcs/cmd/enumgen` (table + `enum.go.tmpl`, `./build.sh -G`)      |
+| Workspace and dockables    | `../gcs/ux/{workspace,document_dock,navigator,toolbar,startup}.go`             |
+| File types, menus, actions | `../gcs/ux/{file_types,menus,actions}.go`                                      |
+| Image-style dockable       | `../gcs/ux/img_dockable.go` as the starting shape for the map dockable         |
+| Headless ux tests          | pattern of `../gcs/ux/uxtest`                                                  |
+| Build, lint, agent rules   | `../gcs/build.sh`, `../gcs/.golangci.yml`, `../gcs/AGENTS.md`                  |
+| Map pan and zoom           | `../maptics/internal/battlemap`                                                |
+| Flags, errors, logging     | `toolbox/v3/xflag`, `xos`, `errs`, `xslog`, `i18n`                             |
+| Test assertions            | `toolbox/v3/check`                                                             |
+| 2D geometry                | `toolbox/v3/geom`                                                              |
+| Drawing, images, PNG       | `unison.Canvas`, `Path`, `NewImageFromPixels`, `Image.ToPNG`                   |
+| Randomizer interface       | `toolbox/v3/xrand.Randomizer`; `rpgtools/names` can plug in later              |
+
+The GCS and maptics packages are patterns to follow, not imports.
+
+## Tests
+
+Each test pins a stated guarantee:
+
+- `seed`: fixed inputs give fixed outputs. A changed mixer would silently change every world.
+- `sphere`: cell and neighbor counts per level; cell areas sum to 4π; a refined patch yields the same vertex IDs and
+  positions as full subdivision.
+- `jio`, `spec`: JSON round trip; a newer `version` or wrong `file_type` is refused; defaults resolve; bad values are
+  rejected.
+- `gen`: the same spec twice gives identical layer hashes, including under a different `GOMAXPROCS`; a golden hash per
+  stage for one seed; changing one node's `reroll` leaves a sibling's hash unchanged; the ocean share matches
+  `ocean_fraction`; rivers only run downhill and end in sea or lake; every land cell belongs to exactly one continent.
+- `render`: projection forward then inverse returns the input.
+
+Model behavior is tested in `model`. `ux` tests start a headless workspace through `ux/uxtest` only where the behavior
+needs the real UI, and never call `t.Parallel`.
+
+## Verification
+
+1. `./build.sh -a`: generate enums, build, format check, lint, tests with `-race`.
+2. `./genesis -render <dir>/demo-biome.png -seed demo -style biome -size 2048`, repeated for each style and several
+   seeds. Inspect the PNGs for plausible continents, mountain belts along plate boundaries, deserts in rain shadows and
+   the subtropics, and rivers reaching the sea.
+3. Run step 2 twice and compare the SHA-256 of the output. Change one world override and confirm the output changes.
+4. `./genesis`: generate, pan and zoom, switch styles, check the hover readout, edit the seed and parameters, save and
+   reopen a `.genesis` file, export an image, and open a continent in its own tab.
+5. Timing: world generation at level 7 takes about two seconds.
+6. `git status` is clean and `git remote -v` is empty at the end of each phase.

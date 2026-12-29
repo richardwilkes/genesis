@@ -177,15 +177,21 @@ func regionCost(m *Map, rough noise.Noise) func(from, to int32) float64 {
 			river[cell] = m.Flow[cell] >= regionRiverFlow
 		}
 	}
+	// How much further a kilometer counts for in each cell.
+	weight := make([]float64, len(mesh.Pos))
+	parallel(len(weight), func(start, end int) {
+		for i := start; i < end; i++ {
+			height := max(m.Elevation[i], 0) / 1000
+			at := mesh.Pos[i].Scale(kmPerRadian / regionRoughWidth)
+			weight[i] = math.Exp(regionRough*rough.At(at.X, at.Y, at.Z)) + regionHeight*height*math.Sqrt(height)
+			if m.Lake[i] != None {
+				weight[i] += regionLake
+			}
+		}
+	})
 	return func(from, to int32) float64 {
 		km := mesh.Pos[to].Sub(mesh.Pos[from]).Length() * kmPerRadian
-		height := max(m.Elevation[to], 0) / 1000
-		at := mesh.Pos[to].Scale(kmPerRadian / regionRoughWidth)
-		weight := math.Exp(regionRough*rough.At(at.X, at.Y, at.Z)) + regionHeight*height*math.Sqrt(height)
-		if m.Lake[to] != None {
-			weight += regionLake
-		}
-		cost := km*weight + regionClimb*math.Abs(m.Elevation[to]-m.Elevation[from])
+		cost := km*weight[to] + regionClimb*math.Abs(m.Elevation[to]-m.Elevation[from])
 		if river[to] && !river[from] {
 			cost += regionRiver
 		}
@@ -198,11 +204,15 @@ func regionCost(m *Map, rough noise.Noise) func(from, to int32) float64 {
 // the index of its seed, or None for a cell that none reached.
 func spread(mesh *sphere.Mesh, seeds []int32, within func(cell int32) bool, cost func(from, to int32) float64) []int32 {
 	region := make([]int32, len(mesh.Pos))
+	// nearest holds the least distance at which each cell is waiting to be reached.
+	nearest := make([]float64, len(mesh.Pos))
 	for i := range region {
 		region[i] = None
+		nearest[i] = math.Inf(1)
 	}
 	var queue cellQueue
 	for i, seed := range seeds {
+		nearest[seed] = 0
 		queue.push(0, seed, int32(i))
 	}
 	for queue.len() > 0 {
@@ -212,8 +222,13 @@ func spread(mesh *sphere.Mesh, seeds []int32, within func(cell int32) bool, cost
 		}
 		region[item.cell] = item.tag
 		for _, neighbor := range mesh.Neighbors(item.cell) {
-			if region[neighbor] == None && within(neighbor) {
-				queue.push(item.key+cost(item.cell, neighbor), neighbor, item.tag)
+			if region[neighbor] != None || !within(neighbor) {
+				continue
+			}
+			// A cell that two regions would reach at the same distance goes to the one whose seed comes first.
+			if distance := item.key + cost(item.cell, neighbor); distance <= nearest[neighbor] {
+				nearest[neighbor] = distance
+				queue.push(distance, neighbor, item.tag)
 			}
 		}
 	}
@@ -341,49 +356,50 @@ func reach(mesh *sphere.Mesh, from []int32, within func(cell int32) bool, cost f
 	return distance
 }
 
-// attachIslands gives each stretch of the continent's land that no region grew over to the region nearest to it.
+// attachIslands gives each stretch of the continent's land that no region grew over to the region nearest to it,
+// counting in cells, land and sea alike.
 func attachIslands(m *Map, own []bool) {
 	mesh := m.Mesh
-	// seen holds the number of the last search that came upon each cell.
-	seen := make([]int32, len(mesh.Pos))
-	search := int32(0)
+	// Let every region spread over whatever lies around it, a cell at a time.
+	nearest := slices.Clone(m.Region)
+	reached := make([]int32, 0, len(nearest))
+	for i, at := range nearest {
+		if at != None {
+			reached = append(reached, int32(i))
+		}
+	}
+	for at := 0; at < len(reached); at++ {
+		cell := reached[at]
+		for _, neighbor := range mesh.Neighbors(cell) {
+			if nearest[neighbor] == None {
+				nearest[neighbor] = nearest[cell]
+				reached = append(reached, neighbor)
+			}
+		}
+	}
+	// A stretch of land goes whole to the region that reached its first cell. One that lies in a part of the map that
+	// no region's part of it touches goes to the region whose middle is nearest.
+	var island []int32
 	for i := range int32(len(mesh.Pos)) {
 		if !own[i] || m.Region[i] != None {
 			continue
 		}
-		search++
-		seen[i] = search
-		island := []int32{i}
+		to := nearest[i]
+		if to == None {
+			for k := range m.Regions {
+				if to == None || m.Regions[k].Center.Dot(mesh.Pos[i]) > m.Regions[to].Center.Dot(mesh.Pos[i]) {
+					to = int32(k)
+				}
+			}
+		}
+		m.Region[i] = to
+		island = append(island[:0], i)
 		for at := 0; at < len(island); at++ {
 			for _, neighbor := range mesh.Neighbors(island[at]) {
-				if seen[neighbor] != search && own[neighbor] && m.Region[neighbor] == None {
-					seen[neighbor] = search
+				if own[neighbor] && m.Region[neighbor] == None {
+					m.Region[neighbor] = to
 					island = append(island, neighbor)
 				}
-			}
-		}
-		// Look further and further from the island until a region turns up.
-		found := int32(None)
-		frontier := island
-		for found == None && len(frontier) != 0 {
-			var next []int32
-			for _, cell := range frontier {
-				for _, neighbor := range mesh.Neighbors(cell) {
-					if seen[neighbor] == search {
-						continue
-					}
-					seen[neighbor] = search
-					if at := m.Region[neighbor]; at != None && found == None {
-						found = at
-					}
-					next = append(next, neighbor)
-				}
-			}
-			frontier = next
-		}
-		if found != None {
-			for _, cell := range island {
-				m.Region[cell] = found
 			}
 		}
 	}

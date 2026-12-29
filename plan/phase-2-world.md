@@ -26,7 +26,7 @@ Each task is one commit. Rendering comes early in the order so that every later 
 - [x] Biomes stage: the biome enum and lookup table, elevation zones, ice and wetland rules. Add the biome style.
 - [x] Partition stage: landmasses and continents with stable IDs.
 - [x] `model/naming` and the names stage: one phonology per continent.
-- [ ] Determinism tests, a golden hash per stage, and the invariants listed under "Tests" in the design.
+- [x] Determinism tests, a golden hash per stage, and the invariants listed under "Tests" in the design.
 - [ ] Visual review: render every style for several seeds, tune the stages, and record what was changed below.
 
 ## Done when
@@ -63,3 +63,6 @@ Each task is one commit. Rendering comes early in the order so that every later 
   within one continent, so that re-rolling a continent cannot rename anything on another.
 - `model/naming` rejects names that hold one of a short list of crude English words. About one name in 750 did.
 - `StageCtx` carries the spec, which the names stage reads the name overrides and node seeds from.
+- The invariants were written with the stages they belong to: the drainage checks with hydrology, one continent for
+  every land cell with partition, and the effect of a reroll with names, which is all a continent's reroll changes
+  until phase 4. The golden digests are recorded for arm64 only, and the test skips on an architecture that has none.

@@ -33,7 +33,7 @@ See [design.md](design.md): "Continent and region stages" and "Spec and override
       the traits of its site for each.
 - [x] `model/spec` and `model/gen`: settlement overrides: add one at a place, remove one and rename one.
 - [x] `model/gen`: names for the settlements and for the lakes and rivers that the continent's map lacks.
-- [ ] `model/gen`: roads between settlements by least-cost path, in classes.
+- [x] `model/gen`: roads between settlements by least-cost path, in classes.
 - [ ] `model/render`: overlays for the roads and for the settlements and their names.
 - [ ] `ux`: a region's tab generates its own map, with progress and cancel, and shows it. The readout names the
       settlement under the mouse. Only the regions that are open keep their maps.
@@ -86,5 +86,17 @@ one region afresh leaves the others as they were.
   are named with the rest, in the order of their numbers, so that dropping one cannot hand its name to another.
 - Two regions can each have a village of the same name. A region knows the names on its continent's map, not those on
   the maps of the regions beside it.
+- Which settlements a road joins is settled by where they are and not by tiers: the Gabriel graph of the places, in
+  which two are joined unless a third is nearer than either to the point halfway. It joins every place to those
+  around it and has few crossings. The largest region of the seed "demo" gets 156 roads for its 76 places and the
+  most settled one looked at 412 for 216, in 0.2 to 0.9 seconds.
+- A road is not built if no way for it stays within 1.7 times the straight distance, plus 12 km. That leaves the odd
+  place cut off from the rest, as does an island. Nothing joins such pieces up.
+- The class of a road goes by how its traffic ranks among the region's roads, with a floor under each class, and not
+  by fixed amounts alone: regions differ so much in how many people they have that fixed amounts made every road of
+  one region a highway and every road of another a track.
+- Roads stop at the settlements of their own region. Nothing yet joins a region's roads to the next region's, which
+  needs the continent to say where the highways between its cities cross from one region to the next. It is in the
+  backlog.
 - The relief shading of a region is rougher than that of the continent's map around it, since the same slopes are
   seen closer. It is left for the visual review.

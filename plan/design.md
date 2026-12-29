@@ -188,7 +188,14 @@ backlog.
   population that starts below its smallest city and stops at about 1,000 people or 300 places. Each takes the best
   site left, worth what a city's site is worth but drawing on the people within some 25 km, and keeps other places
   8 to 30 km away, the further the larger it is. A place of 5,000 people is a town. Each records whether its site is on
-  the coast, a lake or a river. Then honor any pinned settlements, and route roads by least-cost path.
+  the coast, a lake or a river.
+- Roads: two of a region's settlements are joined if no third lies between them, which is to say nearer than either
+  to the point halfway. Each road takes the cheapest way over the land, by a search over the region's cells in which
+  a slope, wetland or ice and the crossing of a river cost more than level ground, the sea and the lakes cannot be
+  crossed, and a cell that already has a road costs a third of what it would. The busiest links are laid first, so
+  the lesser roads join them. What two places have to do with each other, the product of their populations over the
+  road distance between them, is then sent the shortest way by road, and a road is a track, a road or a highway by
+  how much it carries, against the region's other roads.
 
 ## Rendering
 

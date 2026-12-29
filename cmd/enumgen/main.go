@@ -34,6 +34,8 @@ import (
 const (
 	genSuffix  = "_gen.go"
 	modulePath = "github.com/richardwilkes/genesis"
+	// kindName is the name of an enum that its package's name already says the subject of.
+	kindName = "kind"
 )
 
 //go:embed enum.go.tmpl
@@ -82,7 +84,7 @@ var allEnums = []*enumInfo{
 	},
 	{
 		Pkg:  "model/enums/boundary",
-		Name: "kind",
+		Name: kindName,
 		Desc: "identifies how the plates on either side of a plate boundary move relative to each other",
 		Values: []*enumValue{
 			{Key: "none"},
@@ -113,6 +115,7 @@ var allEnums = []*enumInfo{
 			{Key: "graticule"},
 			{Key: "regions"},
 			{Key: "cities"},
+			{Key: "roads"},
 		},
 	},
 	{
@@ -128,12 +131,22 @@ var allEnums = []*enumInfo{
 	},
 	{
 		Pkg:  "model/enums/settlement",
-		Name: "kind",
+		Name: kindName,
 		Desc: "identifies how large a place where people live is",
 		Values: []*enumValue{
 			{Key: "village"},
 			{Key: "town"},
 			{Key: "city"},
+		},
+	},
+	{
+		Pkg:  "model/enums/road",
+		Name: kindName,
+		Desc: "identifies how much of a road a way between two settlements is",
+		Values: []*enumValue{
+			{Key: "track"},
+			{Key: "road"},
+			{Key: "highway"},
 		},
 	},
 }

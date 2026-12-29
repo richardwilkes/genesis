@@ -17,6 +17,7 @@ import (
 
 	"github.com/richardwilkes/genesis/model/enums/biome"
 	"github.com/richardwilkes/genesis/model/enums/level"
+	"github.com/richardwilkes/genesis/model/enums/road"
 	"github.com/richardwilkes/genesis/model/enums/settlement"
 	"github.com/richardwilkes/genesis/model/spec"
 	"github.com/richardwilkes/genesis/model/sphere"
@@ -767,6 +768,129 @@ func TestContinentNames(t *testing.T) {
 	want[1] = "Westmarch"
 	want[len(m.Regions)] = "Highgate"
 	c.Equal(want, names(generateNodeThrough(t, s, "c1", "names")))
+}
+
+func TestRoads(t *testing.T) {
+	c := check.New(t)
+	atlas := NewAtlas(smallWorld("hydrology"))
+	continent, err := atlas.Node(t.Context(), "c1", nil)
+	c.NoError(err)
+	at := slices.IndexFunc(continent.Regions, func(region Region) bool { return len(region.Cities) > 2 })
+	m, err := atlas.Node(t.Context(), spec.Path("c1").Child(continent.Regions[at].ID), nil)
+	c.NoError(err)
+	mesh := m.Mesh
+	places := m.Settlements
+	km := func(a, b int32) float64 { return mesh.Pos[a].AngleTo(mesh.Pos[b]) * kmPerRadian }
+
+	// A road runs over dry land from the one place to the other, a cell at a time, and is as long as it says.
+	ends := make(map[int32]bool)
+	for i := range places {
+		ends[places[i].Cell] = true
+	}
+	uses := make(map[int32]int)
+	joined := make([][]int32, len(places))
+	busiest := road.Track
+	for i := range m.Roads {
+		one := &m.Roads[i]
+		last := len(one.Cells) - 1
+		if one.From == one.To || one.Cells[0] != places[one.From].Cell || one.Cells[last] != places[one.To].Cell {
+			t.Fatalf("road %d does not run from place %d to place %d", i, one.From, one.To)
+		}
+		var along float64
+		for k, cell := range one.Cells {
+			if m.Elevation[cell] < 0 || m.Lake[cell] != None {
+				t.Fatalf("road %d is under water at cell %d", i, cell)
+			}
+			if !ends[cell] {
+				uses[cell]++
+			}
+			if k == 0 {
+				continue
+			}
+			before := one.Cells[k-1]
+			if !slices.Contains(mesh.Neighbors(before), cell) {
+				t.Fatalf("road %d jumps from cell %d to cell %d", i, before, cell)
+			}
+			along += km(before, cell)
+		}
+		c.True(math.Abs(along-one.Length) < 1e-6 && along >= km(one.Cells[0], one.Cells[last])-1e-6,
+			"road %d is %v km long and says %v", i, along, one.Length)
+		joined[one.From] = append(joined[one.From], one.To)
+		joined[one.To] = append(joined[one.To], one.From)
+		busiest = max(busiest, one.Kind)
+	}
+
+	// All but the odd place, on an island or behind water, can be reached from the largest.
+	reached := make([]bool, len(places))
+	reached[0] = true
+	pending := []int32{0}
+	count := 0
+	for len(pending) > 0 {
+		place := pending[len(pending)-1]
+		pending = pending[:len(pending)-1]
+		count++
+		for _, next := range joined[place] {
+			if !reached[next] {
+				reached[next] = true
+				pending = append(pending, next)
+			}
+		}
+	}
+	c.True(float64(count) > 0.9*float64(len(places)), "%d of the %d places can be reached by road", count, len(places))
+
+	// The roads that the largest place is on are the busiest there are, and not every road is a track.
+	c.True(busiest > road.Track, "every road is a track")
+	c.True(slices.ContainsFunc(m.Roads, func(one Road) bool {
+		return one.Kind == busiest && (one.From == 0 || one.To == 0)
+	}), "no road of the largest place is a %v", busiest)
+
+	// Roads share the way where they can.
+	shared := 0
+	for _, roads := range uses {
+		if roads > 1 {
+			shared++
+		}
+	}
+	c.True(float64(shared) > 0.1*float64(len(uses)), "%d of the %d cells with a road have more than one", shared, len(uses))
+}
+
+// TestRoadsGoAround checks that a road goes around a hill that stands in its way rather than over it.
+func TestRoadsGoAround(t *testing.T) {
+	c := check.New(t)
+	mesh := sphere.NewIcosphere(5)
+	count := len(mesh.Pos)
+	m := &Map{
+		Mesh:      mesh,
+		Elevation: make([]float64, count),
+		Flow:      make([]float64, count),
+		Lake:      make([]int32, count),
+		Biome:     make([]biome.Biome, count),
+	}
+	for i := range m.Lake {
+		m.Lake[i] = None
+		m.Biome[i] = biome.Grassland
+	}
+	route := func() []int32 {
+		router := &roadRouter{m: m, cost: make([]float64, count), from: make([]int32, count), worn: make([]bool, count)}
+		for i := range router.cost {
+			router.cost[i] = math.Inf(1)
+		}
+		// The road runs from one cell to another eight steps away.
+		const from = 100
+		cells, _ := router.route(from, int32(slices.Index(rings(mesh, []int32{from}, 8), 8)))
+		return cells
+	}
+	flat := route()
+	c.Equal(9, len(flat))
+	hill := flat[3:6]
+	for _, cell := range hill {
+		m.Elevation[cell] = 100000
+	}
+	around := route()
+	c.True(len(around) > len(flat), "the road has %d cells with a hill in its way and %d without", len(around), len(flat))
+	for _, cell := range hill {
+		c.False(slices.Contains(around, cell), "the road goes over the hill at cell %d", cell)
+	}
 }
 
 func TestRegionNames(t *testing.T) {

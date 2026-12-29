@@ -1,0 +1,293 @@
+// Copyright (c) 2026 by Richard A. Wilkes. All rights reserved.
+//
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, version 2.0. If a copy of the MPL was not distributed with
+// this file, You can obtain one at http://mozilla.org/MPL/2.0/.
+//
+// This Source Code Form is "Incompatible With Secondary Licenses", as
+// defined by the Mozilla Public License, version 2.0.
+
+package gen
+
+import (
+	"cmp"
+	"math"
+	"slices"
+
+	"github.com/richardwilkes/genesis/model/enums/biome"
+	"github.com/richardwilkes/genesis/model/enums/road"
+)
+
+const (
+	// roadSteep is the slope, in meters a kilometer, on which a kilometer of road costs as much as two on the level.
+	roadSteep = 50
+	// roadMire is how many times as much a kilometer of road costs across wetland or ice as across other land.
+	roadMire = 3
+	// Crossing a river costs as much as roadFord kilometers of road where the river carries roadStream cubic meters a
+	// second, and roadBridge more for each time that it carries e times as much. A smaller stream costs nothing.
+	roadStream = 20.0
+	roadFord   = 2.0
+	roadBridge = 4.0
+	// roadWorn is what a kilometer along a road that is already there costs, as a share of what it would otherwise.
+	roadWorn = 0.35
+	// roadStray is how much longer than the straight line between two places a road between them may be, as a
+	// multiple of it, and roadMargin the kilometers allowed on top of that. A road that would have to be longer is not
+	// built.
+	roadStray  = 1.7
+	roadMargin = 12.0
+	// What two places have to do with each other is the product of their populations over the kilometers of road
+	// between them. The roadBusyShare of a region's ways that carry the most of that are roads rather than tracks, if
+	// they carry at least roadBusy of it, and the roadTrunkShare that carry the most are highways, if they carry at
+	// least roadTrunk.
+	roadBusy       = 5e5
+	roadBusyShare  = 0.45
+	roadTrunk      = 5e6
+	roadTrunkShare = 0.12
+)
+
+// Road is a way between two of a region's settlements.
+type Road struct {
+	// Cells holds the cells the road runs through, from the one settlement to the other. Where roads share a stretch
+	// of country they share its cells.
+	Cells []int32
+	// From and To are the indexes in the map's Settlements of the places at its ends.
+	From int32
+	To   int32
+	// Length is how long the road is, in kilometers.
+	Length float64
+	// Kind says how much of a road it is, which goes by how much it has to carry.
+	Kind road.Kind
+}
+
+// roads joins each of a region's settlements to those around it. Two places are joined if no third lies between
+// them. Each road takes the cheapest way over the land, which keeps to level ground, goes around the sea and the
+// lakes, crosses rivers where it must and follows a road that is already there where it can. The busiest roads are
+// laid first, so that the lesser ones join them. A road is then a track, a road or a highway by how much of the
+// coming and going between all the region's places would use it, against the region's other roads.
+func roads(ctx *StageCtx) error {
+	m := ctx.Map
+	mesh := m.Mesh
+	places := m.Settlements
+	count := len(places)
+	if count < 2 {
+		return nil
+	}
+	at := make([]int32, count)
+	for i := range places {
+		at[i] = places[i].Cell
+	}
+	apartKm := func(a, b int) float64 { return mesh.Pos[at[a]].AngleTo(mesh.Pos[at[b]]) * kmPerRadian }
+
+	// Two places are neighbors if no other is nearer to the point halfway between them than they are.
+	type link struct {
+		a, b  int
+		worth float64
+	}
+	var links []link
+	for a := range count {
+		for b := a + 1; b < count; b++ {
+			middle := mesh.Pos[at[a]].Add(mesh.Pos[at[b]]).Normalize()
+			reach := middle.Dot(mesh.Pos[at[a]])
+			between := false
+			for k := range count {
+				if k != a && k != b && middle.Dot(mesh.Pos[at[k]]) > reach {
+					between = true
+					break
+				}
+			}
+			if !between {
+				worth := float64(places[a].Population) * float64(places[b].Population) / max(apartKm(a, b), 1)
+				links = append(links, link{a: a, b: b, worth: worth})
+			}
+		}
+	}
+	slices.SortStableFunc(links, func(x, y link) int { return cmp.Compare(y.worth, x.worth) })
+	if err := ctx.Canceled(); err != nil {
+		return err
+	}
+	ctx.Progress(0.2)
+
+	router := &roadRouter{
+		m:    m,
+		cost: make([]float64, len(mesh.Pos)),
+		from: make([]int32, len(mesh.Pos)),
+		worn: make([]bool, len(mesh.Pos)),
+	}
+	for i := range router.cost {
+		router.cost[i] = math.Inf(1)
+	}
+	for i, one := range links {
+		cells, length := router.route(at[one.a], at[one.b])
+		if cells != nil {
+			m.Roads = append(m.Roads, Road{Cells: cells, From: int32(one.a), To: int32(one.b), Length: length})
+		}
+		if i%16 == 0 {
+			if err := ctx.Canceled(); err != nil {
+				return err
+			}
+			ctx.Progress(0.2 + 0.7*float64(i)/float64(len(links)))
+		}
+	}
+
+	// The coming and going between two places takes the shortest way by road, and counts toward every road on it.
+	type way struct {
+		to   int32
+		road int32
+	}
+	ways := make([][]way, count)
+	for i := range m.Roads {
+		one := &m.Roads[i]
+		ways[one.From] = append(ways[one.From], way{to: one.To, road: int32(i)})
+		ways[one.To] = append(ways[one.To], way{to: one.From, road: int32(i)})
+	}
+	carried := make([]float64, len(m.Roads))
+	far := make([]float64, count)
+	by := make([]int32, count)
+	var queue cellQueue
+	for start := range count {
+		for i := range far {
+			far[i] = math.Inf(1)
+			by[i] = None
+		}
+		far[start] = 0
+		queue.items = queue.items[:0]
+		queue.push(0, int32(start), 0)
+		for queue.len() > 0 {
+			item := queue.pop()
+			if item.key > far[item.cell] {
+				continue
+			}
+			for _, next := range ways[item.cell] {
+				if km := item.key + m.Roads[next.road].Length; km < far[next.to] {
+					far[next.to] = km
+					by[next.to] = next.road
+					queue.push(km, next.to, 0)
+				}
+			}
+		}
+		for end := start + 1; end < count; end++ {
+			if math.IsInf(far[end], 1) {
+				continue
+			}
+			share := float64(places[start].Population) * float64(places[end].Population) / max(far[end], 1)
+			// The way back to the start has fewer roads than there are places.
+			place := int32(end)
+			for range count {
+				taken := by[place]
+				if taken == None {
+					break
+				}
+				carried[taken] += share
+				if one := &m.Roads[taken]; one.From == place {
+					place = one.To
+				} else {
+					place = one.From
+				}
+			}
+		}
+	}
+	if len(carried) == 0 {
+		return nil
+	}
+	ranked := slices.Clone(carried)
+	slices.Sort(ranked)
+	least := func(share float64) float64 { return ranked[int((1-share)*float64(len(ranked)-1)+0.5)] }
+	trunk := max(roadTrunk, least(roadTrunkShare))
+	busy := max(roadBusy, least(roadBusyShare))
+	for i := range m.Roads {
+		switch {
+		case carried[i] >= trunk:
+			m.Roads[i].Kind = road.Highway
+		case carried[i] >= busy:
+			m.Roads[i].Kind = road.Road
+		default:
+			m.Roads[i].Kind = road.Track
+		}
+	}
+	return nil
+}
+
+// roadRouter finds the ways that roads take from one cell to another.
+type roadRouter struct {
+	m *Map
+	// cost holds the cost of the cheapest way found to each cell, which is infinite between searches, and from the
+	// cell before it on that way.
+	cost    []float64
+	from    []int32
+	touched []int32
+	// worn holds whether a road already runs through each cell.
+	worn  []bool
+	queue cellQueue
+}
+
+// route returns the cells of the cheapest way for a road from cell a to cell b and its length in kilometers, or nil
+// if there is no way that is not far longer than the straight line between them.
+func (r *roadRouter) route(a, b int32) (cells []int32, length float64) {
+	m := r.m
+	mesh := m.Mesh
+	goal := mesh.Pos[b]
+	straight := mesh.Pos[a].AngleTo(goal) * kmPerRadian
+	most := roadStray*straight + roadMargin
+	r.cost[a] = 0
+	r.touched = append(r.touched[:0], a)
+	r.queue.items = r.queue.items[:0]
+	r.queue.push(roadWorn*straight, a, 0)
+	for r.queue.len() > 0 {
+		item := r.queue.pop()
+		if item.cell == b {
+			break
+		}
+		// An entry that a cheaper way to its cell has overtaken is of no use. What is left to go is worked out just
+		// as it was when the entry was made, so that the two agree to the last bit.
+		here := mesh.Pos[item.cell]
+		so := r.cost[item.cell]
+		if left := here.AngleTo(goal) * kmPerRadian; item.key > so+roadWorn*left {
+			continue
+		}
+		for _, next := range mesh.Neighbors(item.cell) {
+			if m.Elevation[next] < 0 || m.Lake[next] != None {
+				continue
+			}
+			p := mesh.Pos[next]
+			left := p.AngleTo(goal) * kmPerRadian
+			if mesh.Pos[a].AngleTo(p)*kmPerRadian+left > most {
+				continue
+			}
+			km := here.AngleTo(p) * kmPerRadian
+			slope := math.Abs(m.Elevation[next]-m.Elevation[item.cell]) / km / roadSteep
+			step := km * (1 + slope*slope)
+			if kind := m.Biome[next]; kind == biome.Wetland || kind == biome.Ice {
+				step *= roadMire
+			}
+			if flow := m.Flow[next]; flow >= roadStream {
+				step += roadFord + roadBridge*math.Log(flow/roadStream)
+			}
+			if r.worn[next] && r.worn[item.cell] {
+				step *= roadWorn
+			}
+			if cost := so + step; cost < r.cost[next] {
+				if math.IsInf(r.cost[next], 1) {
+					r.touched = append(r.touched, next)
+				}
+				r.cost[next] = cost
+				r.from[next] = item.cell
+				r.queue.push(cost+roadWorn*left, next, 0)
+			}
+		}
+	}
+	if !math.IsInf(r.cost[b], 1) {
+		for cell := b; cell != a; cell = r.from[cell] {
+			cells = append(cells, cell)
+			length += mesh.Pos[cell].AngleTo(mesh.Pos[r.from[cell]]) * kmPerRadian
+		}
+		cells = append(cells, a)
+		slices.Reverse(cells)
+		for _, cell := range cells {
+			r.worn[cell] = true
+		}
+	}
+	for _, cell := range r.touched {
+		r.cost[cell] = math.Inf(1)
+	}
+	return cells, length
+}

@@ -96,6 +96,9 @@ type Map struct {
 	// Settlements holds the places of a region where people live: its continent's cities that are in it, as they are
 	// numbered there, and then its towns and villages, largest first. Only a region's map has them.
 	Settlements []Settlement
+	// Roads holds the roads between a region's settlements, in the order they were laid, which is busiest first. Only
+	// a region's map has them.
+	Roads []Road
 	// Dropped holds the towns and villages that were generated for a region and that are not part of the world,
 	// because the spec removes them or adds a place where they would stand. They keep the names they would have had
 	// from being given to anything else, so that the spec dropping one changes no other name.

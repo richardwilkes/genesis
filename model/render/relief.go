@@ -64,9 +64,8 @@ func elevationShader(m *gen.Map) shader {
 	}
 }
 
-// hillshade returns how brightly each cell is lit by a sun in the northwest, halfway up the sky: 1 for level ground,
-// more for slopes that face the sun and less for those that face away.
-func hillshade(m *gen.Map) []float64 {
+// shadeHills works out what hillshade returns.
+func shadeHills(m *gen.Map) []float64 {
 	mesh := m.Mesh
 	light := make([]float64, len(mesh.Pos))
 	cells := func(start, end int) {

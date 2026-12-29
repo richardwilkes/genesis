@@ -41,7 +41,7 @@ Each task is one commit. Tests are written with the stage they belong to.
       over.
 - [x] `model/gen`: the continent pipeline, `Map.Parent`, and the refine stage, which makes the patch and its elevation.
       Parent values are preserved at shared vertices.
-- [ ] `model/render`: draw a node from its own map, falling back to its parent's map outside the patch and for a style
+- [x] `model/render`: draw a node from its own map, falling back to its parent's map outside the patch and for a style
       whose layers the node's map lacks. `-render -node` draws a continent from its own map.
 - [ ] Climate stage: temperature and precipitation downscaled onto the fine elevation.
 - [ ] Hydrology stage: the world's stage with the world's lakes and rivers pinned in place.
@@ -76,3 +76,11 @@ Each task is one commit. Tests are written with the stage they belong to.
 - Detail that puts a cell below sea level without joining it to the sea is taken back to sea level, so that the sea is
   one body, as it is on the world's map.
 - Refining the largest continent of the seed "demo" to 1.4 million cells takes a quarter of a second.
+- The renderer keeps what it works out from a map to draw it, such as its hillshade, for as long as the map is in use.
+  A continent's map is too large to work that out afresh for every picture, as was done for the world's.
+- A point is first looked for in the continent's map from where the last one was found, and failing that from the world
+  cell that holds it. A search that only walked the continent's mesh could stop on the wrong side of a bay that the
+  map does not cover.
+- The overlays fall back as the base layer does: the coastline of each part of the world comes from the map that part
+  is drawn from, and so do the rivers once a continent has its own.
+- `-render -stats` adds the continent and its stages to its report of the world.

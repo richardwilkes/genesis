@@ -159,7 +159,10 @@ func Render(opts *Options, files []string, stats io.Writer) error {
 	var timings []timing
 	started := time.Now()
 	stageStarted := started
-	m, err := gen.NewAtlas(s).Node(context.Background(), spec.WorldPath, func(_ spec.Path, stage string, _ float64) {
+	m, err := gen.NewAtlas(s).Node(context.Background(), node, func(path spec.Path, stage string, _ float64) {
+		if stage != "" && path != spec.WorldPath {
+			stage = string(path) + " " + stage
+		}
 		now := time.Now()
 		if len(timings) != 0 && timings[len(timings)-1].stage != stage {
 			timings[len(timings)-1].took = now.Sub(stageStarted)
@@ -176,13 +179,11 @@ func Render(opts *Options, files []string, stats io.Writer) error {
 
 	started = time.Now()
 	view := Fit(Equirectangular{}, opts.Size, opts.Size)
+	world := m
 	if node != spec.WorldPath {
-		// Until continents have maps of their own, one is drawn as the part of the world's map that it covers.
-		i := slices.IndexFunc(m.Continents, func(one gen.Continent) bool { return one.ID == node.ID() })
-		if i < 0 {
-			return errs.New(i18n.Text("the world has no %q", opts.Node))
-		}
-		view = Frame(m.Continents[i].Center, m.Continents[i].Radius*frameMargin, opts.Size)
+		world = m.Parent
+		i := slices.IndexFunc(world.Continents, func(one gen.Continent) bool { return one.ID == node.ID() })
+		view = Frame(world.Continents[i].Center, world.Continents[i].Radius*frameMargin, opts.Size)
 	}
 	img, err := Picture(m, look, &view, which)
 	if err != nil {
@@ -201,18 +202,18 @@ func Render(opts *Options, files []string, stats io.Writer) error {
 	}
 
 	if opts.Stats {
-		fmt.Fprintf(stats, "world:       %s\n", m.Name)
+		fmt.Fprintf(stats, "world:       %s\n", world.Name)
 		fmt.Fprintf(stats, "seed:        %q\n", s.Seed)
 		fmt.Fprintf(stats, "gen version: %d\n", gen.Version)
-		fmt.Fprintf(stats, "cells:       %d\n", len(m.Mesh.Pos))
-		fmt.Fprintf(stats, "plates:      %d\n", len(m.Plates))
+		fmt.Fprintf(stats, "cells:       %d\n", len(world.Mesh.Pos))
+		fmt.Fprintf(stats, "plates:      %d\n", len(world.Plates))
 		var total, sea float64
-		lowest := m.Elevation[0]
-		highest := m.Elevation[0]
-		for i, height := range m.Elevation {
-			total += m.Mesh.Area[i]
+		lowest := world.Elevation[0]
+		highest := world.Elevation[0]
+		for i, height := range world.Elevation {
+			total += world.Mesh.Area[i]
 			if height < 0 {
-				sea += m.Mesh.Area[i]
+				sea += world.Mesh.Area[i]
 			}
 			lowest = min(lowest, height)
 			highest = max(highest, height)
@@ -220,20 +221,20 @@ func Render(opts *Options, files []string, stats io.Writer) error {
 		fmt.Fprintf(stats, "ocean:       %.1f%%\n", 100*sea/total)
 		fmt.Fprintf(stats, "elevation:   %.0f m to %.0f m\n", lowest, highest)
 		var landRain, seaRain, landWarmth float64
-		for i, height := range m.Elevation {
+		for i, height := range world.Elevation {
 			if height < 0 {
-				seaRain += m.AnnualPrecipitation[i] * m.Mesh.Area[i]
+				seaRain += world.AnnualPrecipitation[i] * world.Mesh.Area[i]
 			} else {
-				landRain += m.AnnualPrecipitation[i] * m.Mesh.Area[i]
-				landWarmth += m.MeanTemperature[i] * m.Mesh.Area[i]
+				landRain += world.AnnualPrecipitation[i] * world.Mesh.Area[i]
+				landWarmth += world.MeanTemperature[i] * world.Mesh.Area[i]
 			}
 		}
 		if land := total - sea; land > 0 {
 			fmt.Fprintf(stats, "land:        %.1f °C, %.0f mm a year\n", landWarmth/land, landRain/land)
 			var rains []float64
-			for i, height := range m.Elevation {
+			for i, height := range world.Elevation {
 				if height >= 0 {
-					rains = append(rains, m.AnnualPrecipitation[i])
+					rains = append(rains, world.AnnualPrecipitation[i])
 				}
 			}
 			slices.Sort(rains)
@@ -246,22 +247,26 @@ func Render(opts *Options, files []string, stats io.Writer) error {
 		land := total - sea
 		if land > 0 {
 			shares := make([]float64, len(biome.Biomes))
-			for i, kind := range m.Biome {
-				shares[kind] += m.Mesh.Area[i]
+			for i, kind := range world.Biome {
+				shares[kind] += world.Mesh.Area[i]
 			}
 			for _, kind := range biome.Biomes[biome.Lake:] {
 				fmt.Fprintf(stats, "  %-26s %4.1f%% of the land\n", kind.Key()+":", 100*shares[kind]/land)
 			}
 		}
-		fmt.Fprintf(stats, "continents:  %d\n", len(m.Continents))
-		for i := range m.Continents {
-			one := &m.Continents[i]
+		fmt.Fprintf(stats, "continents:  %d\n", len(world.Continents))
+		for i := range world.Continents {
+			one := &world.Continents[i]
 			fmt.Fprintf(stats, "  %-26s %4.1f%% of the land\n", one.ID+" "+one.Name+":", 100*one.Area/land)
 		}
-		fmt.Fprintf(stats, "lakes:       %d\n", len(m.Lakes))
-		fmt.Fprintf(stats, "rivers:      %d\n", len(m.Rivers))
-		for i := range min(len(m.Rivers), 5) {
-			fmt.Fprintf(stats, "  %-26s %.0f m³/s\n", m.Rivers[i].Name+":", m.Rivers[i].Flow)
+		fmt.Fprintf(stats, "lakes:       %d\n", len(world.Lakes))
+		fmt.Fprintf(stats, "rivers:      %d\n", len(world.Rivers))
+		for i := range min(len(world.Rivers), 5) {
+			fmt.Fprintf(stats, "  %-26s %.0f m³/s\n", world.Rivers[i].Name+":", world.Rivers[i].Flow)
+		}
+		if world != m {
+			fmt.Fprintf(stats, "%-12s %s %s\n", node.Level().Key()+":", node.ID(), m.Name)
+			fmt.Fprintf(stats, "  cells:     %d\n", len(m.Mesh.Pos))
 		}
 		fmt.Fprintf(stats, "generated:   %v\n", generated.Round(time.Millisecond))
 		for _, one := range timings {

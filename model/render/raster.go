@@ -17,6 +17,7 @@ import (
 
 	"github.com/richardwilkes/genesis/model/enums/style"
 	"github.com/richardwilkes/genesis/model/gen"
+	"github.com/richardwilkes/genesis/model/sphere"
 )
 
 // sample is a point of a map to be colored: the triangle of cells around it and the weight of each at the point. The
@@ -35,27 +36,30 @@ func (s *sample) value(layer []float64) float64 {
 // shader returns the color of a point of a map.
 type shader func(s *sample) color.RGBA
 
-// Raster returns an image of the part of the map the view shows, colored in the given style. Pixels that show nothing
-// of the map are left transparent. The map must hold the layers the style draws on.
+// Raster returns an image of the part of the map the view shows, colored in the given style. A map that is only part
+// of the world is drawn from its parent's map beyond its own edge, and wholly from the nearest map above it that has
+// what the style draws when it does not itself. Pixels that show nothing of the world are left transparent.
 func Raster(m *gen.Map, look style.Style, view *View) *image.RGBA {
 	img := image.NewRGBA(image.Rect(0, 0, view.Width, view.Height))
-	shade := shaderFor(m, look)
+	chain := lineage(drawnFrom(m, look))
+	shades := make([]shader, len(chain))
+	for i, one := range chain {
+		shades[i] = shaders[look.EnsureValid()].shade(one)
+	}
 	rows := func(start, end int) {
-		s := sample{m: m}
+		find := newFinder(chain)
 		for py := start; py < end; py++ {
-			// Every row starts its search from the same cell, so that no pixel depends on how the rows were shared out.
-			hint := int32(0)
+			// Every row starts its search afresh, so that no pixel depends on how the rows were shared out.
+			find.reset()
 			for px := range view.Width {
 				x, y := view.Plane(float64(px)+0.5, float64(py)+0.5)
 				p, ok := view.Projection.Inverse(x, y)
 				if !ok {
 					continue
 				}
-				if s.cells, s.weights, ok = m.Mesh.Locate(p, hint); !ok {
-					continue
+				if s, level, found := find.sample(p); found {
+					img.SetRGBA(px, py, shades[level](&s))
 				}
-				hint = s.cells[0]
-				img.SetRGBA(px, py, shade(&s))
 			}
 		}
 	}
@@ -68,15 +72,97 @@ func Raster(m *gen.Map, look style.Style, view *View) *image.RGBA {
 	return img
 }
 
-// shaders holds the function that makes the shader for a map in each style.
-var shaders = map[style.Style]func(m *gen.Map) shader{
-	style.Biome:         biomeShader,
-	style.Elevation:     elevationShader,
-	style.Temperature:   temperatureShader,
-	style.Precipitation: precipitationShader,
-	style.Plates:        platesShader,
+// styling is how a style is drawn.
+type styling struct {
+	// shade makes the shader for a map.
+	shade func(m *gen.Map) shader
+	// holds reports whether a map has the layers the style draws.
+	holds func(m *gen.Map) bool
 }
 
-func shaderFor(m *gen.Map, look style.Style) shader {
-	return shaders[look.EnsureValid()](m)
+// shaders holds how each style is drawn.
+var shaders = map[style.Style]styling{
+	style.Biome:         {shade: biomeShader, holds: func(m *gen.Map) bool { return m.Biome != nil }},
+	style.Elevation:     {shade: elevationShader, holds: func(m *gen.Map) bool { return m.Elevation != nil }},
+	style.Temperature:   {shade: temperatureShader, holds: func(m *gen.Map) bool { return m.MeanTemperature != nil }},
+	style.Precipitation: {shade: precipitationShader, holds: func(m *gen.Map) bool { return m.AnnualPrecipitation != nil }},
+	style.Plates:        {shade: platesShader, holds: func(m *gen.Map) bool { return m.Plate != nil }},
+}
+
+// drawnFrom returns the map that a picture of m in a style is drawn from: m itself, or the nearest map above it that
+// has the layers the style draws.
+func drawnFrom(m *gen.Map, look style.Style) *gen.Map {
+	holds := shaders[look.EnsureValid()].holds
+	for m.Parent != nil && !holds(m) {
+		m = m.Parent
+	}
+	return m
+}
+
+// lineage returns a map and each of the maps above it, the map itself first.
+func lineage(m *gen.Map) []*gen.Map {
+	var chain []*gen.Map
+	for ; m != nil; m = m.Parent {
+		chain = append(chain, m)
+	}
+	return chain
+}
+
+// finder finds the points of the sphere in a chain of maps, each of which is refined from part of the next.
+type finder struct {
+	chain []*gen.Map
+	// near holds the cell of each map that held the last point found in it, or sphere.NoVertex.
+	near []int32
+}
+
+func newFinder(chain []*gen.Map) *finder {
+	f := &finder{chain: chain, near: make([]int32, len(chain))}
+	f.reset()
+	return f
+}
+
+// reset forgets where the last point was, so that what is found next does not depend on what was found before.
+func (f *finder) reset() {
+	for i := range f.near {
+		f.near[i] = sphere.NoVertex
+	}
+	f.near[len(f.near)-1] = 0
+}
+
+// sample returns the point p as a sample of the first map of the chain that holds it within a whole cell, and that
+// map's place in the chain. ok is false if none does.
+func (f *finder) sample(p sphere.Vec3) (s sample, level int, ok bool) {
+	if s.cells, s.weights, level, ok = f.locate(p, 0); ok {
+		s.m = f.chain[level]
+	}
+	return s, level, ok
+}
+
+// locate finds p in the first map that holds it, among the map at a level of the chain and those after it.
+func (f *finder) locate(p sphere.Vec3, level int) (cells [3]int32, weights [3]float64, at int, ok bool) {
+	mesh := f.chain[level].Mesh
+	if level == len(f.chain)-1 || f.near[level] != sphere.NoVertex {
+		if cells, weights, ok = mesh.Locate(p, f.near[level]); ok {
+			f.near[level] = cells[0]
+			return cells, weights, level, true
+		}
+		if level == len(f.chain)-1 {
+			return cells, weights, level, false
+		}
+		f.near[level] = sphere.NoVertex
+	}
+	// The search of a map that is part of another starts from the cell of the other that holds the point, if the map
+	// has that cell. Without one to start from, it could stop at the wrong side of a gap in the map.
+	if cells, weights, at, ok = f.locate(p, level+1); !ok || at != level+1 {
+		return cells, weights, at, ok
+	}
+	start := mesh.Carried(cells[0])
+	if start == sphere.NoVertex {
+		return cells, weights, at, true
+	}
+	if own, ownWeights, found := mesh.Locate(p, start); found {
+		f.near[level] = own[0]
+		return own, ownWeights, level, true
+	}
+	return cells, weights, at, true
 }

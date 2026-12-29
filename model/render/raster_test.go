@@ -14,6 +14,7 @@ import (
 	"runtime"
 	"testing"
 
+	"github.com/richardwilkes/genesis/model/enums/overlay"
 	"github.com/richardwilkes/genesis/model/enums/style"
 	"github.com/richardwilkes/genesis/model/gen"
 	"github.com/richardwilkes/genesis/model/render"
@@ -105,4 +106,62 @@ func TestRaster(t *testing.T) {
 		runtime.GOMAXPROCS(previous)
 		c.Equal(img.Pix, alone.Pix, "%v", look)
 	}
+}
+
+// TestRasterOfPatch checks that a map that covers only part of the world is drawn from itself where it reaches and from
+// its parent's map elsewhere, and from its parent's alone in a style whose layers it lacks.
+func TestRasterOfPatch(t *testing.T) {
+	c := check.New(t)
+	s := spec.New("render", gen.Version)
+	s.World.MeshLevel.World = new(spec.MinWorldMeshLevel)
+	m, err := gen.NewAtlas(s).Node(t.Context(), "c1", nil)
+	c.NoError(err)
+	world := m.Parent
+	continent := &world.Continents[0]
+	view := render.Frame(continent.Center, math.Pi, 96)
+	projection := view.Projection
+	which := render.NewOverlays(overlay.Coastline, overlay.Rivers)
+	own := picture(t, m, &view, which)
+	parents := picture(t, world, &view, which)
+	// near reports whether the continent's map has any of the world's cells around a pixel, in which case the pixel
+	// may be drawn from it.
+	near := func(px, py int) bool {
+		for dy := -3; dy <= 3; dy++ {
+			for dx := -3; dx <= 3; dx++ {
+				p, ok := projection.Inverse(view.Plane(float64(px+dx)+0.5, float64(py+dy)+0.5))
+				if !ok {
+					continue
+				}
+				cells, _, _ := world.Mesh.Locate(p, 0)
+				for _, cell := range cells {
+					if m.Mesh.Carried(cell) != sphere.NoVertex {
+						return true
+					}
+				}
+			}
+		}
+		return false
+	}
+	var differ, beyond int
+	for py := range view.Height {
+		for px := range view.Width {
+			if own.NRGBAAt(px, py).A != parents.NRGBAAt(px, py).A {
+				t.Fatalf("pixel %d, %d is drawn in one picture and not in the other", px, py)
+			}
+			switch {
+			case own.NRGBAAt(px, py) != parents.NRGBAAt(px, py):
+				differ++
+				if !near(px, py) {
+					t.Fatalf("pixel %d, %d is beyond the continent's map, but is not drawn as the world's map has it", px, py)
+				}
+			case !near(px, py):
+				beyond++
+			}
+		}
+	}
+	c.True(differ > 0, "nothing was drawn from the continent's map")
+	c.True(beyond > 0, "the view shows nothing beyond the continent's map")
+
+	// The continent's map has no plates.
+	c.Equal(render.Raster(world, style.Plates, &view).Pix, render.Raster(m, style.Plates, &view).Pix)
 }

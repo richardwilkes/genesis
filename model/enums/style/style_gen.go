@@ -21,6 +21,7 @@ import (
 // Possible values.
 const (
 	Elevation Style = iota
+	Temperature
 	Plates
 )
 
@@ -36,6 +37,7 @@ const LastStyle Style = Plates
 // Styles holds all possible values.
 var Styles = []Style{
 	Elevation,
+	Temperature,
 	Plates,
 }
 
@@ -55,6 +57,8 @@ func (enum Style) Key() string {
 	switch enum {
 	case Elevation:
 		return "elevation"
+	case Temperature:
+		return "temperature"
 	case Plates:
 		return "plates"
 	default:
@@ -67,6 +71,8 @@ func (enum Style) String() string {
 	switch enum {
 	case Elevation:
 		return i18n.Text(`Elevation`)
+	case Temperature:
+		return i18n.Text(`Temperature`)
 	case Plates:
 		return i18n.Text(`Plates`)
 	default:

@@ -16,7 +16,6 @@ import (
 	"sync"
 
 	"github.com/richardwilkes/genesis/model/gen"
-	"github.com/richardwilkes/genesis/model/sphere"
 )
 
 // reliefExaggeration is how much steeper slopes are made for shading. A world map covers so much ground that its true
@@ -65,34 +64,9 @@ func hillshade(m *gen.Map) []float64 {
 	light := make([]float64, len(mesh.Pos))
 	cells := func(start, end int) {
 		for i := start; i < end; i++ {
-			p := mesh.Pos[i]
-			east := sphere.Vec3{Z: 1}.Cross(p)
-			if east.Length() < 1e-9 {
-				east = sphere.Vec3{Y: 1}
-			}
-			east = east.Normalize()
-			north := p.Cross(east)
-			// Fit a plane to the heights of the neighbors to find how steeply the ground rises to the east and north.
-			var ee, en, nn, eh, nh float64
-			for _, neighbor := range mesh.Neighbors(int32(i)) {
-				offset := mesh.Pos[neighbor].Sub(p)
-				e := offset.Dot(east)
-				n := offset.Dot(north)
-				rise := m.Elevation[neighbor] - m.Elevation[i]
-				ee += e * e
-				en += e * n
-				nn += n * n
-				eh += e * rise
-				nh += n * rise
-			}
-			det := ee*nn - en*en
-			if det == 0 {
-				light[i] = 1
-				continue
-			}
-			scale := reliefExaggeration / (6371000 * det)
-			slopeEast := (eh*nn - nh*en) * scale
-			slopeNorth := (nh*ee - eh*en) * scale
+			east, north := mesh.Gradient(m.Elevation, int32(i))
+			slopeEast := east * reliefExaggeration / 6371000
+			slopeNorth := north * reliefExaggeration / 6371000
 			// The dot product of the ground's normal with the direction of the sun, relative to that of level ground.
 			facing := (slopeEast*0.5 - slopeNorth*0.5 + math.Sqrt2/2) /
 				math.Sqrt(slopeEast*slopeEast+slopeNorth*slopeNorth+1) / (math.Sqrt2 / 2)

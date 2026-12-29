@@ -159,3 +159,75 @@ func TestElevation(t *testing.T) {
 		})
 	}
 }
+
+func TestTemperature(t *testing.T) {
+	c := check.New(t)
+	s := smallWorld("temperature")
+	m := generateThrough(t, s, "temperature")
+	mesh := m.Mesh
+	latitude := func(cell int) float64 { return math.Asin(mesh.Pos[cell].Z) * 180 / math.Pi }
+	// average returns the area-weighted average of a value over the cells that match.
+	average := func(value func(cell int) float64, match func(cell int) bool) float64 {
+		var sum, area float64
+		for i := range mesh.Pos {
+			if match(i) {
+				sum += value(i) * mesh.Area[i]
+				area += mesh.Area[i]
+			}
+		}
+		if area == 0 {
+			t.Fatal("no cells matched")
+		}
+		return sum / area
+	}
+	mean := func(cell int) float64 { return m.MeanTemperature[cell] }
+	swing := func(cell int) float64 { return m.Temperature[Summer][cell] - m.Temperature[Winter][cell] }
+	sea := func(cell int) bool { return m.Elevation[cell] < 0 }
+
+	// The equator is hot and the poles are freezing.
+	tropics := average(mean, func(cell int) bool { return sea(cell) && math.Abs(latitude(cell)) < 10 })
+	polar := average(mean, func(cell int) bool { return sea(cell) && math.Abs(latitude(cell)) > 75 })
+	c.True(tropics > 24 && tropics < 31, "the tropical sea averages %v", tropics)
+	c.True(polar < -5, "the polar sea averages %v", polar)
+
+	// Summer is the warm season in the north and the cold one in the south, and the seasons swing further on land.
+	northLand := average(swing, func(cell int) bool { return !sea(cell) && latitude(cell) > 35 && latitude(cell) < 65 })
+	northSea := average(swing, func(cell int) bool { return sea(cell) && latitude(cell) > 35 && latitude(cell) < 65 })
+	southSea := average(swing, func(cell int) bool { return sea(cell) && latitude(cell) < -35 && latitude(cell) > -65 })
+	c.True(northSea > 2 && southSea < -2, "the seas swing %v in the north and %v in the south", northSea, southSea)
+	c.True(northLand > 1.5*northSea, "the land swings %v and the sea %v", northLand, northSea)
+
+	// High ground is colder than low ground at the same latitude.
+	high := average(mean, func(cell int) bool { return m.Elevation[cell] > 2000 && math.Abs(latitude(cell)) < 40 })
+	low := average(mean, func(cell int) bool {
+		return !sea(cell) && m.Elevation[cell] < 500 && math.Abs(latitude(cell)) < 40
+	})
+	c.True(high < low-8, "high ground averages %v and low ground %v", high, low)
+
+	for i := range mesh.Pos {
+		total := 0.0
+		for season := range m.Temperature {
+			total += m.Temperature[season][i]
+		}
+		if math.Abs(total/SeasonCount-m.MeanTemperature[i]) > 1e-9 {
+			t.Fatalf("the mean temperature of cell %d is not the average of its seasons", i)
+		}
+	}
+
+	// A warmer planet is warmer everywhere by the same amount, and a planet with no tilt has no seasons.
+	s.World.TempOffsetC = new(5.0)
+	s.World.AxialTiltDeg = new(0.0)
+	changed := generateThrough(t, s, "temperature")
+	for i := range mesh.Pos {
+		if changed.Temperature[Winter][i] != changed.Temperature[Summer][i] {
+			t.Fatalf("cell %d has seasons without a tilt", i)
+		}
+	}
+	s.World.AxialTiltDeg = nil
+	changed = generateThrough(t, s, "temperature")
+	for i := range mesh.Pos {
+		if math.Abs(changed.MeanTemperature[i]-m.MeanTemperature[i]-5) > 1e-9 {
+			t.Fatalf("cell %d is %v warmer", i, changed.MeanTemperature[i]-m.MeanTemperature[i])
+		}
+	}
+}

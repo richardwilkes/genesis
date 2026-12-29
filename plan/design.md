@@ -121,7 +121,7 @@ Per-node overrides to start: `name`, `reroll`, and (regions, from phase 5) settl
    and boundaries classed convergent, divergent or transform from relative motion.
 2. Elevation: crust base level + uplift and trenches by distance from each boundary type + warped fBm + hotspots. Sea
    level is set by percentile to hit `ocean_fraction`, followed by a light erosion pass.
-3. Climate, computed per season and then averaged:
+3. Climate, computed for four seasons and then averaged, as three stages:
    - temperature from latitude, tilt, elevation lapse and distance to sea;
    - prevailing winds from the three-cell circulation model with seasonally shifting pressure belts;
    - precipitation by carrying moisture downwind over the mesh, with orographic rain and rain shadow.

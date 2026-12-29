@@ -43,7 +43,21 @@ type Map struct {
 	Closing []float64
 	// Elevation holds the height of each cell above sea level, in meters. It is negative under the sea.
 	Elevation []float64
+	// Temperature holds each cell's average air temperature in each season, in degrees Celsius.
+	Temperature [SeasonCount][]float64
+	// MeanTemperature holds each cell's average air temperature over the year, in degrees Celsius.
+	MeanTemperature []float64
 }
+
+// The seasons climate is worked out for, named for what the northern hemisphere has. The southern hemisphere has the
+// opposite season at the same time.
+const (
+	Winter = iota
+	Spring
+	Summer
+	Autumn
+	SeasonCount
+)
 
 // Plate is one tectonic plate, a rigid piece of the planet's surface that turns about a pole of its own.
 type Plate struct {

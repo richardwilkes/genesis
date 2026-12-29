@@ -18,7 +18,7 @@ Each task is one commit. Rendering comes early in the order so that every later 
 - [x] The `-render` run mode, registered through `runmode.Factories`.
 - [x] Elevation stage: crust base level, boundary uplift and trenches, warped fBm, hotspots, sea level by percentile,
       light erosion. Add the elevation style with hillshade.
-- [ ] Climate: temperature per season. Add the temperature style.
+- [x] Climate: temperature per season. Add the temperature style.
 - [ ] Climate: prevailing winds per season.
 - [ ] Climate: precipitation per season, with orographic rain and rain shadow. Add the precipitation style.
 - [ ] Hydrology stage: depression filling, flow, accumulation, rivers, lakes.

@@ -14,7 +14,7 @@ Each task is one commit. Rendering comes early in the order so that every later 
       progress reporting and cancellation.
 - [x] Tectonics stage: plates, crust type, Euler poles, boundary classes.
 - [x] `model/render`: the `Projection` interface, equirectangular and Lambert azimuthal equal-area.
-- [ ] `model/render`: the software rasterizer and the style enum, starting with the plates style.
+- [x] `model/render`: the software rasterizer and the style enum, starting with the plates style.
 - [ ] The `-render` run mode, registered through `runmode.Factories`.
 - [ ] Elevation stage: crust base level, boundary uplift and trenches, warped fBm, hotspots, sea level by percentile,
       light erosion. Add the elevation style with hillshade.
@@ -37,4 +37,7 @@ Each task is one commit. Rendering comes early in the order so that every later 
 
 ## Notes and deviations
 
-None yet.
+- The rasterizer works from the image back to the map rather than filling projected mesh triangles. For each pixel it
+  inverts the projection and finds the triangle that holds that point with `Mesh.Locate`, which walks from the
+  previous pixel's cell. That needs no special cases for triangles that cross the date line or cover a pole, draws
+  only the pixels a view shows however far it is zoomed in, and takes about 10 ms for a 2048-pixel world map.

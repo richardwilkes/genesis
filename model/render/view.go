@@ -1,0 +1,48 @@
+// Copyright (c) 2026 by Richard A. Wilkes. All rights reserved.
+//
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, version 2.0. If a copy of the MPL was not distributed with
+// this file, You can obtain one at http://mozilla.org/MPL/2.0/.
+//
+// This Source Code Form is "Incompatible With Secondary Licenses", as
+// defined by the Mozilla Public License, version 2.0.
+
+package render
+
+// View says which part of a projection's plane an image shows.
+type View struct {
+	// Projection maps the sphere onto the plane.
+	Projection Projection
+	// X and Y are the position on the plane shown at the center of the image.
+	X float64
+	Y float64
+	// Scale is the number of pixels a distance of 1 on the plane covers.
+	Scale float64
+	// Width and Height are the size of the image, in pixels.
+	Width  int
+	Height int
+}
+
+// Fit returns the view that shows all of the projected sphere in an image no larger than the given size. The image
+// takes the shape of the projection's extent, so one of its sides may be shorter than asked for.
+func Fit(projection Projection, width, height int) View {
+	halfWidth, halfHeight := projection.Extent()
+	scale := min(float64(width)/(2*halfWidth), float64(height)/(2*halfHeight))
+	return View{
+		Projection: projection,
+		Scale:      scale,
+		Width:      max(int(2*halfWidth*scale+0.5), 1),
+		Height:     max(int(2*halfHeight*scale+0.5), 1),
+	}
+}
+
+// Plane returns the position on the plane shown at a position in the image. Pixel (0, 0) covers the image positions
+// from (0, 0) to (1, 1), so its center is at (0.5, 0.5).
+func (v *View) Plane(px, py float64) (x, y float64) {
+	return v.X + (px-float64(v.Width)/2)/v.Scale, v.Y - (py-float64(v.Height)/2)/v.Scale
+}
+
+// Pixel returns the position in the image that shows a position on the plane.
+func (v *View) Pixel(x, y float64) (px, py float64) {
+	return (x-v.X)*v.Scale + float64(v.Width)/2, (v.Y-y)*v.Scale + float64(v.Height)/2
+}

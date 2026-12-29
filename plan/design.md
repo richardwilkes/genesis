@@ -147,7 +147,8 @@ backlog.
 
 - A `Projection` interface with forward and inverse: equirectangular for the world, Lambert azimuthal equal-area for
   continents and regions.
-- Base layer: an own software rasterizer fills projected mesh triangles into an RGBA buffer, with continuous values
+- Base layer: an own software rasterizer fills an RGBA buffer pixel by pixel. It inverts the projection, finds the mesh
+  triangle that holds the point by walking from the previous pixel's cell, and colors it with continuous values
   interpolated, the coastline at the interpolated sea-level contour, and hillshade. Outside a patch it falls back to
   the parent map, so a continent is never drawn in a void.
 - Overlays are drawn as paths on a `*unison.Canvas`: rivers by flux, graticule, borders, and later roads, markers and

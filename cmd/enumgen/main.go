@@ -68,6 +68,14 @@ var allEnums = []*enumInfo{
 		},
 	},
 	{
+		Pkg:  "model/enums/style",
+		Name: "style",
+		Desc: "identifies what a rendered map shows",
+		Values: []*enumValue{
+			{Key: "plates"},
+		},
+	},
+	{
 		Pkg:  "model/enums/level",
 		Name: "level",
 		Desc: "identifies a level of the world → continent → region → settlement hierarchy",

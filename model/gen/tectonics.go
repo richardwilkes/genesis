@@ -42,9 +42,8 @@ func tectonics(ctx *StageCtx) error {
 	for i, origin := range plateOrigins(mesh, count, &rnd) {
 		r := ctx.Seed.Derive("plate").DeriveN(uint64(i)).Rand()
 		m.Plates[i] = Plate{Pole: randomDirection(&r), Spin: 0.1 + float64(0.9*r.Float64()), Origin: origin}
-		// Squaring the draw makes most plates slow to grow and a few fast, for a mix of sizes.
-		u := r.Float64()
-		rates[i] = 0.5 + float64(1.5*u*u)
+		// A modest spread of growth rates gives a mix of sizes without letting one plate engulf its neighbors.
+		rates[i] = 0.7 + float64(0.7*r.Float64())
 		scores[i] = float64(2*r.Float64()) - 1
 	}
 	growPlates(ctx, rates)
@@ -101,13 +100,13 @@ func growPlates(ctx *StageCtx, rates []float64) {
 	m := ctx.Map
 	mesh := m.Mesh
 	rough := noise.New(ctx.Seed.Derive("growth"))
-	fractal := noise.Fractal{Octaves: 4, Frequency: 2.5, Lacunarity: 2, Gain: 0.5}
+	fractal := noise.Fractal{Octaves: 5, Frequency: 1.8, Lacunarity: 2.1, Gain: 0.55}
 	resistance := make([]float64, len(mesh.Pos))
 	parallel(len(resistance), func(start, end int) {
 		for i := start; i < end; i++ {
 			p := mesh.Pos[i]
-			t := min(max(0.5+0.7*rough.FBM(fractal, p.X, p.Y, p.Z), 0), 1)
-			resistance[i] = 0.6 + 3.4*t*t
+			t := min(max(0.5+0.9*rough.FBM(fractal, p.X, p.Y, p.Z), 0), 1)
+			resistance[i] = 0.4 + 6*t*t*t
 		}
 	})
 	m.Plate = make([]int32, len(mesh.Pos))
@@ -148,27 +147,47 @@ func classifyBoundaries(m *Map) []int32 {
 		for i := start; i < end; i++ {
 			cell := int32(i)
 			mine := &m.Plates[m.Plate[cell]]
-			var closing, shear float64
-			var edges int
+			// The plate across the boundary is the one most of the bordering cells are on, or the lowest of those.
+			other := int32(-1)
+			most := 0
 			for _, neighbor := range mesh.Neighbors(cell) {
-				if m.Plate[neighbor] == m.Plate[cell] {
+				candidate := m.Plate[neighbor]
+				if candidate == m.Plate[cell] {
 					continue
 				}
-				// Compare the two plates' motion where they meet, along the line from this cell to the other.
-				at := mesh.Pos[cell].Add(mesh.Pos[neighbor]).Normalize()
-				across := mesh.Pos[neighbor].Sub(mesh.Pos[cell])
-				across = across.Sub(at.Scale(across.Dot(at))).Normalize()
-				relative := mine.Velocity(at).Sub(m.Plates[m.Plate[neighbor]].Velocity(at))
-				toward := relative.Dot(across)
-				closing += toward
-				shear += relative.Sub(across.Scale(toward)).Length()
-				edges++
+				n := 0
+				for _, again := range mesh.Neighbors(cell) {
+					if m.Plate[again] == candidate {
+						n++
+					}
+				}
+				if n > most || (n == most && candidate < other) {
+					other = candidate
+					most = n
+				}
 			}
-			if edges == 0 {
+			if other < 0 {
 				continue
 			}
-			closing /= float64(edges)
-			shear /= float64(edges)
+			// The way across the boundary is judged from the cells two steps around, pulled toward those on the
+			// other plate and away from those on this one, which evens out the zigzag of the boundary itself.
+			at := mesh.Pos[cell]
+			var across sphere.Vec3
+			for _, neighbor := range mesh.Neighbors(cell) {
+				across = across.Add(pull(m, cell, neighbor, other))
+				for _, beyond := range mesh.Neighbors(neighbor) {
+					across = across.Add(pull(m, cell, beyond, other))
+				}
+			}
+			across = across.Sub(at.Scale(across.Dot(at)))
+			if across.Length() < 1e-12 {
+				m.Boundary[cell] = boundary.Transform
+				continue
+			}
+			across = across.Normalize()
+			relative := mine.Velocity(at).Sub(m.Plates[other].Velocity(at))
+			closing := relative.Dot(across)
+			shear := relative.Sub(across.Scale(closing)).Length()
 			m.Closing[cell] = closing / fastest
 			switch limit := boundaryShare * math.Hypot(closing, shear); {
 			case closing > limit:
@@ -187,6 +206,19 @@ func classifyBoundaries(m *Map) []int32 {
 		}
 	}
 	return edge
+}
+
+// pull returns the offset from one cell to another, reversed if the other is on the same plate and zero if it is on
+// neither that plate nor the one named.
+func pull(m *Map, from, to, other int32) sphere.Vec3 {
+	switch m.Plate[to] {
+	case other:
+		return m.Mesh.Pos[to].Sub(m.Mesh.Pos[from])
+	case m.Plate[from]:
+		return m.Mesh.Pos[from].Sub(m.Mesh.Pos[to])
+	default:
+		return sphere.Vec3{}
+	}
 }
 
 // formCrust decides where the continental crust is. Each plate has a score for how continental it is, noise makes the
@@ -208,7 +240,7 @@ func formCrust(ctx *StageCtx, scores []float64, edge []int32) {
 	fromEdge, _ := distanceFrom(mesh, edge)
 	shape := noise.New(ctx.Seed.Derive("crust"))
 	warp := noise.Fractal{Octaves: 3, Frequency: 1.5, Lacunarity: 2, Gain: 0.5}
-	fractal := noise.Fractal{Octaves: 5, Frequency: 1.7, Lacunarity: 2, Gain: 0.55}
+	fractal := noise.Fractal{Octaves: 6, Frequency: 1.1, Lacunarity: 2, Gain: 0.55}
 	m.Crust = make([]float64, len(mesh.Pos))
 	parallel(len(mesh.Pos), func(start, end int) {
 		for i := start; i < end; i++ {
@@ -223,8 +255,8 @@ func formCrust(ctx *StageCtx, scores []float64, edge []int32) {
 				trailing = 0.5 - 0.5*velocity.Normalize().Dot(outward.Normalize())
 			}
 			x, y, z := shape.Warp(warp, 0.25, p.X, p.Y, p.Z)
-			m.Crust[i] = scores[plate] - 1.6*trailing*(1-smoothstep(fromEdge[i]/marginReach)) +
-				0.8*shape.FBM(fractal, x, y, z)
+			m.Crust[i] = 0.45*scores[plate] - 0.9*trailing*(1-smoothstep(fromEdge[i]/marginReach)) +
+				shape.FBM(fractal, x, y, z)
 		}
 	})
 	level := levelAbove(mesh, m.Crust, min((1-m.Params.OceanFraction)*crustPerLand, 1))

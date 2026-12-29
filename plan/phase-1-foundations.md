@@ -18,7 +18,7 @@ Each task is one commit and includes the tests named for its package in the desi
 - [x] `model/noise`: seeded 3D simplex noise, fBm, ridged noise and domain warp, with kernels written so FMA fusion
       cannot change results.
 - [x] `model/sphere`: `Vec3`, lat/long conversion and great-circle distance.
-- [ ] `model/sphere`: the icosphere at a given level, with vertex IDs, neighbor lists, triangles and cell areas.
+- [x] `model/sphere`: the icosphere at a given level, with vertex IDs, neighbor lists, triangles and cell areas.
 - [ ] `model/sphere`: patch refinement. A set of parent cells plus a halo ring is subdivided further, and each new
       vertex records the parent edge it came from.
 - [ ] `model/spec`: `Spec`, world parameters with defaults and resolution from the seed, node overrides by path,
@@ -40,5 +40,13 @@ Each task is one commit and includes the tests named for its package in the desi
 - `seed.Derive` takes names only, and `seed.DeriveN` takes a number, instead of one `Derive(parts...)` over mixed
   types. Both are type-checked and neither allocates, which matters for per-vertex streams. A node's seed is
   `parent.Derive(id).DeriveN(reroll)`. The generator is SplitMix64.
+- Go fuses a multiply into an add wherever the source allows it, including across statements and after rewriting `2*x`
+  as `x+x`, so writing kernels to avoid it by eye was not reliable. `model/fmatest` compiles a package for arm64 and
+  fails its test if a fused instruction was emitted. `noise`, `seed` and `sphere` all pass it, so noise values, random
+  draws and vertex positions are bit-identical on every architecture; only the normal distribution (`math.Log`) and
+  the trigonometry behind latitude, longitude, angles and areas are not.
 - Noise gradients come from a hash of the lattice point rather than a permutation table, so the pattern never repeats
   however high the frequency, and each octave has its own lattice.
+- The icosahedron is oriented with a vertex at each pole, which puts two of the twelve pentagons under the ice caps. A
+  finer sphere starts with the vertices of a coarser one, so a cell's index survives a change of level as well as its
+  ID.

@@ -54,6 +54,8 @@ Repository conventions follow GCS:
   on a mismatch.
 - Guarantee: same spec + same `gen.Version` + same CPU architecture ⇒ identical output. Cross-architecture identity is
   best effort, because FMA fusion and the assembly `math.Exp` differ by an ulp between arm64 and amd64.
+- `seed`, `noise` and `sphere` go further and are bit-identical on every architecture, apart from normal draws and
+  trigonometry. Each has a test, built on `model/fmatest`, that fails if the compiler fused a multiply into an add.
 
 ## Spec and overrides
 
@@ -97,6 +99,7 @@ Per-node overrides to start: `name`, `reroll`, and (regions) settlements to add,
   and there is no floating-point triangulation to go wrong.
 - A vertex ID is a 64-bit hash of its two parent vertex IDs, and the 12 base vertices are 0–11. An ID and its position
   are therefore the same no matter which patch produced them.
+- The icosahedron has a vertex at each pole. A cell's area is a third of each triangle around its vertex.
 - A child node's map is a patch: its parent cells plus a halo ring, subdivided three more levels. Parent vertices keep
   their parent values exactly. New vertices get interpolated parent values plus detail noise evaluated at their 3D
   position and band-limited to that level. Neighboring patches therefore agree on shared borders before local

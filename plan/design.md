@@ -206,6 +206,7 @@ backlog.
   interpolated, the coastline at the interpolated sea-level contour, and hillshade. Outside a patch it falls back to
   the parent map, so a continent is never drawn in a void, and so do the overlays. A style whose layers a node's map
   lacks, such as the plates, is drawn from the nearest map above it that has them.
+- A region's roads are drawn in three widths, and its settlements in place of the continent's cities that are in it.
 - Overlays are drawn as paths on a `*unison.Canvas`: rivers by flux, the coastline, the graticule, the borders of a
   continent's regions as dashed lines, and its cities as marks with their names, largest first, wherever a name fits
   without covering another. Roads come later. A view carries the density of the display it is for, which sizes what

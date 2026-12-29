@@ -34,7 +34,7 @@ See [design.md](design.md): "Continent and region stages" and "Spec and override
 - [x] `model/spec` and `model/gen`: settlement overrides: add one at a place, remove one and rename one.
 - [x] `model/gen`: names for the settlements and for the lakes and rivers that the continent's map lacks.
 - [x] `model/gen`: roads between settlements by least-cost path, in classes.
-- [ ] `model/render`: overlays for the roads and for the settlements and their names.
+- [x] `model/render`: overlays for the roads and for the settlements and their names.
 - [ ] `ux`: a region's tab generates its own map, with progress and cancel, and shows it. The readout names the
       settlement under the mouse. Only the regions that are open keep their maps.
 - [ ] `ux`: settlements in the navigator and the inspector, where one can be added, removed and renamed.
@@ -98,5 +98,10 @@ one region afresh leaves the others as they were.
 - Roads stop at the settlements of their own region. Nothing yet joins a region's roads to the next region's, which
   needs the continent to say where the highways between its cities cross from one region to the next. It is in the
   backlog.
+- There is a new overlay for the roads, which is on unless turned off, and none for the settlements: the overlay for
+  the cities marks a region's settlements where a region's own map is drawn, in place of the cities that the
+  continent's map has there, and the continent's cities around it. A town has a smaller mark than a city and a
+  village a smaller one still, with its name in smaller letters.
+- The lesser roads are drawn first, so that where roads share the way the busiest shows.
 - The relief shading of a region is rougher than that of the continent's map around it, since the same slopes are
   seen closer. It is left for the visual review.

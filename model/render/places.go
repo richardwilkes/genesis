@@ -10,9 +10,12 @@
 package render
 
 import (
+	"cmp"
 	"math"
 	"slices"
 
+	"github.com/richardwilkes/genesis/model/enums/road"
+	"github.com/richardwilkes/genesis/model/enums/settlement"
 	"github.com/richardwilkes/genesis/model/gen"
 	"github.com/richardwilkes/genesis/model/sphere"
 	"github.com/richardwilkes/toolbox/v3/geom"
@@ -31,8 +34,14 @@ const (
 	borderWidth = 1.4
 	borderDash  = 5
 	borderGap   = 3
-	// borderPasses is how many times each point of a border is moved toward the two beside it.
+	// borderPasses is how many times each point of a border is moved toward the two beside it, and roadPasses how
+	// many times each point of a road is.
 	borderPasses = 4
+	roadPasses   = 2
+	// A highway is a line roadHighway wide, a road one roadRoad wide and a track one roadTrack wide.
+	roadHighway = 1.7
+	roadRoad    = 1.2
+	roadTrack   = 0.7
 	// cityRadius is the radius of the mark of a city of fewer than cityLarger people. The mark of one with that many
 	// is cityRadiusStep larger, and so again for each cityGrowth times as many, as far as cityRadiusLimit.
 	cityRadius      = 2.2
@@ -44,15 +53,23 @@ const (
 	// city whose mark would come nearer than that to the mark of a larger one is left out.
 	cityOutline = 1.1
 	citySpace   = 2
+	// townRadius and villageRadius are the radii of the marks of a town and of a village, and villageOutline the
+	// width of the line around a village's.
+	townRadius     = 1.8
+	villageRadius  = 1.2
+	villageOutline = 0.8
 	// labelSize is the size of the letters of a name, labelHalo the width of the pale edge that sets them off from the
 	// map, and labelGap the space between a mark and its name.
 	labelSize = 9
 	labelHalo = 2.4
 	labelGap  = 2
+	// villageLabel is the size of the letters of the name of a village.
+	villageLabel = 7.5
 )
 
 var (
 	borderColor = unison.ARGB(0.85, 96, 22, 44)
+	roadColor   = unison.RGB(104, 58, 30)
 	cityColor   = unison.RGB(30, 26, 26)
 	cityFill    = unison.RGB(250, 246, 236)
 	labelColor  = unison.RGB(26, 24, 24)
@@ -84,32 +101,7 @@ func drawRegions(canvas *unison.Canvas, m *gen.Map, view *View) {
 	path := unison.NewPath()
 	var line []spot
 	for _, border := range regionBorders(m) {
-		line = line[:0]
-		for _, p := range border {
-			line = append(line, spots.spot(p))
-		}
-		// The line bends around each point on its way from the middle of one step to the middle of the next, which
-		// rounds off the corners that following the edges of the cells gives it.
-		last := len(line) - 1
-		for k := range last {
-			if !spots.joined(line[k], line[k+1]) {
-				continue
-			}
-			middle := line[k].at.Add(line[k+1].at).Mul(0.5)
-			switch {
-			case k == 0:
-				path.MoveTo(line[0].at)
-				path.LineTo(middle)
-			case spots.joined(line[k-1], line[k]):
-				path.QuadTo(line[k].at, middle)
-			default:
-				path.MoveTo(line[k].at)
-				path.LineTo(middle)
-			}
-			if k+1 == last {
-				path.LineTo(line[last].at)
-			}
-		}
+		line = spots.trace(path, border, line)
 	}
 	size, _ := placeSize(view)
 	dash := unison.NewPath()
@@ -194,7 +186,7 @@ func traceBorders(m *gen.Map) [][]sphere.Vec3 {
 			}
 			from, way = to, 1-back
 		}
-		lines = append(lines, soften(line))
+		lines = append(lines, soften(line, borderPasses))
 	}
 	for _, loops := range []bool{false, true} {
 		// Once every line with an end has been followed, what is left goes around and meets itself.
@@ -212,13 +204,14 @@ func traceBorders(m *gen.Map) [][]sphere.Vec3 {
 	return lines
 }
 
-// soften returns a line with the turns it makes from one cell to the next evened out. The ends of a line stay where
-// they are, so that the lines that meet there still do, unless it is a loop.
-func soften(line []sphere.Vec3) []sphere.Vec3 {
+// soften returns a line with the turns it makes from one cell to the next evened out, by moving each of its points
+// toward the two beside it the given number of times. The ends of a line stay where they are, so that the lines that
+// meet there still do, unless it is a loop.
+func soften(line []sphere.Vec3, passes int) []sphere.Vec3 {
 	last := len(line) - 1
 	loop := line[0] == line[last]
 	next := make([]sphere.Vec3, len(line))
-	for range borderPasses {
+	for range passes {
 		next[0], next[last] = line[0], line[last]
 		if loop && last > 2 {
 			next[0] = line[last-1].Add(line[0].Scale(2)).Add(line[1]).Normalize()
@@ -232,50 +225,157 @@ func soften(line []sphere.Vec3) []sphere.Vec3 {
 	return line
 }
 
-// drawCities marks a continent's cities, larger the more people they have, and names them, the largest first. A city
-// whose mark there is no room for is left out, as is a name that there is no room for.
+// trace adds a line through the given points of the unit sphere to a path, as far as the view shows it. The line bends
+// around each point on its way from the middle of one step to the middle of the next, which rounds off the corners
+// that following the cells of a mesh gives it. scratch is used to work in and returned for the next call.
+func (s *spotter) trace(path *unison.Path, points []sphere.Vec3, scratch []spot) []spot {
+	line := scratch[:0]
+	for _, p := range points {
+		line = append(line, s.spot(p))
+	}
+	last := len(line) - 1
+	for k := range last {
+		if !s.joined(line[k], line[k+1]) {
+			continue
+		}
+		middle := line[k].at.Add(line[k+1].at).Mul(0.5)
+		switch {
+		case k == 0:
+			path.MoveTo(line[0].at)
+			path.LineTo(middle)
+		case s.joined(line[k-1], line[k]):
+			path.QuadTo(line[k].at, middle)
+		default:
+			path.MoveTo(line[k].at)
+			path.LineTo(middle)
+		}
+		if k+1 == last {
+			path.LineTo(line[last].at)
+		}
+	}
+	return line
+}
+
+// drawRoads draws a region's roads, the wider the more of a road each is, with the lesser ones beneath.
+func drawRoads(canvas *unison.Canvas, m *gen.Map, view *View) {
+	if len(m.Roads) == 0 {
+		return
+	}
+	size, _ := placeSize(view)
+	spots := newSpotter(view)
+	lines := roadLines(m)
+	var scratch []spot
+	for kind, width := range [...]float64{road.Track: roadTrack, road.Road: roadRoad, road.Highway: roadHighway} {
+		path := unison.NewPath()
+		for i := range m.Roads {
+			if int(m.Roads[i].Kind) == kind {
+				scratch = spots.trace(path, lines[i], scratch)
+			}
+		}
+		canvas.DrawPath(path, strokePaint(roadColor, width*float64(size)))
+	}
+}
+
+// place is somewhere that people live, as the cities overlay shows it.
+type place struct {
+	name   string
+	at     sphere.Vec3
+	people int
+	kind   settlement.Kind
+}
+
+// placesOf returns the places that the cities overlay marks on a map, the largest first: a continent's cities, and
+// the settlements of a region in place of those of its cities that are in it.
+func placesOf(m *gen.Map) []place {
+	var places []place
+	for i := range m.Settlements {
+		one := &m.Settlements[i]
+		places = append(places, place{name: one.Name, at: m.Mesh.Pos[one.Cell], people: one.Population, kind: one.Kind})
+	}
+	if continent := placed(m); continent != nil {
+		// The cities of a region that has its own map drawn are among its settlements.
+		within := gen.None
+		if continent == m.Parent && len(m.Settlements) != 0 {
+			within = slices.IndexFunc(continent.Regions, func(region gen.Region) bool { return region.ID == m.Path.ID() })
+		}
+		for i := range continent.Cities {
+			if city := &continent.Cities[i]; int(city.Region) != within {
+				places = append(places, place{
+					name:   city.Name,
+					at:     continent.Mesh.Pos[city.Cell],
+					people: city.Population,
+					kind:   settlement.City,
+				})
+			}
+		}
+	}
+	slices.SortStableFunc(places, func(a, b place) int { return cmp.Compare(b.people, a.people) })
+	return places
+}
+
+// drawCities marks the places where people live, larger the more of them there are, and names them, the largest
+// first. A place whose mark there is no room for is left out, as is a name that there is no room for.
 func drawCities(canvas *unison.Canvas, m *gen.Map, view *View) {
-	if m = placed(m); m == nil || len(m.Cities) == 0 {
+	places := placesOf(m)
+	if len(places) == 0 {
 		return
 	}
 	_, size := placeSize(view)
 	spots := newSpotter(view)
-	font := unison.LabelFont.Face().Font(labelSize * size)
-	height := font.LineHeight()
+	fonts := [...]unison.Font{
+		settlement.Village: unison.LabelFont.Face().Font(villageLabel * size),
+		settlement.Town:    unison.LabelFont.Face().Font(labelSize * size),
+		settlement.City:    unison.LabelFont.Face().Font(labelSize * size),
+	}
 	type mark struct {
 		name   string
 		at     geom.Point
 		radius float32
+		kind   settlement.Kind
 	}
 	var marks []mark
 	// taken holds the parts of the image that a name may not cover.
 	var taken []geom.Rect
-	for i := range m.Cities {
-		city := &m.Cities[i]
-		at := spots.spot(m.Mesh.Pos[city.Cell])
+	for i := range places {
+		one := &places[i]
+		at := spots.spot(one.at)
 		if !at.shown || at.at.X < 0 || at.at.Y < 0 || at.at.X > float32(view.Width) || at.at.Y > float32(view.Height) {
 			continue
 		}
-		radius := float32(cityRadius)
-		for people := city.Population; people >= cityLarger; people /= cityGrowth {
-			radius += cityRadiusStep
+		var radius float32
+		switch one.kind {
+		case settlement.Village:
+			radius = villageRadius
+		case settlement.Town:
+			radius = townRadius
+		default:
+			radius = cityRadius
+			for people := one.people; people >= cityLarger; people /= cityGrowth {
+				radius += cityRadiusStep
+			}
+			radius = min(radius, cityRadiusLimit)
 		}
-		radius = min(radius, cityRadiusLimit) * size
+		radius *= size
 		if slices.ContainsFunc(marks, func(other mark) bool {
 			apart := at.at.Sub(other.at)
 			return math.Hypot(float64(apart.X), float64(apart.Y)) < float64(radius+other.radius+citySpace*size)
 		}) {
 			continue
 		}
-		marks = append(marks, mark{name: city.Name, at: at.at, radius: radius})
+		marks = append(marks, mark{name: one.name, at: at.at, radius: radius, kind: one.kind})
 		taken = append(taken, geom.NewRect(at.at.X-radius, at.at.Y-radius, 2*radius, 2*radius))
 	}
 	fill := unison.NewPaint()
 	fill.SetColor(cityFill)
 	outline := strokePaint(cityColor, cityOutline*float64(size))
+	thin := strokePaint(cityColor, villageOutline*float64(size))
 	for i := range marks {
 		canvas.DrawCircle(marks[i].at, marks[i].radius, fill)
-		canvas.DrawCircle(marks[i].at, marks[i].radius, outline)
+		if marks[i].kind == settlement.Village {
+			canvas.DrawCircle(marks[i].at, marks[i].radius, thin)
+		} else {
+			canvas.DrawCircle(marks[i].at, marks[i].radius, outline)
+		}
 	}
 	halo := strokePaint(haloColor, labelHalo*float64(size))
 	ink := unison.NewPaint()
@@ -287,6 +387,8 @@ func drawCities(canvas *unison.Canvas, m *gen.Map, view *View) {
 		}
 		// A name goes to the right of its mark if there is room for it there, and failing that to the left of it,
 		// above it or below it.
+		font := fonts[one.kind]
+		height := font.LineHeight()
 		width := font.SimpleWidth(one.name)
 		reach := one.radius + labelGap*size
 		for _, corner := range []geom.Point{

@@ -25,10 +25,12 @@ type shading struct {
 	lakes      []float64
 	covers     []bool
 	borders    [][]sphere.Vec3
+	roads      [][]sphere.Vec3
 	lightOnce  sync.Once
 	lakesOnce  sync.Once
 	coverOnce  sync.Once
 	borderOnce sync.Once
+	roadOnce   sync.Once
 }
 
 var (
@@ -108,4 +110,21 @@ func coveredBy(m *gen.Map) func(a, b, c int32) bool {
 	return func(a, b, c int32) bool {
 		return covers[a] || covers[b] || (c != sphere.NoVertex && covers[c])
 	}
+}
+
+// roadLines returns the line of each of a region's roads, as the points of the unit sphere it passes through, with
+// the turns it makes from one cell to the next evened out.
+func roadLines(m *gen.Map) [][]sphere.Vec3 {
+	s := shadingOf(m)
+	s.roadOnce.Do(func() {
+		s.roads = make([][]sphere.Vec3, len(m.Roads))
+		for i := range m.Roads {
+			line := make([]sphere.Vec3, len(m.Roads[i].Cells))
+			for k, cell := range m.Roads[i].Cells {
+				line[k] = m.Mesh.Pos[cell]
+			}
+			s.roads[i] = soften(line, roadPasses)
+		}
+	})
+	return s.roads
 }

@@ -94,6 +94,9 @@ func DrawOverlays(canvas *unison.Canvas, m *gen.Map, view *View, which Overlays)
 	if which.Has(overlay.Regions) {
 		drawRegions(canvas, m, view)
 	}
+	if which.Has(overlay.Roads) {
+		drawRoads(canvas, m, view)
+	}
 	if which.Has(overlay.Cities) {
 		drawCities(canvas, m, view)
 	}

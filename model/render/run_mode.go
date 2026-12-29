@@ -40,7 +40,7 @@ func init() {
 const frameMargin = 1.08
 
 // DefaultOverlays holds the keys of the overlays the render run mode draws unless told otherwise.
-const DefaultOverlays = "rivers,coastline,regions,cities"
+const DefaultOverlays = "rivers,coastline,regions,roads,cities"
 
 // Options says what the render run mode is to draw.
 type Options struct {

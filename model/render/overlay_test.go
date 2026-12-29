@@ -327,3 +327,89 @@ func TestContinentOverlays(t *testing.T) {
 	c.True(float64(wider) > 1.3*float64(len(borders)), "%d pixels of borders, and %d at twice the density", len(borders),
 		wider)
 }
+
+func TestRegionOverlays(t *testing.T) {
+	c := check.New(t)
+	s := spec.New("render", gen.Version)
+	s.World.MeshLevel.World = new(spec.MinWorldMeshLevel)
+	atlas := gen.NewAtlas(s)
+	continent, err := atlas.Node(t.Context(), "c1", nil)
+	c.NoError(err)
+	// The region is the first with a city, since a city is a settlement too.
+	at := slices.IndexFunc(continent.Regions, func(region gen.Region) bool { return len(region.Cities) != 0 })
+	if at < 0 {
+		t.Fatal("no region has a city")
+	}
+	region := &continent.Regions[at]
+	m, err := atlas.Node(t.Context(), spec.Path("c1").Child(region.ID), nil)
+	c.NoError(err)
+	if len(m.Settlements) < 5 || len(m.Roads) < 5 {
+		t.Fatalf("the region has %d settlements and %d roads", len(m.Settlements), len(m.Roads))
+	}
+	view := render.Frame(region.Center, region.Radius, 512)
+	// spot returns where the view shows a point of the sphere.
+	spot := func(p sphere.Vec3) [2]float64 {
+		x, y, ok := view.Projection.Forward(p)
+		c.True(ok)
+		px, py := view.Pixel(x, y)
+		return [2]float64{px, py}
+	}
+	// changed returns the pixels that an overlay draws on, which must not be empty, having checked that each is
+	// within reach of one of the spots.
+	changed := func(kind overlay.Overlay, spots [][2]float64, reachX, reachY float64) map[[2]int]bool {
+		plain := picture(t, m, &view, 0)
+		drawn := picture(t, m, &view, render.NewOverlays(kind))
+		pixels := make(map[[2]int]bool)
+		for py := range view.Height {
+			for px := range view.Width {
+				if drawn.NRGBAAt(px, py) == plain.NRGBAAt(px, py) {
+					continue
+				}
+				pixels[[2]int{px, py}] = true
+				if !slices.ContainsFunc(spots, func(one [2]float64) bool {
+					return math.Abs(float64(px)+0.5-one[0]) < reachX && math.Abs(float64(py)+0.5-one[1]) < reachY
+				}) {
+					t.Fatalf("the %v overlay draws on pixel %d, %d, where it has nothing to show", kind, px, py)
+				}
+			}
+		}
+		c.True(len(pixels) > 0, "the %v overlay draws nothing", kind)
+		return pixels
+	}
+
+	// A road is drawn along the cells it runs through.
+	var along [][2]float64
+	for i := range m.Roads {
+		for _, cell := range m.Roads[i].Cells {
+			along = append(along, spot(m.Mesh.Pos[cell]))
+		}
+	}
+	changed(overlay.Roads, along, 6, 6)
+
+	// The region's settlements are marked where its own map has them, and the cities of the rest of the continent
+	// where the continent's has them. Nothing else is drawn but their names.
+	var places [][2]float64
+	for i := range m.Settlements {
+		places = append(places, spot(m.Mesh.Pos[m.Settlements[i].Cell]))
+	}
+	own := len(places)
+	elsewhere := 0
+	for i := range continent.Cities {
+		if city := &continent.Cities[i]; int(city.Region) != at {
+			elsewhere++
+			if x, y, ok := view.Projection.Forward(continent.Mesh.Pos[city.Cell]); ok {
+				px, py := view.Pixel(x, y)
+				places = append(places, [2]float64{px, py})
+			}
+		}
+	}
+	c.Equal(own+elsewhere, render.PlaceCount(m))
+	marks := changed(overlay.Cities, places, 110, 26)
+	marked := 0
+	for _, one := range places[:own] {
+		if marks[[2]int{int(one[0]), int(one[1])}] {
+			marked++
+		}
+	}
+	c.True(marked > own/2, "%d of the region's %d settlements are marked", marked, own)
+}

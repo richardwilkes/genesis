@@ -79,7 +79,7 @@ func DefaultPath() string {
 func New() *Settings {
 	return &Settings{
 		Header:      jio.NewHeader(FileType),
-		MapOverlays: []overlay.Overlay{overlay.Rivers, overlay.Coastline, overlay.Regions, overlay.Cities},
+		MapOverlays: []overlay.Overlay{overlay.Rivers, overlay.Coastline, overlay.Regions, overlay.Roads, overlay.Cities},
 		MapStyle:    style.DefaultStyle,
 	}
 }

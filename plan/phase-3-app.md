@@ -86,3 +86,4 @@ Each task is one commit.
   dialog offers is the title of the tab.
 - The headless tests write screenshots of what they are doing to the directory that `GENESIS_HEADLESS_CAPTURE_DIR`
   names, if it is set. What only the tests need from `ux` is in `ux/export_test.go`.
+- Close acts on the active document, as Save does, so it works while the focus is in the navigator or the inspector.

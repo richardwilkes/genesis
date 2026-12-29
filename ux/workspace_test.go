@@ -254,7 +254,6 @@ func TestSavingANewWorld(t *testing.T) {
 	s.Equal([]string{"mine"}, s.titles())
 	s.Equal(filePath, onUI(s, world.BackingFilePath))
 	s.False(s.modified(world))
-	s.click(world.MapView())
 	s.press(unison.KeyW) // Stops the generation, which at the default level of detail is slow
 	s.Equal(0, len(s.titles()))
 }
@@ -276,8 +275,7 @@ func TestClosingAModifiedWorldAsksFirst(t *testing.T) {
 			s := start(t, filePath)
 			d, _ := s.waitForMap()
 			s.enter(oceanField, "55")
-			s.click(d.MapView()) // The Close command is for the document with the focus
-			s.press(unison.KeyW)
+			s.press(unison.KeyW) // From the inspector, which the edit left the focus in
 			uxtest.AnswerDialog(t, s.HeadlessScreen, tc.response)
 			if tc.open {
 				s.Equal([]string{"world"}, s.titles())

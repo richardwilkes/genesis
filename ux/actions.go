@@ -57,13 +57,13 @@ func closeAction() *unison.Action {
 			if wnd != Workspace.Window {
 				return true
 			}
-			_, ok := ActiveDockable().(unison.TabCloser)
+			_, ok := ActiveDocument().(unison.TabCloser)
 			return ok
 		},
 		ExecuteCallback: func(_ *unison.Action, _ any) {
 			if wnd := unison.ActiveWindow(); wnd != Workspace.Window {
 				wnd.AttemptClose()
-			} else if tc, ok := ActiveDockable().(unison.TabCloser); ok && tc.MayAttemptClose() {
+			} else if tc, ok := ActiveDocument().(unison.TabCloser); ok && tc.MayAttemptClose() {
 				tc.AttemptClose()
 			}
 		},

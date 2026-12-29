@@ -15,6 +15,7 @@ import (
 
 	"github.com/richardwilkes/genesis/model/enums/biome"
 	"github.com/richardwilkes/genesis/model/gen"
+	"github.com/richardwilkes/genesis/model/spec"
 	"github.com/richardwilkes/genesis/model/sphere"
 	"github.com/richardwilkes/toolbox/v3/check"
 )
@@ -102,4 +103,89 @@ func TestLatLonText(t *testing.T) {
 	c := check.New(t)
 	c.Equal("12.5° N, 45.3° E", latLonText(sphere.FromLatLon(12.5, 45.3)))
 	c.Equal("12.5° S, 45.3° W", latLonText(sphere.FromLatLon(-12.5, -45.3)))
+}
+
+// unevenWidth stands in for the width of a text when drawn. No two digits are of the same width, and nor are all of the
+// letters, as is so of many fonts.
+func unevenWidth(text string) float32 {
+	var width float32
+	for _, c := range text {
+		switch {
+		case c >= '0' && c <= '9':
+			width += 0.96 + 0.01*float32(c-'0')
+		case strings.ContainsRune("il ", c):
+			width += 0.5
+		case strings.ContainsRune("mwW", c):
+			width += 1.5
+		default:
+			width++
+		}
+	}
+	return width
+}
+
+// TestLongestReadoutNeedsTheMostLines pins that no point of a map is described by a line that needs more lines than
+// the one the row below the map is sized for, however wide the row is.
+func TestLongestReadoutNeedsTheMostLines(t *testing.T) {
+	c := check.New(t)
+	s := spec.New("readout", gen.Version)
+	s.World.MeshLevel.World = new(spec.MinWorldMeshLevel)
+	m, err := gen.NewAtlas(s).Node(t.Context(), spec.WorldPath, nil)
+	c.NoError(err)
+	c.True(len(m.Rivers) > 1 && len(m.Lakes) > 0 && len(m.Continents) > 1, "the world lacks what there is to name")
+	r := newMapReadout(m)
+	longest := r.longest(unevenWidth)
+	most := strings.Split(longest, readoutSeparator)
+	var limits []float32
+	var room []int
+	for limit := float32(10); limit < 1.2*unevenWidth(longest); limit += 2.5 {
+		limits = append(limits, limit)
+		room = append(room, len(wrapParts(longest, limit, unevenWidth)))
+	}
+	for _, p := range m.Mesh.Pos {
+		text := r.text(p)
+		// Each part other than the names, which there are not always the same number of, has a counterpart.
+		for i, part := range strings.Split(text, readoutSeparator)[:5] {
+			if unevenWidth(part) > unevenWidth(most[i]) {
+				t.Fatalf("%q is wider than %q", part, most[i])
+			}
+		}
+		for i, limit := range limits {
+			if len(wrapParts(text, limit, unevenWidth)) > room[i] {
+				t.Fatalf("at a width of %v, %q needs more than the %d lines of %q", limit, text, room[i], longest)
+			}
+		}
+	}
+}
+
+func TestWrapParts(t *testing.T) {
+	width := func(text string) float32 { return float32(len(text)) }
+	const sep = readoutSeparator
+	for _, tc := range []struct {
+		name  string
+		line  string
+		limit float32
+		want  []string
+	}{
+		{name: "nothing", limit: 10, want: []string{""}},
+		{name: "all of it fits", line: "ab" + sep + "cd", limit: float32(len("ab" + sep + "cd")), want: []string{"ab" + sep + "cd"}},
+		{name: "one too wide", line: "ab" + sep + "cd", limit: float32(len("ab"+sep+"cd")) - 1, want: []string{"ab", "cd"}},
+		{
+			name:  "breaks only where it has to",
+			line:  "ab" + sep + "cd" + sep + "efghijklmno" + sep + "p",
+			limit: float32(len("efghijklmno" + sep + "p")),
+			want:  []string{"ab" + sep + "cd", "efghijklmno" + sep + "p"},
+		},
+		{
+			name:  "a part wider than the limit",
+			line:  "ab" + sep + "cdefghijklmno" + sep + "p",
+			limit: 9,
+			want:  []string{"ab", "cdefghijklmno", "p"},
+		},
+		{name: "words are kept together", line: "ab cd ef", limit: 3, want: []string{"ab cd ef"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			check.New(t).Equal(tc.want, wrapParts(tc.line, tc.limit, width))
+		})
+	}
 }

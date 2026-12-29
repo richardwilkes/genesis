@@ -86,7 +86,9 @@ Each task is one commit.
 - The headless tests write screenshots of what they are doing to the directory that `GENESIS_HEADLESS_CAPTURE_DIR`
   names, if it is set. What only the tests need from `ux` is in `ux/export_test.go`.
 - Close acts on the active document, as Save does, so it works while the focus is in the navigator or the inspector.
-- The line below the map is cut short when its tab is too narrow for it, as it is in a window 1200 pixels wide.
+- The line below the map goes on to further lines, broken between its parts, where its tab is too narrow for it. The
+  row is as tall as the longest line the map could give needs, so the map does not change size as the mouse moves. While
+  a generation's progress is shown beside it, the line has less room and may lose its last lines.
 
 ## Verification
 

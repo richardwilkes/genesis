@@ -11,6 +11,7 @@ package ux
 
 import (
 	"math"
+	"slices"
 	"strings"
 
 	"github.com/richardwilkes/genesis/model/enums/biome"
@@ -21,6 +22,9 @@ import (
 	"github.com/richardwilkes/toolbox/v3/i18n"
 	"github.com/richardwilkes/toolbox/v3/xstrings"
 )
+
+// readoutSeparator goes between the parts of the line that describes a point of a map.
+const readoutSeparator = "  •  "
 
 // mapReadout describes the points of a map.
 type mapReadout struct {
@@ -89,7 +93,7 @@ func (r *mapReadout) text(p sphere.Vec3) string {
 		land = cells[cell]
 		kind = r.m.Biome[land]
 		if river, exists := r.rivers[land]; exists && !sea {
-			names = append(names, i18n.Text("%s (river)", r.m.Rivers[river].Name))
+			names = append(names, riverText(r.m.Rivers[river].Name))
 		}
 	}
 	if continent := r.m.Continent[land]; continent != gen.None && !sea {
@@ -97,11 +101,91 @@ func (r *mapReadout) text(p sphere.Vec3) string {
 	}
 	return strings.Join(append([]string{
 		where,
-		i18n.Text("Elevation %s m", wholeText(height)),
-		i18n.Text("%.1f °C", value(r.m.MeanTemperature)),
-		i18n.Text("Rainfall %s mm/year", wholeText(value(r.m.AnnualPrecipitation))),
+		elevationText(height),
+		temperatureText(value(r.m.MeanTemperature)),
+		rainfallText(value(r.m.AnnualPrecipitation)),
 		kind.String(),
-	}, names...), "  •  ")
+	}, names...), readoutSeparator)
+}
+
+// longest returns a line that wrapParts breaks into at least as many lines as any that text returns, whatever the
+// limit, given how wide a text is when drawn. It has every part such a line may have, in the same order, each as wide
+// as that part gets.
+func (r *mapReadout) longest(width func(text string) float32) string {
+	widest := func(texts ...string) string {
+		var best string
+		most := float32(-1)
+		for _, text := range texts {
+			if w := width(text); w > most {
+				best = text
+				most = w
+			}
+		}
+		return best
+	}
+	// A number between two others may be drawn wider than both, so every digit is taken to be the widest of them.
+	digit := rune(widest("0", "1", "2", "3", "4", "5", "6", "7", "8", "9")[0])
+	number := func(text string) string {
+		return strings.Map(func(c rune) rune {
+			if c >= '0' && c <= '9' {
+				return digit
+			}
+			return c
+		}, text)
+	}
+	low := slices.Min(r.m.Elevation)
+	high := slices.Max(r.m.Elevation)
+	kinds := make([]string, len(biome.Biomes))
+	for i, kind := range biome.Biomes {
+		kinds[i] = kind.String()
+	}
+	waters := make([]string, 0, len(r.m.Lakes)+len(r.m.Rivers))
+	for i := range r.m.Lakes {
+		high = max(high, r.m.Lakes[i].Level)
+		waters = append(waters, r.m.Lakes[i].Name)
+	}
+	for i := range r.m.Rivers {
+		waters = append(waters, riverText(r.m.Rivers[i].Name))
+	}
+	continents := make([]string, len(r.m.Continents))
+	for i := range r.m.Continents {
+		continents[i] = r.m.Continents[i].Name
+	}
+	parts := []string{
+		widest(number(degreesText(10, 100)), number(degreesText(10, -100)), number(degreesText(-10, 100)),
+			number(degreesText(-10, -100))),
+		widest(number(elevationText(low)), number(elevationText(high))),
+		widest(number(temperatureText(slices.Min(r.m.MeanTemperature))),
+			number(temperatureText(slices.Max(r.m.MeanTemperature)))),
+		number(rainfallText(slices.Max(r.m.AnnualPrecipitation))),
+		widest(kinds...),
+	}
+	for _, name := range []string{widest(waters...), widest(continents...)} {
+		if name != "" {
+			parts = append(parts, name)
+		}
+	}
+	return strings.Join(parts, readoutSeparator)
+}
+
+// wrapParts returns the lines that the parts of a line go on when no line is to be wider than limit, given how wide a
+// text is when drawn. A part that is wider than that has a line to itself.
+func wrapParts(line string, limit float32, width func(text string) float32) []string {
+	var lines []string
+	var current string
+	for i, part := range strings.Split(line, readoutSeparator) {
+		joined := current + readoutSeparator + part
+		switch {
+		case i == 0:
+			current = part
+		case width(joined) <= limit:
+			current = joined
+		default:
+			lines = append(lines, current)
+			current = part
+		}
+	}
+	return append(lines, current)
 }
 
 // continentAt returns the continent that the point of the unit sphere is on, or nil if it is in the sea.
@@ -126,12 +210,31 @@ func (r *mapReadout) continentAt(p sphere.Vec3) *gen.Continent {
 	return &r.m.Continents[continent]
 }
 
+func elevationText(height float64) string {
+	return i18n.Text("Elevation %s m", wholeText(height))
+}
+
+func temperatureText(temperature float64) string {
+	return i18n.Text("%.1f °C", temperature)
+}
+
+func rainfallText(rainfall float64) string {
+	return i18n.Text("Rainfall %s mm/year", wholeText(rainfall))
+}
+
+func riverText(name string) string {
+	return i18n.Text("%s (river)", name)
+}
+
 func wholeText(value float64) string {
 	return xstrings.CommaInt(int(math.Round(value)))
 }
 
 func latLonText(p sphere.Vec3) string {
-	lat, lon := p.LatLon()
+	return degreesText(p.LatLon())
+}
+
+func degreesText(lat, lon float64) string {
 	var latText, lonText string
 	if lat < 0 {
 		latText = i18n.Text("%.1f° S", -lat)

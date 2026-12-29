@@ -528,6 +528,23 @@ func TestReadoutFollowsTheMouse(t *testing.T) {
 	s.Equal("", onUI(s, readout.String))
 }
 
+// TestReadoutWrapsInANarrowTab pins that the line below the map goes on to more lines as its tab narrows, rather than
+// being cut short.
+func TestReadoutWrapsInANarrowTab(t *testing.T) {
+	s := start(t, writeWorld(t, "world"))
+	d, m := s.waitForMap()
+	s.MouseMove(s.cellPoint(d.MapView(), highest(m, 0)), mod.None)
+	readout := panel(s, d, func(l *unison.Label) bool { return containsAll(l.String(), "°", m.Continents[0].Name) })
+	height := func(navigatorWidth float32) float32 {
+		s.True(s.Do(func() { ux.Workspace.TopDock.RootDockLayout().SetDividerPosition(navigatorWidth) }))
+		return onUI(s, readout.FrameRect).Height
+	}
+	wide := height(40)
+	narrow := height(900)
+	uxtest.Capture(t, s.HeadlessScreen, "narrow")
+	s.True(narrow > wide, "%v is no taller than %v", narrow, wide)
+}
+
 // TestExportImage pins that the command writes what the tab shows, at the size it is shown, for a continent as well as
 // a world, and that it remembers the directory apart from the one for worlds.
 func TestExportImage(t *testing.T) {

@@ -128,17 +128,6 @@ func (d *WorldDockable) addContent() {
 	d.AddChild(newReadoutRow(d.mapView, d.status, d.status.height()))
 }
 
-// newReadoutRow returns a panel of the given height that shows what is under the mouse in the map view, with the other
-// panel beside it.
-func newReadoutRow(view *MapView, other unison.Paneler, height float32) *unison.Panel {
-	readout := newStretchLabel(height)
-	view.HoverCallback = func(text string) {
-		readout.SetTitle(text)
-		readout.MarkForRedraw()
-	}
-	return newRow(readout, other)
-}
-
 // newVersionNotice returns a panel that warns that the world may not be what it was when it was saved.
 func (d *WorldDockable) newVersionNotice() *unison.Panel {
 	dismiss := unison.NewButton()

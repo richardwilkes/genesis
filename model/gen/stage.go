@@ -77,6 +77,7 @@ var pipelines = map[level.Level][]Stage{
 		{Name: "climate", Run: downscale},
 		{Name: "hydrology", Run: drainContinent},
 		{Name: "biomes", Run: biomes},
+		{Name: "regions", Run: regions},
 	},
 }
 

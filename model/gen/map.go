@@ -75,10 +75,15 @@ type Map struct {
 	Rivers []River
 	// Biome holds what covers each cell.
 	Biome []biome.Biome
-	// Continents holds the continents, largest first.
+	// Continents holds the continents, largest first. Only the world's map has them.
 	Continents []Continent
 	// Continent holds the index in Continents of the continent each cell of the land belongs to, and None for the sea.
 	Continent []int32
+	// Regions holds the regions of a continent, largest first. Only a continent's map has them.
+	Regions []Region
+	// Region holds the index in Regions of the region each cell of the continent's land belongs to, and None for the
+	// sea and for land that is another continent's.
+	Region []int32
 }
 
 // The seasons climate is worked out for, named for what the northern hemisphere has. The southern hemisphere has the

@@ -46,7 +46,7 @@ Each task is one commit. Tests are written with the stage they belong to.
 - [x] Climate stage: temperature and precipitation downscaled onto the fine elevation.
 - [x] Hydrology stage: the world's stage with the world's lakes and rivers pinned in place.
 - [x] Biomes stage at the fine resolution.
-- [ ] Regions stage: regions bounded by ridges, large rivers and coasts, with stable IDs.
+- [x] Regions stage: regions bounded by ridges, large rivers and coasts, with stable IDs.
 - [ ] Cities stage: the major cities, each in a region, with a population.
 - [ ] Names stage: the regions, the cities and the lakes and rivers the world does not have, with the spec's name
       overrides. Re-rolling one continent leaves the others unchanged.
@@ -101,5 +101,16 @@ Each task is one commit. Tests are written with the stage they belong to.
 - Working out the water of the largest continent of the seed "demo" takes a fifth of a second.
 - The biomes are the world's stage, run on the continent's own layers. The hollows that the detail leaves, once
   leveled, are wetland where the climate is wet enough, which speckles the forests with it.
+- A region covers 800,000 km² on average, so the largest continent of the seed "demo" has about 55. That is also the
+  size that phase 5 will have to refine: a region of that size has about a million cells at the region mesh level.
+- The places that regions grow from are spread over the world's map of the continent, where each try takes a
+  moment, and only the last growth runs on the continent's own cells. The first place is drawn from the continent's
+  seed, so that generating it afresh gives it other regions.
+- The going is made easier or harder from one stretch of country to the next by noise, without which a border across
+  a plain ran straight between the two places it lay between.
+- A stretch of the continent's land that the sea cuts off has regions of its own from 240,000 km², and is otherwise
+  part of the region nearest to it. Land in the map that is another continent's is in no region.
+- The test digests no longer count a layer that is empty, so that giving a continent's map a layer does not change
+  the world's digests. Those of the stages that leave layers empty were recorded again.
 - A continent's map has no winds, since nothing below the world's map moves air about. Ground that stands 300 m above
   the ground around it gets a fifth more rain and snow, and ground that lies as far below it a fifth less.

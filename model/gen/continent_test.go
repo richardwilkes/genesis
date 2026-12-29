@@ -12,6 +12,7 @@ package gen
 import (
 	"math"
 	"slices"
+	"strconv"
 	"testing"
 
 	"github.com/richardwilkes/genesis/model/enums/biome"
@@ -263,4 +264,63 @@ func TestContinentBiomes(t *testing.T) {
 			t.Fatalf("cell %d of the land, in lake %d, is %v", i, m.Lake[i], kind)
 		}
 	}
+}
+
+func TestRegions(t *testing.T) {
+	c := check.New(t)
+	m := generateNodeThrough(t, smallWorld("hydrology"), "c1", "regions")
+	world := m.Parent
+	mesh := m.Mesh
+	continent := &world.Continents[0]
+
+	// The regions are in order of size, and between them hold each cell of the continent's land once.
+	holders := make([]int, len(mesh.Pos))
+	var total float64
+	for i := range m.Regions {
+		region := &m.Regions[i]
+		c.Equal("r"+strconv.Itoa(i+1), region.ID)
+		c.True(i == 0 || region.Area <= m.Regions[i-1].Area, "region %d is larger than the one before it", i)
+		var area float64
+		for _, cell := range region.Cells {
+			holders[cell]++
+			area += mesh.Area[cell]
+			if m.Region[cell] != int32(i) {
+				t.Fatalf("cell %d of region %d is marked as in %d", cell, i, m.Region[cell])
+			}
+		}
+		c.True(math.Abs(area-region.Area) < 1e-9, "region %d has area %v, not %v", i, area, region.Area)
+		c.True(slices.IsSorted(region.Cells) && len(region.Cells) != 0, "the cells of region %d", i)
+		total += area
+	}
+	for i, held := range holders {
+		if want := m.Region[i] != None; (held == 1) != want || (want && m.Elevation[i] < 0) {
+			t.Fatalf("cell %d, at a height of %v, is in %d regions and marked as in %d", i, m.Elevation[i], held, m.Region[i])
+		}
+	}
+	for _, cell := range continent.Cells {
+		if m.Region[mesh.Carried(cell)] == None {
+			t.Fatalf("cell %d of the continent is in no region", cell)
+		}
+	}
+	for i, source := range mesh.Source {
+		if on := world.Continent[source]; on != 0 && m.Region[i] != None {
+			t.Fatalf("cell %d of the world, which is not of the continent, is in region %d", source, m.Region[i])
+		}
+	}
+	c.True(total > 0.85*continent.Area && total < 1.15*continent.Area, "the regions cover %v of a continent of %v", total,
+		continent.Area)
+	wanted := continent.Area * kmPerRadian * kmPerRadian / regionArea
+	c.True(float64(len(m.Regions)) > wanted/2 && float64(len(m.Regions)) < 2*wanted, "%d regions where the area calls for %v",
+		len(m.Regions), wanted)
+
+	// The borders between regions lie on higher ground than the land as a whole does.
+	border := func(cell int) bool {
+		return m.Region[cell] != None && slices.ContainsFunc(mesh.Neighbors(int32(cell)), func(neighbor int32) bool {
+			return m.Region[neighbor] != None && m.Region[neighbor] != m.Region[cell]
+		})
+	}
+	height := func(cell int) float64 { return m.Elevation[cell] }
+	along := averageOver(t, m, height, border)
+	overall := averageOver(t, m, height, func(cell int) bool { return m.Region[cell] != None })
+	c.True(along > 1.2*overall, "the borders lie at %v, and the land at %v", along, overall)
 }

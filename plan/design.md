@@ -150,6 +150,9 @@ backlog.
   edge that joins its ends, is cut down wherever the land along it would rise, and is the only way that water may
   reach its cells. The world's rivers therefore keep their cells, their heights there, where they meet, and about what
   they carry. Smaller flows are left to the fine relief, and each river and lake records the parent's that it is.
+- Regions: each grows from one place over the land around it until it meets its neighbors, by distances that count high
+  ground, climbs, lakes and the crossing of a large river as further than they are, so that the borders settle on
+  ridges and rivers. The largest is `r1`. Islands too small for a region of their own join the nearest.
 - Region: refine again, then score cells for habitability (fertility, fresh water, harbors, river crossings, slope),
   derive a population from carrying capacity, place settlements by tier with minimum spacing and a rank-size population
   curve, honor the continent's cities and any pinned settlements, and route roads by least-cost path.

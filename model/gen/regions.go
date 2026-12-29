@@ -1,0 +1,390 @@
+// Copyright (c) 2026 by Richard A. Wilkes. All rights reserved.
+//
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, version 2.0. If a copy of the MPL was not distributed with
+// this file, You can obtain one at http://mozilla.org/MPL/2.0/.
+//
+// This Source Code Form is "Incompatible With Secondary Licenses", as
+// defined by the Mozilla Public License, version 2.0.
+
+package gen
+
+import (
+	"cmp"
+	"math"
+	"slices"
+	"strconv"
+
+	"github.com/richardwilkes/genesis/model/noise"
+	"github.com/richardwilkes/genesis/model/sphere"
+	"github.com/richardwilkes/toolbox/v3/errs"
+	"github.com/richardwilkes/toolbox/v3/i18n"
+)
+
+const (
+	// regionArea is the area a region has on average, in square kilometers, and regionIsland the share of that below
+	// which a stretch of land that the sea cuts off is part of the nearest region rather than one or more of its own.
+	regionArea   = 800000
+	regionIsland = 0.3
+	// The going across country, which decides where one region ends and the next begins, is measured in kilometers of
+	// level lowland. regionHeight is how much further each kilometer of high ground counts for, at 1,000 meters above
+	// the sea, regionClimb how many kilometers each meter of climb or descent adds, regionLake how much further each
+	// kilometer of a lake counts for, and regionRiver how many kilometers crossing a large river adds.
+	regionHeight = 1.0
+	regionClimb  = 0.15
+	regionLake   = 2.0
+	regionRiver  = 150
+	// regionRough is how much harder or easier the going is from one stretch of country to the next for no reason
+	// that the map shows, as a power of e, and regionRoughWidth the width of those stretches, in kilometers. It keeps
+	// a border across open country from running straight.
+	regionRough      = 1.2
+	regionRoughWidth = 80
+	// regionRiverFlow is the least flow, in cubic meters a second, of a river large enough to part regions.
+	regionRiverFlow = 1000
+	// regionRounds is how many times the places that regions grow from are moved to the middle of what grew.
+	regionRounds = 3
+)
+
+// Region is a part of a continent, bounded by the sea and by the ridges and large rivers that part it from its
+// neighbors, together with the islands that lie nearer to it than to any other.
+type Region struct {
+	// ID identifies the region within its continent. The largest is "r1", the next largest "r2" and so on.
+	ID string
+	// Name is the region's name.
+	Name string
+	// Cells holds the cells of the region and its islands, in ascending order.
+	Cells []int32
+	// Area is the area of those cells, in steradians.
+	Area float64
+	// Center is the point of the unit sphere at the middle of the region, and Radius the angle, in radians, from there
+	// to the farthest of its cells. Its islands are left out, as a continent's are.
+	Center sphere.Vec3
+	Radius float64
+}
+
+// regions divides a continent's land into regions. Each region grows from one place over the land around it until it
+// meets its neighbors, more slowly over high or steep ground and across large rivers, so that the borders settle on
+// the ridges and the rivers. The places are spread evenly over the world's map of the continent, which is quick, and
+// the regions then grow over the continent's own.
+func regions(ctx *StageCtx) error {
+	m := ctx.Map
+	parent := ctx.Parent
+	mesh := m.Mesh
+	count := len(mesh.Pos)
+	continent := int32(slices.IndexFunc(parent.Continents, func(one Continent) bool { return one.ID == m.Path.ID() }))
+	if continent < 0 {
+		return errs.New(i18n.Text("the world has no %q", string(m.Path)))
+	}
+
+	// The continent's land is what lies nearer to its cells of the world than to those of another continent.
+	lineage := mesh.Lineage()
+	own := make([]bool, count)
+	parallel(count, func(start, end int) {
+		for i := start; i < end; i++ {
+			if m.Elevation[i] < 0 {
+				continue
+			}
+			holder := continent
+			var most float64
+			for k, corner := range lineage.Corners[i] {
+				if corner == sphere.NoVertex {
+					break
+				}
+				if on := parent.Continent[mesh.Source[corner]]; on != None && lineage.Weights[i][k] > most {
+					most = lineage.Weights[i][k]
+					holder = on
+				}
+			}
+			own[i] = holder == continent
+		}
+	})
+
+	seats := regionSeats(ctx, parent, continent)
+	if err := ctx.Canceled(); err != nil {
+		return err
+	}
+	ctx.Progress(0.3)
+	seeds := make([]int32, len(seats))
+	for i, seat := range seats {
+		seeds[i] = mesh.Carried(seat)
+	}
+	m.Region = spread(mesh, seeds, func(cell int32) bool { return own[cell] }, regionCost(m, noise.New(ctx.Seed)))
+	if err := ctx.Canceled(); err != nil {
+		return err
+	}
+	ctx.Progress(0.8)
+
+	m.Regions = make([]Region, len(seeds))
+	for i := range int32(count) {
+		if at := m.Region[i]; at != None {
+			region := &m.Regions[at]
+			region.Center = region.Center.Add(mesh.Pos[i].Scale(mesh.Area[i]))
+		}
+	}
+	for i := range m.Regions {
+		region := &m.Regions[i]
+		if region.Center.Length() < 1e-12 {
+			region.Center = mesh.Pos[seeds[i]]
+		}
+		region.Center = region.Center.Normalize()
+	}
+	for i := range int32(count) {
+		if at := m.Region[i]; at != None {
+			region := &m.Regions[at]
+			region.Radius = max(region.Radius, region.Center.AngleTo(mesh.Pos[i]))
+		}
+	}
+	attachIslands(m, own)
+
+	// The largest region comes first. Regions were numbered in the order of the places they grew from, which settles
+	// the order of any that are the same size.
+	for i := range int32(count) {
+		if at := m.Region[i]; at != None {
+			region := &m.Regions[at]
+			region.Cells = append(region.Cells, i)
+			region.Area += mesh.Area[i]
+		}
+	}
+	order := make([]int32, len(m.Regions))
+	for i := range order {
+		order[i] = int32(i)
+	}
+	slices.SortStableFunc(order, func(a, b int32) int { return cmp.Compare(m.Regions[b].Area, m.Regions[a].Area) })
+	place := make([]int32, len(order))
+	sorted := make([]Region, len(order))
+	for to, from := range order {
+		place[from] = int32(to)
+		sorted[to] = m.Regions[from]
+		sorted[to].ID = "r" + strconv.Itoa(to+1)
+	}
+	m.Regions = sorted
+	for i, at := range m.Region {
+		if at != None {
+			m.Region[i] = place[at]
+		}
+	}
+	return nil
+}
+
+// regionCost returns the function that gives how far it is from one cell of a map to a neighbor of it, as the going
+// across country has it. rough is the source of what the map does not show.
+func regionCost(m *Map, rough noise.Noise) func(from, to int32) float64 {
+	mesh := m.Mesh
+	river := make([]bool, len(mesh.Pos))
+	for i := range m.Rivers {
+		cells := m.Rivers[i].Cells
+		for _, cell := range cells[:len(cells)-1] {
+			river[cell] = m.Flow[cell] >= regionRiverFlow
+		}
+	}
+	return func(from, to int32) float64 {
+		km := mesh.Pos[to].Sub(mesh.Pos[from]).Length() * kmPerRadian
+		height := max(m.Elevation[to], 0) / 1000
+		at := mesh.Pos[to].Scale(kmPerRadian / regionRoughWidth)
+		weight := math.Exp(regionRough*rough.At(at.X, at.Y, at.Z)) + regionHeight*height*math.Sqrt(height)
+		if m.Lake[to] != None {
+			weight += regionLake
+		}
+		cost := km*weight + regionClimb*math.Abs(m.Elevation[to]-m.Elevation[from])
+		if river[to] && !river[from] {
+			cost += regionRiver
+		}
+		return cost
+	}
+}
+
+// spread grows a region from each of the seeds over the cells that within reports, each cell going to the region
+// that reaches it first by the distances that cost gives between neighbors. It returns the region of each cell, as
+// the index of its seed, or None for a cell that none reached.
+func spread(mesh *sphere.Mesh, seeds []int32, within func(cell int32) bool, cost func(from, to int32) float64) []int32 {
+	region := make([]int32, len(mesh.Pos))
+	for i := range region {
+		region[i] = None
+	}
+	var queue cellQueue
+	for i, seed := range seeds {
+		queue.push(0, seed, int32(i))
+	}
+	for queue.len() > 0 {
+		item := queue.pop()
+		if region[item.cell] != None {
+			continue
+		}
+		region[item.cell] = item.tag
+		for _, neighbor := range mesh.Neighbors(item.cell) {
+			if region[neighbor] == None && within(neighbor) {
+				queue.push(item.key+cost(item.cell, neighbor), neighbor, item.tag)
+			}
+		}
+	}
+	return region
+}
+
+// regionSeats returns the cells of the world that a continent's regions grow from. Each stretch of the continent's
+// land that is large enough has as many as its area calls for. They start far apart from one another, the first at a
+// place drawn from the seed, and are then moved a few times to the middle of what grows from them.
+func regionSeats(ctx *StageCtx, world *Map, continent int32) []int32 {
+	mesh := world.Mesh
+	cells := world.Continents[continent].Cells
+	rnd := ctx.Seed.Rand()
+	cost := regionCost(world, noise.New(ctx.Seed))
+	// lowland scales a distance down for a cell on high ground, which is a poor place for a region to grow from.
+	lowland := func(cell int32) float64 {
+		height := max(world.Elevation[cell], 0) / 1000
+		return 1 / (1 + regionHeight*height*math.Sqrt(height))
+	}
+
+	// Find the stretches of land, largest first.
+	piece := make(map[int32]int32, len(cells))
+	var pieces [][]int32
+	for _, cell := range cells {
+		if _, done := piece[cell]; done {
+			continue
+		}
+		id := int32(len(pieces))
+		piece[cell] = id
+		members := []int32{cell}
+		for at := 0; at < len(members); at++ {
+			for _, neighbor := range mesh.Neighbors(members[at]) {
+				if _, done := piece[neighbor]; !done && world.Continent[neighbor] == continent {
+					piece[neighbor] = id
+					members = append(members, neighbor)
+				}
+			}
+		}
+		slices.Sort(members)
+		pieces = append(pieces, members)
+	}
+	areas := make([]float64, len(pieces))
+	for i, members := range pieces {
+		for _, cell := range members {
+			areas[i] += mesh.Area[cell] * kmPerRadian * kmPerRadian
+		}
+	}
+	order := make([]int, len(pieces))
+	for i := range order {
+		order[i] = i
+	}
+	slices.SortStableFunc(order, func(a, b int) int { return cmp.Compare(areas[b], areas[a]) })
+
+	var seats []int32
+	for rank, i := range order {
+		members := pieces[i]
+		if rank > 0 && areas[i] < regionIsland*regionArea {
+			break
+		}
+		within := func(cell int32) bool { return piece[cell] == int32(i) && world.Continent[cell] == continent }
+		wanted := max(int(areas[i]/regionArea+0.5), 1)
+		own := []int32{members[rnd.Intn(len(members))]}
+		for len(own) < min(wanted, len(members)) {
+			// The next goes where the going from those there are is longest.
+			distance := reach(mesh, own, within, cost)
+			best := None
+			var most float64
+			for _, cell := range members {
+				if far := distance[cell] * lowland(cell); far > most {
+					most = far
+					best = int(cell)
+				}
+			}
+			if best == None {
+				break
+			}
+			own = append(own, int32(best))
+		}
+		for range regionRounds {
+			grown := spread(mesh, own, within, cost)
+			centers := make([]sphere.Vec3, len(own))
+			for _, cell := range members {
+				centers[grown[cell]] = centers[grown[cell]].Add(mesh.Pos[cell].Scale(mesh.Area[cell]))
+			}
+			nearest := make([]float64, len(own))
+			for k := range nearest {
+				nearest[k] = math.Inf(1)
+			}
+			for _, cell := range members {
+				k := grown[cell]
+				if away := centers[k].Normalize().AngleTo(mesh.Pos[cell]) / lowland(cell); away < nearest[k] {
+					nearest[k] = away
+					own[k] = cell
+				}
+			}
+		}
+		seats = append(seats, own...)
+	}
+	return seats
+}
+
+// reach returns how far each cell is from the nearest of the given cells by the distances that cost gives between
+// neighbors, going only over the cells that within reports. Cells that cannot be reached are infinitely far.
+func reach(mesh *sphere.Mesh, from []int32, within func(cell int32) bool, cost func(from, to int32) float64) []float64 {
+	distance := make([]float64, len(mesh.Pos))
+	for i := range distance {
+		distance[i] = math.Inf(1)
+	}
+	var queue cellQueue
+	for _, cell := range from {
+		queue.push(0, cell, 0)
+	}
+	for queue.len() > 0 {
+		item := queue.pop()
+		if !math.IsInf(distance[item.cell], 1) {
+			continue
+		}
+		distance[item.cell] = item.key
+		for _, neighbor := range mesh.Neighbors(item.cell) {
+			if math.IsInf(distance[neighbor], 1) && within(neighbor) {
+				queue.push(item.key+cost(item.cell, neighbor), neighbor, 0)
+			}
+		}
+	}
+	return distance
+}
+
+// attachIslands gives each stretch of the continent's land that no region grew over to the region nearest to it.
+func attachIslands(m *Map, own []bool) {
+	mesh := m.Mesh
+	// seen holds the number of the last search that came upon each cell.
+	seen := make([]int32, len(mesh.Pos))
+	search := int32(0)
+	for i := range int32(len(mesh.Pos)) {
+		if !own[i] || m.Region[i] != None {
+			continue
+		}
+		search++
+		seen[i] = search
+		island := []int32{i}
+		for at := 0; at < len(island); at++ {
+			for _, neighbor := range mesh.Neighbors(island[at]) {
+				if seen[neighbor] != search && own[neighbor] && m.Region[neighbor] == None {
+					seen[neighbor] = search
+					island = append(island, neighbor)
+				}
+			}
+		}
+		// Look further and further from the island until a region turns up.
+		found := int32(None)
+		frontier := island
+		for found == None && len(frontier) != 0 {
+			var next []int32
+			for _, cell := range frontier {
+				for _, neighbor := range mesh.Neighbors(cell) {
+					if seen[neighbor] == search {
+						continue
+					}
+					seen[neighbor] = search
+					if at := m.Region[neighbor]; at != None && found == None {
+						found = at
+					}
+					next = append(next, neighbor)
+				}
+			}
+			frontier = next
+		}
+		if found != None {
+			for _, cell := range island {
+				m.Region[cell] = found
+			}
+		}
+	}
+}

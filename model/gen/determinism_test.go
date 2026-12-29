@@ -29,13 +29,13 @@ import (
 // architectures differ in the last bit of some results, such as where one of them fuses a multiply into an add.
 var golden = map[string][]string{
 	"arm64": {
-		"13d465e7ccc2921a", // tectonics
-		"de9aaf410c62e01d", // elevation
-		"b7cd51c66dcd948c", // temperature
-		"0987396364051945", // winds
-		"cb6d6e0ac568f580", // precipitation
-		"21d9ef2e96eb8ced", // hydrology
-		"560da1876fca80f8", // biomes
+		"a9888e8e0b01d027", // tectonics
+		"b3fdfe6abee93b63", // elevation
+		"fc91590f2df6685d", // temperature
+		"e0a79f1274c0d899", // winds
+		"dd99ec67c14a7e56", // precipitation
+		"79c7d84d5067eb94", // hydrology
+		"5f28373aa2c7c232", // biomes
 		"a64184d514b224e0", // partition
 		"3adb023c83a0f3fe", // names
 	},
@@ -62,7 +62,11 @@ func digestValue(h hash.Hash, v reflect.Value) {
 			digestValue(h, field)
 		}
 	case reflect.Slice, reflect.Array:
-		write(uint64(v.Len()))
+		// An empty list adds nothing, so that giving the maps of one level a layer does not change the digests of the
+		// maps of another.
+		if v.Len() != 0 {
+			write(uint64(v.Len()))
+		}
 		for i := range v.Len() {
 			digestValue(h, v.Index(i))
 		}

@@ -15,10 +15,13 @@ import (
 	"github.com/richardwilkes/genesis/model/enums/style"
 	"github.com/richardwilkes/genesis/model/gen"
 	"github.com/richardwilkes/genesis/model/render"
+	"github.com/richardwilkes/genesis/model/spec"
+	"github.com/richardwilkes/genesis/model/sphere"
 	"github.com/richardwilkes/toolbox/v3/errs"
 	"github.com/richardwilkes/toolbox/v3/geom"
 	"github.com/richardwilkes/toolbox/v3/i18n"
 	"github.com/richardwilkes/unison"
+	"github.com/richardwilkes/unison/enums/align"
 	"github.com/richardwilkes/unison/enums/mod"
 	"github.com/richardwilkes/unison/enums/paintstyle"
 	"github.com/richardwilkes/unison/enums/role"
@@ -38,17 +41,19 @@ type MapView struct {
 	// HoverCallback is called with a line that describes the point of the map under the mouse, each time that may have
 	// changed. The line is empty when there is no such point.
 	HoverCallback func(text string)
-	readout       *mapReadout
-	picture       *unison.Image // The last picture drawn, or nil if there is none or it could not be drawn
-	pictured      picturing     // What picture shows
-	wanted        picturing     // What it should show, other than for the view, which port has
-	port          viewport
-	grabX         float64 // The position on the projection's plane being dragged
-	grabY         float64
-	mouse         geom.Point
-	hovering      bool
-	dragging      bool
-	drawing       bool // True while another goroutine is drawing a picture
+	// OpenCallback is called with the path of a node that is part of the map when it is double-clicked.
+	OpenCallback func(path spec.Path)
+	readout      *mapReadout
+	picture      *unison.Image // The last picture drawn, or nil if there is none or it could not be drawn
+	pictured     picturing     // What picture shows
+	wanted       picturing     // What it should show, other than for the view, which port has
+	port         viewport
+	grabX        float64 // The position on the projection's plane being dragged
+	grabY        float64
+	mouse        geom.Point
+	hovering     bool
+	dragging     bool
+	drawing      bool // True while another goroutine is drawing a picture
 }
 
 // picturing is everything the picture of a map depends on.
@@ -71,6 +76,12 @@ func NewMapView(frame *render.View, look style.Style, overlays render.Overlays) 
 	v.SetSizer(func(_ geom.Size) (minSize, prefSize, maxSize geom.Size) {
 		prefSize = geom.NewSize(800, 400)
 		return geom.NewSize(50, 50), prefSize, unison.MaxSize(prefSize)
+	})
+	v.SetLayoutData(&unison.FlexLayoutData{
+		HAlign: align.Fill,
+		VAlign: align.Fill,
+		HGrab:  true,
+		VGrab:  true,
 	})
 	v.Accessibility.Role = role.Image
 	v.Accessibility.Name = i18n.Text("Map")
@@ -109,6 +120,18 @@ func (v *MapView) SetMap(m *gen.Map) {
 	v.MarkForRedraw()
 }
 
+// SetFrame replaces the frame given to NewMapView and zooms to fit it.
+func (v *MapView) SetFrame(frame *render.View) {
+	v.port.setFrame(frame)
+	v.updateHover()
+	v.MarkForRedraw()
+}
+
+// View returns the part of the map being shown, sized in the pixels of the display.
+func (v *MapView) View() render.View {
+	return v.port.view
+}
+
 // Map returns the map being shown, or nil if there is none.
 func (v *MapView) Map() *gen.Map {
 	return v.wanted.m
@@ -141,7 +164,7 @@ func (v *MapView) Zoom(factor float64) {
 	v.zoomAbout(factor, float64(v.port.view.Width)/2, float64(v.port.view.Height)/2)
 }
 
-// ZoomToFit shows the part of the map the view was created to frame.
+// ZoomToFit shows the part of the map that the view frames.
 func (v *MapView) ZoomToFit() {
 	v.port.fit()
 	v.updateHover()
@@ -169,6 +192,11 @@ func (v *MapView) toPixels(where geom.Point) (px, py float64) {
 	return float64(where.X) * v.port.density, float64(where.Y) * v.port.density
 }
 
+// pointAt returns the point of the unit sphere shown at a position in the panel. ok is false if there is none.
+func (v *MapView) pointAt(where geom.Point) (p sphere.Vec3, ok bool) {
+	return v.port.view.Projection.Inverse(v.port.view.Plane(v.toPixels(where)))
+}
+
 func (v *MapView) mouseMove(where geom.Point, _ mod.Modifiers) bool {
 	v.mouse = where
 	v.hovering = true
@@ -176,10 +204,18 @@ func (v *MapView) mouseMove(where geom.Point, _ mod.Modifiers) bool {
 	return true
 }
 
-func (v *MapView) mouseDown(where geom.Point, button, _ int, _ mod.Modifiers) bool {
+func (v *MapView) mouseDown(where geom.Point, button, clickCount int, _ mod.Modifiers) bool {
 	v.RequestFocus()
 	if button != unison.ButtonLeft {
 		return false
+	}
+	if clickCount == 2 && v.OpenCallback != nil && v.readout != nil {
+		if p, ok := v.pointAt(where); ok {
+			if continent := v.readout.continentAt(p); continent != nil {
+				v.OpenCallback(v.wanted.m.Path.Child(continent.ID))
+				return true
+			}
+		}
 	}
 	v.grabX, v.grabY = v.port.view.Plane(v.toPixels(where))
 	v.dragging = true
@@ -221,7 +257,7 @@ func (v *MapView) updateHover() {
 	}
 	var text string
 	if v.hovering && v.readout != nil {
-		if p, ok := v.port.view.Projection.Inverse(v.port.view.Plane(v.toPixels(v.mouse))); ok {
+		if p, ok := v.pointAt(v.mouse); ok {
 			text = v.readout.text(p)
 		}
 	}
@@ -267,10 +303,10 @@ func (v *MapView) refreshPicture() {
 			if err != nil {
 				errs.Log(errs.NewWithCause("unable to draw the map", err))
 			}
-			// A picture of an earlier view is still of use, but not one of another map or in another style.
+			// A picture of an earlier view is still of use, but not one of another map, projection or style.
 			current := v.wanted
 			current.view = next.view
-			if next == current {
+			if next == current && next.view.Projection == v.port.view.Projection {
 				v.picture = img
 				v.pictured = next
 			}

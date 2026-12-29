@@ -104,6 +104,28 @@ func (r *mapReadout) text(p sphere.Vec3) string {
 	}, names...), "  •  ")
 }
 
+// continentAt returns the continent that the point of the unit sphere is on, or nil if it is in the sea.
+func (r *mapReadout) continentAt(p sphere.Vec3) *gen.Continent {
+	cells, weights, ok := r.m.Mesh.Locate(p, r.near)
+	if !ok {
+		return nil
+	}
+	r.near = cells[0]
+	var height, most float64
+	continent := int32(gen.None)
+	for i, cell := range cells {
+		height += weights[i] * r.m.Elevation[cell]
+		if r.m.Continent[cell] != gen.None && weights[i] >= most {
+			most = weights[i]
+			continent = r.m.Continent[cell]
+		}
+	}
+	if height < 0 || continent == gen.None {
+		return nil
+	}
+	return &r.m.Continents[continent]
+}
+
 func wholeText(value float64) string {
 	return xstrings.CommaInt(int(math.Round(value)))
 }

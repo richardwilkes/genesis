@@ -82,8 +82,8 @@ func (n *Navigator) sync() {
 	n.table.SizeColumnsToFit(true)
 }
 
-// follow selects the row for what the document shows. The selection is left alone if the document is that of a world and
-// something in the world is already selected.
+// follow selects the row for what the document shows. The selection is left alone if the document is that of a world
+// and something in the world is already selected.
 func (n *Navigator) follow(d MapDockable) {
 	key := navigatorKey{world: d.World(), path: d.NodePath()}
 	if key.path == spec.WorldPath && n.selectedNode(key.world) != spec.WorldPath {

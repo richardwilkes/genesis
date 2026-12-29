@@ -13,6 +13,7 @@ import (
 	"bytes"
 	"context"
 	"path/filepath"
+	"slices"
 
 	"github.com/richardwilkes/genesis/model/gen"
 	"github.com/richardwilkes/genesis/model/jio"
@@ -42,6 +43,7 @@ type WorldDockable struct {
 	editor    specEditor // What changes the spec
 	mapView   *MapView
 	generator generator
+	atlas     *gen.Atlas // Holds the maps of the world as the spec describes it now
 	status    *generationPanel
 	notice    *unison.Panel // Shown while the file was saved by another version of the generator, until dismissed
 	path      string        // Empty until the world has been saved
@@ -107,12 +109,7 @@ func (d *WorldDockable) addContent() {
 	frame := render.Fit(render.Equirectangular{}, 2048, 1024)
 	global := settings.Global()
 	d.mapView = NewMapView(&frame, global.MapStyle, render.NewOverlays(global.MapOverlays...))
-	d.mapView.SetLayoutData(&unison.FlexLayoutData{
-		HAlign: align.Fill,
-		VAlign: align.Fill,
-		HGrab:  true,
-		VGrab:  true,
-	})
+	d.mapView.OpenCallback = d.OpenNode
 	d.AddChild(newMapToolbar(d.mapView))
 	if d.spec.GenVersion != gen.Version {
 		d.notice = d.newVersionNotice()
@@ -128,12 +125,18 @@ func (d *WorldDockable) addContent() {
 		progress: d.status.showProgress,
 		done:     d.generated,
 	}
-	readout := newStretchLabel(d.status.height())
-	d.mapView.HoverCallback = func(text string) {
+	d.AddChild(newReadoutRow(d.mapView, d.status, d.status.height()))
+}
+
+// newReadoutRow returns a panel of the given height that shows what is under the mouse in the map view, with the other
+// panel beside it.
+func newReadoutRow(view *MapView, other unison.Paneler, height float32) *unison.Panel {
+	readout := newStretchLabel(height)
+	view.HoverCallback = func(text string) {
 		readout.SetTitle(text)
 		readout.MarkForRedraw()
 	}
-	d.AddChild(newRow(readout, d.status))
+	return newRow(readout, other)
 }
 
 // newVersionNotice returns a panel that warns that the world may not be what it was when it was saved.
@@ -200,6 +203,7 @@ func newStretchLabel(height float32) *unison.Label {
 // generation that is already running.
 func (d *WorldDockable) Regenerate() {
 	atlas := gen.NewAtlas(d.spec)
+	d.atlas = atlas
 	d.generator.start(func(ctx context.Context, progress gen.Progress) (*gen.Map, error) {
 		return atlas.Node(ctx, spec.WorldPath, progress)
 	})
@@ -214,6 +218,13 @@ func (d *WorldDockable) generated(m *gen.Map, err error) {
 	}
 	d.status.clear()
 	d.mapView.SetMap(m)
+	for _, tab := range d.nodeTabs() {
+		if tab.update() {
+			UpdateTitleForDockable(tab)
+		} else {
+			closeDockable(tab)
+		}
+	}
 	documentsChanged()
 }
 
@@ -232,16 +243,55 @@ func (d *WorldDockable) MapView() *MapView {
 	return d.mapView
 }
 
-// OpenNode brings the document to the front if the path is that of the world. Nothing else can be opened yet.
+// OpenNode brings the tab for the node of the world to the front, first opening it beside the world's if need be. It
+// does nothing if the world's map has no such node.
 func (d *WorldDockable) OpenNode(path spec.Path) {
 	if path == spec.WorldPath {
 		ActivateDockable(d)
+		return
 	}
+	for _, tab := range d.nodeTabs() {
+		if tab.path == path {
+			ActivateDockable(tab)
+			return
+		}
+	}
+	dc := unison.Ancestor[*unison.DockContainer](d)
+	tab := newNodeDockable(d, path)
+	if dc == nil || tab == nil {
+		return
+	}
+	// The tab goes after those of the world's nodes that already follow it.
+	dockables := dc.Dockables()
+	index := slices.Index(dockables, unison.Dockable(d)) + 1
+	for index < len(dockables) {
+		if other, ok := dockables[index].(*NodeDockable); !ok || other.world != d {
+			break
+		}
+		index++
+	}
+	dc.Stack(tab, index)
+	documentsChanged()
+	ActivateDockable(tab)
 }
 
-// closed implements closeObserver.
-func (d *WorldDockable) closed() {
+// nodeTabs returns the open tabs for the nodes of the world, other than the world itself.
+func (d *WorldDockable) nodeTabs() []*NodeDockable {
+	var tabs []*NodeDockable
+	for _, one := range AllDockables() {
+		if tab, ok := one.(*NodeDockable); ok && tab.world == d {
+			tabs = append(tabs, tab)
+		}
+	}
+	return tabs
+}
+
+// closing implements closeObserver.
+func (d *WorldDockable) closing() {
 	d.generator.cancel()
+	for _, tab := range d.nodeTabs() {
+		closeDockable(tab)
+	}
 }
 
 // DockKey implements KeyedDockable.

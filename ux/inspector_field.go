@@ -25,8 +25,8 @@ type inspectorField struct {
 	shown string // The text of the field when there is nothing to apply
 }
 
-// newInspectorField creates an inspectorField. problem, which may be nil, returns what is wrong with a text, or an empty
-// string if nothing is.
+// newInspectorField creates an inspectorField. problem, which may be nil, returns what is wrong with a text, or an
+// empty string if nothing is.
 func newInspectorField(title, tip string, problem func(text string) string, apply func(text string)) *inspectorField {
 	f := &inspectorField{
 		Field: unison.NewField(),

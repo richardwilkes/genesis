@@ -91,6 +91,25 @@ func TestViewportStaysWithinTheMap(t *testing.T) {
 	}
 }
 
+func TestViewportSetFrame(t *testing.T) {
+	c := check.New(t)
+	frame := render.Frame(sphere.FromLatLon(40, 100), 0.4, 500)
+	port := newViewport(&frame)
+	port.resize(900, 300, 2)
+	port.zoom(5, 100, 100)
+
+	center := sphere.FromLatLon(-20, 30)
+	frame = render.Frame(center, 0.2, 500)
+	port.setFrame(&frame)
+	p, ok := port.view.Projection.Inverse(port.view.Plane(450, 150))
+	c.True(ok)
+	c.True(p.Sub(center).Length() < 1e-9, "centered on the new frame")
+	want := frame.Scale * 300 / 500
+	c.True(math.Abs(port.view.Scale/want-1) < 1e-9, "zoomed to fit the new frame")
+	port.resize(900, 600, 2)
+	c.True(math.Abs(port.view.Scale/(2*want)-1) < 1e-9, "and still fits when resized")
+}
+
 func TestViewportResize(t *testing.T) {
 	c := check.New(t)
 	frame := render.Fit(render.Equirectangular{}, 2048, 1024)

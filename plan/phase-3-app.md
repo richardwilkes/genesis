@@ -20,7 +20,7 @@ Each task is one commit.
 - [x] `ux`: the navigator, listing open worlds and their continents.
 - [x] `ux`: the inspector dockable, with the seed, a randomize button and the world parameters. Edits go through undo
       and regenerate the map.
-- [ ] `ux`: opening a child node in its own tab. Until phase 4 a continent tab shows the world map framed on that
+- [x] `ux`: opening a child node in its own tab. Until phase 4 a continent tab shows the world map framed on that
       continent through the local projection.
 - [ ] `ux`: Export Image.
 - [ ] `ux/uxtest` and the headless tests for behavior that needs the real UI.
@@ -72,3 +72,11 @@ Each task is one commit.
 - Any edit regenerates the whole world, including a new name for a continent, which changes nothing else.
 - The world's own name can be overridden in the file, but is not shown anywhere, so the inspector leaves it out.
 - Until phase 4, generating a continent afresh only changes the names on it.
+- A continent's tab starts with the style and overlays its world has at the time, and is placed after the world's tab
+  and those of the world's other continents.
+- Double-clicking opens a continent only from the world's own map, not from the tab of another continent.
+- When its world is generated again, a continent's tab keeps its pan and zoom unless the continent's center or radius
+  changed.
+- A continent's radius takes in its islands, so the tab of one with far-flung islands shows much of the world.
+- Tabs for continents are not restored, so if one was active when the app was closed, its world is active the next time.
+- Going back to a continent's tab from another part of the workspace selects the continent in the navigator again.

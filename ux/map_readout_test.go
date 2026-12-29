@@ -10,6 +10,7 @@
 package ux
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/richardwilkes/genesis/model/enums/biome"
@@ -85,7 +86,14 @@ func TestMapReadout(t *testing.T) {
 		{name: "offshore within a cell of the land", at: offshore, want: "Elevation -600 m" + climate + "Ocean"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			check.New(t).Equal(latLonText(tc.at)+"  •  "+tc.want, r.text(tc.at))
+			c := check.New(t)
+			c.Equal(latLonText(tc.at)+"  •  "+tc.want, r.text(tc.at))
+			// Double-clicking opens the continent that the readout names.
+			continent := r.continentAt(tc.at)
+			c.Equal(strings.HasSuffix(tc.want, "Terra"), continent != nil)
+			if continent != nil {
+				c.Equal("c1", continent.ID)
+			}
 		})
 	}
 }

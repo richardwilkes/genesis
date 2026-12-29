@@ -54,6 +54,13 @@ func (v *viewport) resize(width, height int, density float64) {
 	}
 }
 
+// setFrame replaces the frame, and with it the projection, and shows it.
+func (v *viewport) setFrame(frame *render.View) {
+	v.frame = *frame
+	v.view.Projection = frame.Projection
+	v.fit()
+}
+
 // fit zooms and pans to show the frame.
 func (v *viewport) fit() {
 	v.view = v.fitView()

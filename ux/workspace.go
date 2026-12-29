@@ -63,10 +63,10 @@ type MapDockable interface {
 	MapView() *MapView
 }
 
-// closeObserver is a unison.Dockable that needs to know when it has been closed.
+// closeObserver is a unison.Dockable that needs to know when it is about to be closed.
 type closeObserver interface {
 	unison.Dockable
-	closed()
+	closing()
 }
 
 // InitWorkspace initializes the Workspace singleton.
@@ -88,7 +88,9 @@ func InitWorkspace(wnd *unison.Window) {
 		side.Right)
 	Workspace.TopDock.FocusChangeInHierarchyCallback = func(from, to *unison.Panel) {
 		Workspace.TopDock.DefaultFocusChangeInHierarchy(from, to)
-		if followActiveDocument() {
+		// Going back to a document from another part of the workspace selects what it shows again.
+		returned := focusedDocumentContainer() != nil && (from == nil || !isWithinDocumentDock(from))
+		if followActiveDocument(returned) {
 			Workspace.Inspector.sync()
 		}
 	}
@@ -126,18 +128,18 @@ func finishInit() {
 // title, spec or map has changed.
 func documentsChanged() {
 	Workspace.Navigator.sync()
-	followActiveDocument()
+	followActiveDocument(false)
 	Workspace.Inspector.sync()
 }
 
 // followActiveDocument has the navigator select what the active document shows if another document has become the
-// active one, in which case it returns true.
-func followActiveDocument() bool {
+// active one or force is true, in which case it returns true.
+func followActiveDocument(force bool) bool {
 	if dc := focusedDocumentContainer(); dc != nil {
 		Workspace.activeContainer = dc
 	}
 	d := ActiveDocument()
-	if d == Workspace.activeDocument {
+	if d == Workspace.activeDocument && !force {
 		return false
 	}
 	Workspace.activeDocument = d
@@ -236,6 +238,11 @@ func isWorkspaceAllowedToClose() bool {
 			return false
 		}
 	}
+	// The tabs for the nodes of a world are not restored, so the world stands in for them.
+	active := ActiveDocument()
+	if world := activeWorld(); world != nil {
+		active = world
+	}
 	// Close what won't be restored before recording the layout, so that it holds no empty areas.
 	for _, d := range all {
 		if dockKeyFor(d) == "" {
@@ -245,10 +252,7 @@ func isWorkspaceAllowedToClose() bool {
 	global := settings.Global()
 	global.TopDockState = unison.NewDockState(Workspace.TopDock, dockKeyFor)
 	global.DocDockState = unison.NewDockState(Workspace.DocumentDock.Dock, dockKeyFor)
-	global.FocusedDockKey = ""
-	if d := ActiveDocument(); d != nil {
-		global.FocusedDockKey = dockKeyFor(d)
-	}
+	global.FocusedDockKey = dockKeyFor(active)
 	for _, d := range AllDockables() {
 		closeDockable(d)
 	}
@@ -331,6 +335,10 @@ func focusedDocumentContainer() *unison.DockContainer {
 	return nil
 }
 
+func isWithinDocumentDock(p *unison.Panel) bool {
+	return unison.AncestorOrSelf[*DocumentDock](p) != nil
+}
+
 func firstDocumentContainer() *unison.DockContainer {
 	var first *unison.DockContainer
 	Workspace.DocumentDock.RootDockLayout().ForEachDockContainer(func(dc *unison.DockContainer) bool {
@@ -378,11 +386,11 @@ func UpdateTitleForDockable(d unison.Dockable) {
 
 // closeDockable closes the dockable without asking about unsaved changes.
 func closeDockable(d unison.Dockable) {
+	if co, ok := d.(closeObserver); ok {
+		co.closing()
+	}
 	if dc := unison.Ancestor[*unison.DockContainer](d); dc != nil {
 		dc.Close(d)
-	}
-	if co, ok := d.(closeObserver); ok {
-		co.closed()
 	}
 	documentsChanged()
 }

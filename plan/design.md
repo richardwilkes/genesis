@@ -171,7 +171,7 @@ genesis -render out.png [-seed text | file.genesis] [-node c2] [-style biome] [-
 
 ## App
 
-One workspace window, as in `../gcs/ux/workspace.go`: a navigator beside a document dock.
+One workspace window, as in `../gcs/ux/workspace.go`: a navigator, a document dock and an inspector, side by side.
 
 - Navigator: open worlds, each expanding to continents → regions → settlements as they are generated.
 - Map dockable: one tab per opened node, so drilling into a continent opens a tab beside the world. Drag to pan, wheel

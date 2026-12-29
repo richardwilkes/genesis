@@ -22,9 +22,13 @@ import (
 const (
 	// patchHalo is how many rings of the parent's cells around a node's own its map takes in.
 	patchHalo = 3
-	// detailBase is the height, in meters, of the detail added to level ground, detailRelief the further height added
-	// for each meter the parent's cell stands above or below its neighbors, and detailLimit the most the two come to.
+	// detailBase is the height, in meters, of the detail added to level ground where the parent's mesh is of
+	// detailLevel, detailRelief the further height added for each meter the parent's cell stands above or below its
+	// neighbors, and detailLimit the most the two come to. Land is less rough the closer it is looked at, so the
+	// detail on level ground is detailFiner as high for each level finer that the parent's mesh is.
 	detailBase   = 60
+	detailLevel  = 7
+	detailFiner  = 0.6
 	detailRelief = 0.5
 	detailLimit  = 900
 	// detailFeature is the width of the widest features of the detail, in cells of the parent.
@@ -47,6 +51,19 @@ func refineContinent(ctx *StageCtx) error {
 	return refine(ctx, continent.Cells, m.Params.ContinentMeshLevel-ctx.Parent.Mesh.Level)
 }
 
+// refineRegion makes the mesh of a region's map, which is the part of its continent's mesh the region and the land and
+// sea around it cover, refined to the region mesh level, and gives its cells their heights.
+func refineRegion(ctx *StageCtx) error {
+	m := ctx.Map
+	i := slices.IndexFunc(ctx.Parent.Regions, func(one Region) bool { return one.ID == m.Path.ID() })
+	if i < 0 {
+		return errs.New(i18n.Text("the continent has no %q", string(m.Path)))
+	}
+	region := &ctx.Parent.Regions[i]
+	m.Name = region.Name
+	return refine(ctx, region.Cells, m.Params.RegionMeshLevel-ctx.Parent.Mesh.Level)
+}
+
 // refine makes the mesh of a node's map from the given cells of its parent's and a halo of the cells around them,
 // subdivided the given number of levels, and gives its cells their heights. Those are the parent's, brought down
 // without creases, with detail too fine for the parent's mesh added. A cell carried over from the parent keeps the
@@ -65,6 +82,7 @@ func refine(ctx *StageCtx, cells []int32, levels int) error {
 	// How strong the detail is at each of the parent's cells.
 	ring := rings(parent.Mesh, cells, patchHalo)
 	down := newDescent(parent.Mesh, mesh)
+	level := detailBase * math.Pow(detailFiner, float64(parent.Mesh.Level-detailLevel))
 	strength := make([]float64, len(parent.Mesh.Pos))
 	parallel(len(mesh.Source), func(start, end int) {
 		for i := start; i < end; i++ {
@@ -75,7 +93,7 @@ func refine(ctx *StageCtx, cells []int32, levels int) error {
 			fade := min(float64(patchHalo-int(ring[source]))/(patchHalo-1), 1)
 			east, north := parent.Mesh.Gradient(parent.Elevation, source)
 			relief := math.Hypot(east, north) * math.Sqrt(down.reach[down.slot[source]])
-			strength[source] = fade * min(detailBase+detailRelief*relief, detailLimit)
+			strength[source] = fade * min(level+detailRelief*relief, detailLimit)
 		}
 	})
 	source := noise.New(ctx.Seed)

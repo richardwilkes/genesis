@@ -1,30 +1,72 @@
 # Phase 5: regions and settlements
 
-Status: not started
+Status: in progress
 
 Goal: opening a region generates its own finer map with settlements and the roads between them.
 
 See [design.md](design.md): "Continent and region stages" and "Spec and overrides".
 
-This is an outline. Detail the tasks when the phase starts.
+## Approach
+
+- A region's map is to its continent's what the continent's is to the world's: the region's cells of the continent's
+  mesh and a halo of three rings of the cells around them, subdivided three more levels to cells about 0.9 km apart.
+  The stages that bring the climate down, hold the parent's water to its place and work out the biomes are the
+  continent's.
+- Unlike a continent, a region has land beyond its edge. A river that enters it brings the water that the continent's
+  map has it carrying there.
+- The region's settlements include its continent's cities, which keep their cells, names, numbers and populations. The
+  rest are placed as the cities were, tier by tier, each tier closer together and smaller than the one before, and
+  numbered after the cities. The region's population is the one its continent's map gives it.
+- The spec can add a settlement at a latitude and longitude, remove one and rename one.
+- Roads join each settlement to those near it by the cheapest way over the land, and the busier a road the higher its
+  class.
+- The largest region of the seed "demo" has 3.7 million cells and takes a gigabyte, so the app keeps the maps of only
+  the regions that are open.
 
 ## Tasks
 
-- [ ] Refine the region's patch from the continent mesh, then recompute climate, hydrology and biomes.
-- [ ] Score cells for habitability: fertility, fresh water, harbors, river crossings, slope.
-- [ ] Derive the region's population from its carrying capacity.
-- [ ] Place settlements by tier with minimum spacing and a rank-size population curve, honoring the continent's cities.
-- [ ] Apply settlement overrides: add, remove and rename.
-- [ ] Give each settlement a name, type, population and site traits.
-- [ ] Route roads between settlements by least-cost path.
-- [ ] Render roads, markers and labels.
-- [ ] Show settlements in the navigator and the inspector, with their overrides editable.
-- [ ] Tests: pinned settlements appear where specified, and re-rolling one region leaves its siblings unchanged.
+- [x] `model/gen`: a region's map through its biomes: refine its patch from the continent's mesh, bring the climate
+      down, and drain it with the continent's lakes, rivers and larger streams held to their places and the water that
+      enters from beyond its edge let in. `-render -node c1/r1` draws it.
+- [ ] `model/gen`: settlements. How many people each cell feeds, from its warmth, water and slope; the tiers of
+      settlement, their spacing and their rank-size populations; the continent's cities kept as they are; a type and
+      the traits of its site for each.
+- [ ] `model/spec` and `model/gen`: settlement overrides: add one at a place, remove one and rename one.
+- [ ] `model/gen`: names for the settlements and for the lakes and rivers that the continent's map lacks.
+- [ ] `model/gen`: roads between settlements by least-cost path, in classes.
+- [ ] `model/render`: overlays for the roads and for the settlements and their names.
+- [ ] `ux`: a region's tab generates its own map, with progress and cancel, and shows it. The readout names the
+      settlement under the mouse. Only the regions that are open keep their maps.
+- [ ] `ux`: settlements in the navigator and the inspector, where one can be added, removed and renamed.
+- [ ] Visual review: render every style for the regions of several seeds, tune the stages, and record what was changed
+      below.
+
+Each task brings its own tests. Among them: a settlement the spec adds appears where the spec puts it, and generating
+one region afresh leaves the others as they were.
 
 ## Done when
 
-To be set when the phase is detailed.
+- Verification steps 1, 2, 3, 4 and 6 in the design pass, with step 2 and 3 run for regions through `-node`.
+- A region's map shows its continent's coast, lakes, rivers and cities where the continent's map has them, in finer
+  detail, along with smaller rivers, settlements at plausible sites and roads that go around what is in their way.
+- Generating a region takes seconds, not minutes.
 
 ## Notes and deviations
 
-None yet.
+- The stages a region's map starts with are the continent's own, told only which of the parent's cells to refine, what
+  counts as a river and which of the parent's flows keep their courses. The largest region of the seed "demo" takes
+  0.7 s to refine and 0.6 s to drain.
+- Water now enters a map where a course of the parent's crosses its edge. Continents gain from this too, where the
+  land of another continent lies against them.
+- A river of a region can end where its continent's map has a dry hollow, since the least river of a region is much
+  smaller than the least of a continent, and so carries on to where a continent's stream had already given out. Two
+  rivers can end in the same such cell.
+- The detail that refining adds was as high for a region as for a continent, which made a region look like sandpaper.
+  It is now six tenths as high for each level finer that the parent's mesh is than level 7, which leaves a continent
+  of a world of the default mesh level as it was.
+- Bringing heights down overshoots between two cells of a steep shelf, and at the edge of a map, where it has less to
+  go on, that had put specks of land that a continent's regions then took as islands. A region no longer takes the
+  cells at the edge of its continent's map, which are not whole. A test of the region's map found it: a region could
+  not be refined whole.
+- The relief shading of a region is rougher than that of the continent's map around it, since the same slopes are
+  seen closer. It is left for the visual review.

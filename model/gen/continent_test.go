@@ -16,238 +16,298 @@ import (
 	"testing"
 
 	"github.com/richardwilkes/genesis/model/enums/biome"
+	"github.com/richardwilkes/genesis/model/enums/level"
 	"github.com/richardwilkes/genesis/model/spec"
 	"github.com/richardwilkes/genesis/model/sphere"
 	"github.com/richardwilkes/toolbox/v3/check"
 )
 
-func TestRefine(t *testing.T) {
-	c := check.New(t)
-	s := smallWorld("refine")
-	m := generateNodeThrough(t, s, "c1", "refine")
-	world := m.Parent
-	mesh := m.Mesh
-	c.Equal(world.Mesh.Level+spec.DefaultContinentMeshLevel-spec.DefaultWorldMeshLevel, mesh.Level)
-	c.Equal(world.Continents[0].Name, m.Name)
+// below holds the nodes that the stages shared by every map with a parent are tested on: a continent and a region.
+var below = []spec.Path{"c1", "c1/r1"}
 
-	// All of the continent is in the map, and whole.
-	for _, cell := range world.Continents[0].Cells {
-		if i := mesh.Carried(cell); i == sphere.NoVertex || !mesh.Complete(i) {
-			t.Fatalf("cell %d of the continent is not whole in its map", cell)
-		}
+// given returns what the parent's map gives the node that a map is of: its name and its cells there.
+func given(t *testing.T, m *Map) (name string, cells []int32) {
+	t.Helper()
+	if m.Path.Level() == level.Continent {
+		i := slices.IndexFunc(m.Parent.Continents, func(one Continent) bool { return one.ID == m.Path.ID() })
+		return m.Parent.Continents[i].Name, m.Parent.Continents[i].Cells
 	}
-
-	// The world's cells keep their heights, and the cells between them are not simply level with them.
-	sameAtCarried := func(other *Map) {
-		for i, source := range other.Mesh.Source {
-			if other.Elevation[i] != world.Elevation[source] {
-				t.Fatalf("cell %d has a height of %v, where the world has %v", i, other.Elevation[i], world.Elevation[source])
-			}
-		}
-	}
-	sameAtCarried(m)
-
-	// Whatever is below sea level is joined to the sea the world has, or to the sea beyond the map.
-	sea := make([]bool, len(mesh.Pos))
-	var pending []int32
-	for i := range int32(len(mesh.Pos)) {
-		if m.Elevation[i] < 0 && (int(i) < len(mesh.Source) || !mesh.Complete(i)) {
-			sea[i] = true
-			pending = append(pending, i)
-		}
-	}
-	for len(pending) > 0 {
-		cell := pending[len(pending)-1]
-		pending = pending[:len(pending)-1]
-		for _, neighbor := range mesh.Neighbors(cell) {
-			if !sea[neighbor] && m.Elevation[neighbor] < 0 {
-				sea[neighbor] = true
-				pending = append(pending, neighbor)
-			}
-		}
-	}
-	for i, height := range m.Elevation {
-		if height < 0 && !sea[i] {
-			t.Fatalf("cell %d is below sea level and cut off from the sea", i)
-		}
-	}
-
-	// Generating the continent afresh changes the detail and nothing of the world.
-	s.SetNode("c1", spec.Node{Reroll: 1})
-	rerolled := generateNodeThrough(t, s, "c1", "refine")
-	c.Equal(world.Elevation, rerolled.Parent.Elevation)
-	sameAtCarried(rerolled)
-	c.NotEqual(m.Elevation, rerolled.Elevation)
-
-	_, err := NewAtlas(s).Node(t.Context(), "c99", nil)
-	c.HasError(err)
+	i := slices.IndexFunc(m.Parent.Regions, func(one Region) bool { return one.ID == m.Path.ID() })
+	return m.Parent.Regions[i].Name, m.Parent.Regions[i].Cells
 }
 
-// TestRerollLeavesSiblings checks that generating one continent afresh changes that continent's map and no other's.
-func TestRerollLeavesSiblings(t *testing.T) {
-	c := check.New(t)
-	s := smallWorld("refine")
-	digests := func() (first, second string) {
-		atlas := NewAtlas(s)
-		var maps [2]*Map
-		for i, path := range []spec.Path{"c1", "c2"} {
-			var err error
-			if maps[i], err = atlas.Node(t.Context(), path, nil); err != nil {
-				t.Fatal(err)
+func TestRefine(t *testing.T) {
+	for _, path := range below {
+		t.Run(string(path), func(t *testing.T) {
+			c := check.New(t)
+			s := smallWorld("refine")
+			m := generateNodeThrough(t, s, path, "refine")
+			parent := m.Parent
+			mesh := m.Mesh
+			c.Equal(parent.Mesh.Level+spec.DefaultContinentMeshLevel-spec.DefaultWorldMeshLevel, mesh.Level)
+			name, cells := given(t, m)
+			c.Equal(name, m.Name)
+
+			// All of the node is in the map, and whole.
+			for _, cell := range cells {
+				if i := mesh.Carried(cell); i == sphere.NoVertex || !mesh.Complete(i) {
+					t.Fatalf("cell %d of the node is not whole in its map", cell)
+				}
 			}
-		}
-		return digest(maps[0]), digest(maps[1])
+
+			// The parent's cells keep their heights, and the cells between them are not simply level with them.
+			sameAtCarried := func(other *Map) {
+				for i, source := range other.Mesh.Source {
+					if other.Elevation[i] != parent.Elevation[source] {
+						t.Fatalf("cell %d has a height of %v, where the parent has %v", i, other.Elevation[i],
+							parent.Elevation[source])
+					}
+				}
+			}
+			sameAtCarried(m)
+
+			// Whatever is below sea level is joined to the sea the parent has, or to the sea beyond the map.
+			sea := make([]bool, len(mesh.Pos))
+			var pending []int32
+			for i := range int32(len(mesh.Pos)) {
+				if m.Elevation[i] < 0 && (int(i) < len(mesh.Source) || !mesh.Complete(i)) {
+					sea[i] = true
+					pending = append(pending, i)
+				}
+			}
+			for len(pending) > 0 {
+				cell := pending[len(pending)-1]
+				pending = pending[:len(pending)-1]
+				for _, neighbor := range mesh.Neighbors(cell) {
+					if !sea[neighbor] && m.Elevation[neighbor] < 0 {
+						sea[neighbor] = true
+						pending = append(pending, neighbor)
+					}
+				}
+			}
+			for i, height := range m.Elevation {
+				if height < 0 && !sea[i] {
+					t.Fatalf("cell %d is below sea level and cut off from the sea", i)
+				}
+			}
+
+			// Generating the node afresh changes the detail and nothing of its parent.
+			s.SetNode(path, spec.Node{Reroll: 1})
+			rerolled := generateNodeThrough(t, s, path, "refine")
+			c.Equal(parent.Elevation, rerolled.Parent.Elevation)
+			sameAtCarried(rerolled)
+			c.NotEqual(m.Elevation, rerolled.Elevation)
+
+			_, err := NewAtlas(s).Node(t.Context(), path+"99", nil)
+			c.HasError(err)
+		})
 	}
-	first, second := digests()
-	s.SetNode("c1", spec.Node{Reroll: 1})
-	rerolledFirst, rerolledSecond := digests()
-	c.NotEqual(first, rerolledFirst)
-	c.Equal(second, rerolledSecond)
+}
+
+// TestRerollLeavesSiblings checks that generating one node afresh changes that node's map and neither its parent's nor
+// that of another node of the parent's.
+func TestRerollLeavesSiblings(t *testing.T) {
+	for _, tc := range []struct {
+		rerolled spec.Path
+		others   []spec.Path
+	}{
+		{rerolled: "c1", others: []spec.Path{"c2"}},
+		{rerolled: "c1/r1", others: []spec.Path{"c1/r2", "c1"}},
+	} {
+		t.Run(string(tc.rerolled), func(t *testing.T) {
+			c := check.New(t)
+			s := smallWorld("refine")
+			digests := func() []string {
+				atlas := NewAtlas(s)
+				var all []string
+				for _, path := range append([]spec.Path{tc.rerolled}, tc.others...) {
+					m, err := atlas.Node(t.Context(), path, nil)
+					if err != nil {
+						t.Fatal(err)
+					}
+					all = append(all, digest(m))
+				}
+				return all
+			}
+			before := digests()
+			s.SetNode(tc.rerolled, spec.Node{Reroll: 1})
+			after := digests()
+			c.NotEqual(before[0], after[0])
+			c.Equal(before[1:], after[1:])
+		})
+	}
 }
 
 func TestDownscale(t *testing.T) {
-	c := check.New(t)
-	m := generateNodeThrough(t, smallWorld("refine"), "c1", "climate")
-	world := m.Parent
-	mesh := m.Mesh
+	for _, path := range below {
+		t.Run(string(path), func(t *testing.T) {
+			c := check.New(t)
+			m := generateNodeThrough(t, smallWorld("refine"), path, "climate")
+			parent := m.Parent
+			mesh := m.Mesh
 
-	// The world's cells keep their climate.
-	for i, source := range mesh.Source {
-		for season := range SeasonCount {
-			if m.Temperature[season][i] != world.Temperature[season][source] ||
-				m.Precipitation[season][i] != world.Precipitation[season][source] {
-				t.Fatalf("cell %d does not have the world's climate in season %d", i, season)
+			// The parent's cells keep their climate.
+			for i, source := range mesh.Source {
+				for season := range SeasonCount {
+					if m.Temperature[season][i] != parent.Temperature[season][source] ||
+						m.Precipitation[season][i] != parent.Precipitation[season][source] {
+						t.Fatalf("cell %d does not have the parent's climate in season %d", i, season)
+					}
+				}
+				if m.MeanTemperature[i] != parent.MeanTemperature[source] ||
+					m.AnnualPrecipitation[i] != parent.AnnualPrecipitation[source] {
+					t.Fatalf("cell %d does not have the parent's climate over the year", i)
+				}
 			}
-		}
-		if m.MeanTemperature[i] != world.MeanTemperature[source] ||
-			m.AnnualPrecipitation[i] != world.AnnualPrecipitation[source] {
-			t.Fatalf("cell %d does not have the world's climate over the year", i)
-		}
-	}
 
-	// Of two neighbors on the land, the one that stands well above the other is the colder, and more often than not
-	// the wetter.
-	var steps, wetter int
-	for i := range int32(len(mesh.Pos)) {
-		var warmth, rain float64
-		for season := range SeasonCount {
-			if m.Precipitation[season][i] < 0 {
-				t.Fatalf("cell %d has less than no precipitation", i)
+			// Of two neighbors on the land, the one that stands well above the other is the colder, and more often
+			// than not the wetter.
+			var steps, wetter int
+			for i := range int32(len(mesh.Pos)) {
+				var warmth, rain float64
+				for season := range SeasonCount {
+					if m.Precipitation[season][i] < 0 {
+						t.Fatalf("cell %d has less than no precipitation", i)
+					}
+					warmth += m.Temperature[season][i]
+					rain += m.Precipitation[season][i]
+				}
+				c.True(math.Abs(warmth/SeasonCount-m.MeanTemperature[i]) < 1e-9 &&
+					math.Abs(rain-m.AnnualPrecipitation[i]) < 1e-9, "the year of cell %d is not the sum of its seasons", i)
+				if m.Elevation[i] < 0 {
+					continue
+				}
+				for _, neighbor := range mesh.Neighbors(i) {
+					if m.Elevation[neighbor] < 0 || m.Elevation[i]-m.Elevation[neighbor] < steep[path.Level()] {
+						continue
+					}
+					steps++
+					if m.MeanTemperature[i] >= m.MeanTemperature[neighbor] {
+						t.Fatalf("cell %d stands above cell %d and is not colder", i, neighbor)
+					}
+					if m.AnnualPrecipitation[i] > m.AnnualPrecipitation[neighbor] {
+						wetter++
+					}
+				}
 			}
-			warmth += m.Temperature[season][i]
-			rain += m.Precipitation[season][i]
-		}
-		c.True(math.Abs(warmth/SeasonCount-m.MeanTemperature[i]) < 1e-9 && math.Abs(rain-m.AnnualPrecipitation[i]) < 1e-9,
-			"the year of cell %d is not the sum of its seasons", i)
-		if m.Elevation[i] < 0 {
-			continue
-		}
-		for _, neighbor := range mesh.Neighbors(i) {
-			if m.Elevation[neighbor] < 0 || m.Elevation[i]-m.Elevation[neighbor] < 300 {
-				continue
-			}
-			steps++
-			if m.MeanTemperature[i] >= m.MeanTemperature[neighbor] {
-				t.Fatalf("cell %d stands above cell %d and is not colder", i, neighbor)
-			}
-			if m.AnnualPrecipitation[i] > m.AnnualPrecipitation[neighbor] {
-				wetter++
-			}
-		}
+			c.True(steps > 100, "only %d steps between neighbors are steep", steps)
+			c.True(float64(wetter) > 0.7*float64(steps), "the higher of two neighbors is the wetter for %d of %d", wetter,
+				steps)
+		})
 	}
-	c.True(steps > 100, "only %d steps between neighbors are steep", steps)
-	c.True(float64(wetter) > 0.7*float64(steps), "the higher of two neighbors is the wetter for %d of %d", wetter, steps)
 }
 
-func TestContinentHydrology(t *testing.T) {
-	c := check.New(t)
-	m := generateNodeThrough(t, smallWorld("hydrology"), "c1", "hydrology")
-	world := m.Parent
-	mesh := m.Mesh
-	// A course that the world settles runs whatever it carries, so no flow is too small for a river here.
-	checkDrainage(t, m, 0)
+// steep holds the height, in meters, that one cell of a map of each level stands above its neighbor by for the step
+// between them to count as steep. The cells of a finer map are closer together.
+var steep = map[level.Level]float64{level.Continent: 300, level.Region: 100}
 
-	// within reports whether all of the given cells of the world are whole in the continent's map.
-	within := func(cells []int32) bool {
-		for _, cell := range cells {
-			if i := mesh.Carried(cell); i == sphere.NoVertex || !mesh.Complete(i) {
-				return false
-			}
-		}
-		return true
-	}
+func TestPinnedHydrology(t *testing.T) {
+	for _, path := range below {
+		t.Run(string(path), func(t *testing.T) {
+			c := check.New(t)
+			m := generateNodeThrough(t, smallWorld("hydrology"), path, "hydrology")
+			parent := m.Parent
+			mesh := m.Mesh
+			// A course that the parent settles runs whatever it carries, so no flow is too small for a river here.
+			checkDrainage(t, m, 0)
 
-	// Each of the world's lakes is where the world has it, at the same level, and spills if it does there.
-	lakes := 0
-	for k := range world.Lakes {
-		from := &world.Lakes[k]
-		if !within(from.Cells) {
-			continue
-		}
-		lakes++
-		i := slices.IndexFunc(m.Lakes, func(lake Lake) bool { return lake.Parent == int32(k) })
-		if i < 0 {
-			t.Fatalf("lake %d of the world is missing", k)
-		}
-		lake := &m.Lakes[i]
-		c.Equal(from.Level, lake.Level)
-		c.Equal(from.Outlet == None, lake.Outlet == None, "lake %d", k)
-		c.True(len(lake.Cells) > len(from.Cells), "lake %d has %d cells", k, len(lake.Cells))
-		for _, cell := range from.Cells {
-			c.Equal(int32(i), m.Lake[mesh.Carried(cell)], "cell %d of lake %d", cell, k)
-		}
-	}
-	c.True(lakes > 0, "none of the world's lakes is on the continent")
-
-	// Each of the world's rivers is one river here, which runs through the same cells of the world at the heights
-	// they have there. A river that drains a lake starts where the lake's finer shore puts its outlet.
-	rivers := 0
-	var carried, carriedThere float64
-	for r := range world.Rivers {
-		from := &world.Rivers[r]
-		if !within(from.Cells) {
-			continue
-		}
-		rivers++
-		var found *River
-		for i := range m.Rivers {
-			if m.Rivers[i].Parent == int32(r) {
-				if found != nil {
-					t.Fatalf("river %d of the world is two rivers", r)
+			// within reports whether all of the given cells of the parent are whole in the map.
+			within := func(cells []int32) bool {
+				for _, cell := range cells {
+					if i := mesh.Carried(cell); i == sphere.NoVertex || !mesh.Complete(i) {
+						return false
+					}
 				}
-				found = &m.Rivers[i]
+				return true
 			}
-		}
-		if found == nil {
-			t.Fatalf("river %d of the world is missing", r)
-		}
-		for _, cell := range from.Cells[:len(from.Cells)-1] {
-			if world.Lake[cell] != None {
-				continue
+
+			// Each of the parent's lakes is where the parent has it, at the same level, and spills if it does there.
+			lakes := 0
+			for k := range parent.Lakes {
+				from := &parent.Lakes[k]
+				if !within(from.Cells) {
+					continue
+				}
+				lakes++
+				i := slices.IndexFunc(m.Lakes, func(lake Lake) bool { return lake.Parent == int32(k) })
+				if i < 0 {
+					t.Fatalf("lake %d of the parent is missing", k)
+				}
+				lake := &m.Lakes[i]
+				c.Equal(from.Level, lake.Level)
+				c.Equal(from.Outlet == None, lake.Outlet == None, "lake %d", k)
+				c.True(len(lake.Cells) > len(from.Cells), "lake %d has %d cells", k, len(lake.Cells))
+				for _, cell := range from.Cells {
+					c.Equal(int32(i), m.Lake[mesh.Carried(cell)], "cell %d of lake %d", cell, k)
+				}
 			}
-			i := mesh.Carried(cell)
-			if !slices.Contains(found.Cells, i) {
-				t.Fatalf("river %d does not run through cell %d of the world", r, cell)
+			c.True(lakes > 0, "none of the parent's lakes is on the map")
+
+			// Each of the parent's rivers is one river here, which runs through the same cells of the parent at the
+			// heights they have there. A river that drains a lake starts where the lake's finer shore puts its outlet.
+			rivers := 0
+			var carried, carriedThere float64
+			for r := range parent.Rivers {
+				from := &parent.Rivers[r]
+				if !within(from.Cells) {
+					continue
+				}
+				rivers++
+				var found *River
+				for i := range m.Rivers {
+					if m.Rivers[i].Parent == int32(r) {
+						if found != nil {
+							t.Fatalf("river %d of the parent is two rivers", r)
+						}
+						found = &m.Rivers[i]
+					}
+				}
+				if found == nil {
+					t.Fatalf("river %d of the parent is missing", r)
+				}
+				for _, cell := range from.Cells[:len(from.Cells)-1] {
+					if parent.Lake[cell] != None {
+						continue
+					}
+					i := mesh.Carried(cell)
+					if !slices.Contains(found.Cells, i) {
+						t.Fatalf("river %d does not run through cell %d of the parent", r, cell)
+					}
+					if m.Elevation[i] != parent.Elevation[cell] {
+						t.Fatalf("cell %d of river %d has a height of %v, where the parent has %v", cell, r,
+							m.Elevation[i], parent.Elevation[cell])
+					}
+				}
+				carried += found.Flow
+				carriedThere += from.Flow
 			}
-			if m.Elevation[i] != world.Elevation[cell] {
-				t.Fatalf("cell %d of river %d has a height of %v, where the world has %v", cell, r, m.Elevation[i],
-					world.Elevation[cell])
+			c.True(rivers > 0, "none of the parent's rivers is on the map")
+			// Some of the water that the parent sends down a river finds its own way to the sea over the finer land,
+			// so between them the rivers carry less than they do there, but not much less.
+			c.True(carried > 0.5*carriedThere && carried < 1.1*carriedThere, "the rivers carry %v, where the parent has %v",
+				carried, carriedThere)
+			// The finer relief has rivers of its own, which the parent's map is too coarse to show.
+			c.True(len(m.Rivers) > 3*rivers, "the map has %d rivers where the parent has %d", len(m.Rivers), rivers)
+			for i := range m.Rivers {
+				if river := &m.Rivers[i]; river.Parent == None && river.Flow < pinnings[path.Level()].rivers.flow {
+					t.Fatalf("river %d carries only %v", i, river.Flow)
+				}
 			}
-		}
-		carried += found.Flow
-		carriedThere += from.Flow
-	}
-	c.True(rivers > 0, "none of the world's rivers is on the continent")
-	// Some of the water that the world sends down a river finds its own way to the sea over the finer land, so between
-	// them the rivers carry less than they do there, but not much less.
-	c.True(carried > 0.5*carriedThere && carried < 1.1*carriedThere, "the rivers carry %v, where the world has %v",
-		carried, carriedThere)
-	// The finer relief has rivers of its own, which the world's map is too coarse to show.
-	c.True(len(m.Rivers) > 3*rivers, "the continent has %d rivers where the world has %d", len(m.Rivers), rivers)
-	for i := range m.Rivers {
-		if river := &m.Rivers[i]; river.Parent == None && river.Flow < continentRivers.flow {
-			t.Fatalf("river %d carries only %v", i, river.Flow)
-		}
+
+			// The water that the parent has running onto the map from land beyond its edge runs on from there.
+			for _, inflow := range m.Inflows {
+				cell := inflow.Cell
+				if mesh.Complete(cell) || m.Elevation[cell] < 0 || m.Downhill[cell] == None {
+					t.Fatalf("water enters the map at cell %d, which is not on its edge with a way on", cell)
+				}
+				c.Equal(parent.Flow[mesh.Source[cell]], inflow.Flow, "at cell %d", cell)
+				c.True(m.Flow[cell] >= inflow.Flow, "cell %d carries %v of the %v that enters there", cell, m.Flow[cell],
+					inflow.Flow)
+			}
+			if path.Level() == level.Region {
+				c.True(len(m.Inflows) > 0, "no water enters the region")
+			}
+		})
 	}
 }
 

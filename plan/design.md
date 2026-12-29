@@ -106,8 +106,9 @@ Per-node overrides to start: `name`, `reroll`, and (regions, from phase 5) settl
   subdivided three more levels. Parent vertices keep their parent values exactly. A layer is brought down to the new
   vertices by blending the planes that best fit it around the parent vertices near each one, which leaves no crease
   along the parent's edges. Elevation then gets detail noise from the node's own seed, evaluated at each vertex's 3D
-  position, less what the parent's mesh could already show of it. The detail fades out across the halo, so that a patch
-  meets its parent's map at its edge.
+  position, less what the parent's mesh could already show of it. On level ground it is 60 m high under a parent mesh
+  of level 7 and six tenths as high for each level finer than that, since land is less rough the closer it is looked
+  at. The detail fades out across the halo, so that a patch meets its parent's map at its edge.
 - Every vertex of a patch knows its lineage: the parent triangle that holds it and its weights there, which follow
   from the subdivision alone.
 
@@ -144,12 +145,19 @@ backlog.
 
 - Continent: refine the patch, downscale climate onto fine elevation, recompute hydrology with the world's rivers pinned
   in place, recompute biomes, split into regions bounded by ridges, large rivers and coasts, and place major cities.
-- Pinned water: a world lake covers the fine cells nearest its world cells, at its level. The way the world's water runs
-  from one world cell to the next is kept for its rivers, for what its lakes spill and for any flow of 150 m³/s or
-  more, as a course of fine cells between the two. A course finds its own way within the two world triangles beside the
-  edge that joins its ends, is cut down wherever the land along it would rise, and is the only way that water may
-  reach its cells. The world's rivers therefore keep their cells, their heights there, where they meet, and about what
-  they carry. Smaller flows are left to the fine relief, and each river and lake records the parent's that it is.
+- Pinned water, here for a continent under the world: a world lake covers the fine cells nearest its world cells, at
+  its level. The way the world's water runs from one world cell to the next is kept for its rivers, for what its lakes
+  spill and for any flow of 150 m³/s or more, as a course of fine cells between the two. A course finds its own way
+  within the two world triangles beside the edge that joins its ends, is cut down wherever the land along it would
+  rise, and is the only way that water may reach its cells. The world's rivers therefore keep their cells, their
+  heights there, where they meet, and about what they carry. Smaller flows are left to the fine relief, and each river
+  and lake records the parent's that it is.
+- A region's water is pinned to its continent's in the same way, with courses kept for flows of 20 m³/s or more. A
+  river counts from 60 m³/s and 3,000 km² drained on a continent's map, and from 5 m³/s and 200 km² on a region's.
+- Where a course starts at the edge of a map, on land that the map does not show, the water that the parent's map has
+  running there enters the map with it, and is recorded as one of the map's inflows. A river that rises beyond a
+  region therefore carries what it should within it. A river may also leave by the edge of the map, or end in a
+  hollow that the parent's map has as dry.
 - Regions: each grows from one place over the land around it until it meets its neighbors, by distances that count high
   ground, climbs, lakes and the crossing of a large river as further than they are, so that the borders settle on
   ridges and rivers. The largest is `r1`. Islands too small for a region of their own join the nearest.

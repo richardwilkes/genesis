@@ -17,10 +17,10 @@ checklist, and [backlog.md](backlog.md) holds ideas that are not yet scheduled.
 | [2](phase-2-world.md)       | World generation, rendering, the `-render` run mode             | done        |
 | [3](phase-3-app.md)         | Workspace, navigator, map and inspector dockables               | done        |
 | [4](phase-4-continents.md)  | Continent refinement, regions, major cities                     | done        |
-| [5](phase-5-regions.md)     | Region refinement, settlements, roads                           | not started |
+| [5](phase-5-regions.md)     | Region refinement, settlements, roads                           | in progress |
 
 Phases 0–3 were built first, and Rich reviewed the world-level output on 2026-12-29. Phase 4 followed, and Rich has yet
-to review its continents. Phase 5 is next.
+to review its continents. Phase 5 is under way.
 
 ## Decisions
 
@@ -73,4 +73,3 @@ Made on 2026-12-28.
 - When the architecture changes, revise [design.md](design.md) in the commit that changes it, and note why in the
   phase file.
 - New ideas that are not part of the current phase go into [backlog.md](backlog.md).
-- The task list for phase 5 is an outline. Detail it when that phase starts.

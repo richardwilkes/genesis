@@ -72,15 +72,37 @@ var pipelines = map[level.Level][]Stage{
 		{Name: "partition", Run: partition},
 		{Name: "names", Run: names},
 	},
-	level.Continent: {
-		{Name: "refine", Run: refineContinent},
+	level.Continent: append(refined(refineContinent),
+		Stage{Name: "regions", Run: regions},
+		Stage{Name: "cities", Run: cities},
+		Stage{Name: "names", Run: nameContinent},
+	),
+	level.Region: refined(refineRegion),
+}
+
+// refined returns the stages that the map of every node below the world starts with: the given one, which refines its
+// mesh from its parent's, and those that fit the parent's climate, water and biomes to the finer land.
+func refined(refine func(*StageCtx) error) []Stage {
+	return []Stage{
+		{Name: "refine", Run: refine},
 		{Name: "climate", Run: downscale},
-		{Name: "hydrology", Run: drainContinent},
+		{Name: "hydrology", Run: drainPinned},
 		{Name: "biomes", Run: biomes},
-		{Name: "regions", Run: regions},
-		{Name: "cities", Run: cities},
-		{Name: "names", Run: nameContinent},
-	},
+	}
+}
+
+// pinning says how the maps of one level treat the water of their parents' maps and their own.
+type pinning struct {
+	// rivers is what counts as a river, which is less the finer the map.
+	rivers riverLimits
+	// course is the least flow, in cubic meters a second, that the parent's map must have in a cell for the way its
+	// water runs on from there to be kept. Smaller flows find their own way over the finer relief.
+	course float64
+}
+
+var pinnings = map[level.Level]pinning{
+	level.Continent: {rivers: riverLimits{flow: 60, basin: 3000}, course: 150},
+	level.Region:    {rivers: riverLimits{flow: 5, basin: 200}, course: 20},
 }
 
 // parallel splits the indexes [0, n) into contiguous ranges and calls fn with each range on a goroutine of its own,

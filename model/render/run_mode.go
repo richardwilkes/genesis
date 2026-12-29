@@ -73,7 +73,7 @@ func newRenderRunMode(flagSet *flag.FlagSet) runmode.Mode {
 	}
 	flagSet.StringVar(&opts.Output, "render", "", i18n.Text("Write a map of a world to the PNG `file` and exit. The world is the one in the %s file named on the command line, or the one -seed generates", spec.Extension))
 	flagSet.StringVar(&opts.Seed, "seed", "", i18n.Text("The seed `text` of the world -render generates when no file is named"))
-	flagSet.StringVar(&opts.Node, "node", "", i18n.Text("The `path` of the part of the world -render draws, such as c2 for its second largest continent. The whole world is drawn when this is empty"))
+	flagSet.StringVar(&opts.Node, "node", "", i18n.Text("The `path` of the part of the world -render draws, such as c2 for its second largest continent or c2/r1 for the largest region of that. The whole world is drawn when this is empty"))
 	flagSet.StringVar(&opts.Style, "style", style.DefaultStyle.Key(), i18n.Text("The style -render draws the map in. Valid values are: %s", strings.Join(keys, ", ")))
 	keys = make([]string, len(overlay.Overlays))
 	for i, one := range overlay.Overlays {
@@ -131,8 +131,8 @@ func Render(opts *Options, files []string, stats io.Writer) error {
 	if err := node.Validate(); err != nil {
 		return err
 	}
-	if node.Level() > level.Continent {
-		return errs.New(i18n.Text("only the world and its continents can be drawn"))
+	if node.Level() > level.Region {
+		return errs.New(i18n.Text("only the world, its continents and their regions can be drawn"))
 	}
 	if opts.Size < 16 || opts.Size > 16384 {
 		return errs.New(i18n.Text("the size must be from %d to %d", 16, 16384))
@@ -180,10 +180,18 @@ func Render(opts *Options, files []string, stats io.Writer) error {
 	started = time.Now()
 	view := Fit(Equirectangular{}, opts.Size, opts.Size)
 	world := m
-	if node != spec.WorldPath {
-		world = m.Parent
+	for world.Parent != nil {
+		world = world.Parent
+	}
+	switch node.Level() {
+	case level.Continent:
 		i := slices.IndexFunc(world.Continents, func(one gen.Continent) bool { return one.ID == node.ID() })
 		view = Frame(world.Continents[i].Center, world.Continents[i].Radius*frameMargin, opts.Size)
+	case level.Region:
+		regions := m.Parent.Regions
+		i := slices.IndexFunc(regions, func(one gen.Region) bool { return one.ID == node.ID() })
+		view = Frame(regions[i].Center, regions[i].Radius*frameMargin, opts.Size)
+	default:
 	}
 	img, err := Picture(m, look, &view, which)
 	if err != nil {

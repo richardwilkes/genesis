@@ -67,6 +67,9 @@ type Map struct {
 	// Flow holds how much water runs through each cell of the land, in cubic meters a second. For a lake's outlet that
 	// is what the lake spills, and it is 0 for the rest of the lake and for the sea.
 	Flow []float64
+	// Inflows holds the water that enters the map from beyond its edge, which is what the parent's map has running
+	// there, in the order of its cells. The world's map has none.
+	Inflows []Inflow
 	// Lake holds the index in Lakes of the lake each cell is part of, or None.
 	Lake []int32
 	// Lakes holds the lakes.

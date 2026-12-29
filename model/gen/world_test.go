@@ -110,6 +110,9 @@ func checkDrainage(t *testing.T, m *Map, leastFlow float64) {
 			at = next
 		}
 	}
+	for _, inflow := range m.Inflows {
+		runoff += inflow.Flow
+	}
 	if math.Abs(accounted-runoff) > 1e-9*runoff {
 		t.Errorf("%v runs off the land but %v reaches the sea, a lake or a dry hollow", runoff, accounted)
 	}
@@ -150,10 +153,15 @@ func checkDrainage(t *testing.T, m *Map, leastFlow float64) {
 		}
 		end := river.Cells[last]
 		if river.Into == None {
-			if dry(end) {
+			// On a map that is only a part of the world, a river may run off the edge, or dry up in a hollow that the
+			// parent's map has no water leaving.
+			sink := !mesh.Complete(end) ||
+				(m.Parent != nil && int(end) < len(mesh.Source) && m.Parent.Downhill[mesh.Source[end]] == None)
+			if dry(end) && !sink {
 				t.Fatalf("river %d ends on dry land at cell %d", i, end)
 			}
-		} else if into := m.Rivers[river.Into].Cells; !slices.Contains(into[:len(into)-1], end) {
+		} else if into := m.Rivers[river.Into].Cells; !slices.Contains(into, end) || (end == into[len(into)-1] && !dry(end)) {
+			// Two rivers can only end in the same cell where one ends on dry land.
 			t.Fatalf("river %d does not meet river %d at cell %d", i, river.Into, end)
 		}
 	}

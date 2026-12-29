@@ -61,7 +61,8 @@ type River struct {
 	// Name is the river's name.
 	Name string
 	// Cells holds the cells the river runs through, from its source to the cell it ends in, which is a cell of the
-	// sea, of a lake or of the river it joins. A river that drains a lake starts at the lake's outlet.
+	// sea, of a lake or of the river it joins. On a map that has a parent, a river may also end at the edge of the map
+	// or in a dry hollow of the parent's. A river that drains a lake starts at the lake's outlet.
 	Cells []int32
 	// Flow is how much water the river carries where it ends, in cubic meters a second.
 	Flow float64
@@ -70,6 +71,14 @@ type River struct {
 	// Parent is the index in the parent map's Rivers of the river whose course this one follows in finer detail, or
 	// None if that has no such river.
 	Parent int32
+}
+
+// Inflow is the water that runs into a map at one of the cells of its edge, from land that the map does not show.
+type Inflow struct {
+	// Cell is the cell the water enters at.
+	Cell int32
+	// Flow is how much of it there is, in cubic meters a second.
+	Flow float64
 }
 
 // riverLimits says what counts as a river on a map: the least flow, in cubic meters a second, and the least area of
@@ -174,6 +183,9 @@ func drain(ctx *StageCtx, fixed *pins, least riverLimits) error {
 	// from its exit whatever would be left once it was full.
 	// The area of land that drains through each cell is gathered the same way.
 	m.Flow = make([]float64, count)
+	for _, inflow := range m.Inflows {
+		m.Flow[inflow.Cell] = inflow.Flow
+	}
 	drained := make([]float64, count)
 	gathered := make([]float64, len(exits))
 	reach := make([]float64, len(exits))

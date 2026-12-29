@@ -44,14 +44,16 @@ func TestRender(t *testing.T) {
 	c.Contains(stats.String(), "plates:      5\n")
 	c.Contains(stats.String(), "tectonics:")
 
-	// A continent is drawn in a square image.
-	c.NoError(render.Render(&render.Options{Output: output, Node: "c1", Style: "biome", Size: 96}, []string{file}, &stats))
-	data, err = os.ReadFile(output)
-	c.NoError(err)
-	config, err = png.DecodeConfig(bytes.NewReader(data))
-	c.NoError(err)
-	c.Equal(96, config.Width)
-	c.Equal(96, config.Height)
+	// A continent or a region is drawn in a square image.
+	for _, node := range []string{"c1", "c1/r1"} {
+		c.NoError(render.Render(&render.Options{Output: output, Node: node, Style: "biome", Size: 96}, []string{file}, &stats))
+		data, err = os.ReadFile(output)
+		c.NoError(err)
+		config, err = png.DecodeConfig(bytes.NewReader(data))
+		c.NoError(err)
+		c.Equal(96, config.Width, node)
+		c.Equal(96, config.Height, node)
+	}
 
 	for _, tc := range []struct {
 		name  string
@@ -60,7 +62,8 @@ func TestRender(t *testing.T) {
 	}{
 		{name: "bad node", opts: render.Options{Style: "plates", Node: "x1", Size: 128}},
 		{name: "unknown node", opts: render.Options{Style: "plates", Node: "c999", Size: 128}},
-		{name: "node too deep", opts: render.Options{Style: "plates", Node: "c1/r1", Size: 128}},
+		{name: "unknown region", opts: render.Options{Style: "plates", Node: "c1/r999", Size: 128}},
+		{name: "node too deep", opts: render.Options{Style: "plates", Node: "c1/r1/s1", Size: 128}},
 		{name: "unknown style", opts: render.Options{Style: "nope", Size: 128}},
 		{name: "unknown overlay", opts: render.Options{Style: "plates", Overlays: "rivers,nope", Size: 128}},
 		{name: "too small", opts: render.Options{Style: "plates", Size: 8}},

@@ -10,6 +10,7 @@
 package gen
 
 import (
+	"cmp"
 	"math"
 	"slices"
 
@@ -28,9 +29,6 @@ const (
 	courseFeature = 4
 	// courseCut is the height, in meters, that a course will go as far again to avoid cutting through or filling in.
 	courseCut = 25
-	// courseFlow is the least flow, in cubic meters a second, that the parent's map must have in a cell for the way
-	// its water runs on from there to be kept. Smaller flows find their own way over the finer relief.
-	courseFlow = 150
 )
 
 // pins holds the water of a map whose place the parent's map has settled: the parent's lakes, and the course from one
@@ -71,8 +69,10 @@ func lakeGate(lake int32) int32 {
 }
 
 // pin works out what the parent's map settles about a map's water, and shapes the land to suit: a lake's cells are
-// leveled at its surface, and a course is cut down wherever the land along it would otherwise rise.
-func pin(ctx *StageCtx) *pins {
+// leveled at its surface, and a course is cut down wherever the land along it would otherwise rise. The way that the
+// water of one of the parent's cells runs on is kept if it carries at least the given flow there. Where a course
+// starts at the edge of the map, the water that the parent's map has in it there is one of the map's Inflows.
+func pin(ctx *StageCtx, course float64) *pins {
 	m := ctx.Map
 	parent := ctx.Parent
 	mesh := m.Mesh
@@ -170,6 +170,9 @@ func pin(ctx *StageCtx) *pins {
 			return
 		}
 		laid[a] = true
+		if !mesh.Complete(a) && lakeOf[a] == None {
+			m.Inflows = append(m.Inflows, Inflow{Cell: a, Flow: parent.Flow[source]})
+		}
 
 		// What leaves a lake starts at the last of the lake's cells along the way, and the way there is lake too.
 		start := 0
@@ -225,7 +228,7 @@ func pin(ctx *StageCtx) *pins {
 		}
 	}
 	for a, source := range mesh.Source {
-		if parent.Flow[source] >= courseFlow {
+		if parent.Flow[source] >= course {
 			lay(int32(a), None, false)
 		}
 	}
@@ -255,6 +258,7 @@ func pin(ctx *StageCtx) *pins {
 			}
 		}
 	}
+	slices.SortFunc(m.Inflows, func(a, b Inflow) int { return cmp.Compare(a.Cell, b.Cell) })
 	for i := range int32(count) {
 		if m.Elevation[i] < 0 || lakeOf[i] != None || p.gate[i] != None {
 			continue
@@ -394,19 +398,17 @@ func (r *courseRouter) route(a, b int32, top, bottom float64) []int32 {
 	return path
 }
 
-// continentRivers is what counts as a river on a continent's map, which shows smaller ones than the world's does.
-var continentRivers = riverLimits{flow: 60, basin: 3000}
-
-// drainContinent works out where the rain that falls on a continent goes. The world's lakes are where the world's map
-// has them, and the water of each of the world's cells runs to the cell that it runs to there, so that the world's
-// rivers keep their courses and what they carry. Between the world's cells the water goes where the continent's own
-// relief sends it, which is where the smaller rivers come from.
-func drainContinent(ctx *StageCtx) error {
-	fixed := pin(ctx)
+// drainPinned works out where the rain that falls on a map that has a parent goes. The parent's lakes are where the
+// parent's map has them, and the water of each of the parent's cells runs to the cell that it runs to there, so that
+// the parent's rivers keep their courses and what they carry. Between the parent's cells the water goes where the
+// map's own relief sends it, which is where the smaller rivers come from.
+func drainPinned(ctx *StageCtx) error {
+	how := pinnings[ctx.Map.Path.Level()]
+	fixed := pin(ctx, how.course)
 	if err := ctx.Canceled(); err != nil {
 		return err
 	}
-	if err := drain(ctx, fixed, continentRivers); err != nil {
+	if err := drain(ctx, fixed, how.rivers); err != nil {
 		return err
 	}
 	m := ctx.Map

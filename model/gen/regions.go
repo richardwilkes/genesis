@@ -118,9 +118,10 @@ func regions(ctx *StageCtx) error {
 			}
 		}
 	}
+	// The cells at the edge of the map are not whole, and what the map has there is not to be relied on.
 	own := make([]bool, count)
 	for i, on := range holder {
-		own[i] = m.Elevation[i] >= 0 && (on == continent || on == None)
+		own[i] = m.Elevation[i] >= 0 && (on == continent || on == None) && mesh.Complete(int32(i))
 	}
 
 	seats := regionSeats(ctx, parent, continent)

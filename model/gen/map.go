@@ -12,6 +12,7 @@ package gen
 import (
 	"math"
 
+	"github.com/richardwilkes/genesis/model/enums/biome"
 	"github.com/richardwilkes/genesis/model/enums/boundary"
 	"github.com/richardwilkes/genesis/model/seed"
 	"github.com/richardwilkes/genesis/model/spec"
@@ -66,6 +67,8 @@ type Map struct {
 	Lakes []Lake
 	// Rivers holds the rivers, largest first.
 	Rivers []River
+	// Biome holds what covers each cell.
+	Biome []biome.Biome
 }
 
 // The seasons climate is worked out for, named for what the northern hemisphere has. The southern hemisphere has the

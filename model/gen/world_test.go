@@ -14,6 +14,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/richardwilkes/genesis/model/enums/biome"
 	"github.com/richardwilkes/genesis/model/enums/boundary"
 	"github.com/richardwilkes/genesis/model/enums/level"
 	"github.com/richardwilkes/genesis/model/spec"
@@ -503,5 +504,90 @@ func TestLakes(t *testing.T) {
 					"no river drains the lake")
 			}
 		})
+	}
+}
+
+func TestBiomes(t *testing.T) {
+	type place struct {
+		name string
+		// height is the elevation, in meters, and rain the precipitation over the year, in millimeters.
+		height float64
+		rain   float64
+		// winter and summer are the temperatures of the coldest and warmest seasons, with the other two halfway between.
+		winter float64
+		summer float64
+		lake   bool
+		// level says the ground does not slope down to the next cell.
+		level bool
+		want  biome.Biome
+	}
+	places := []place{
+		{name: "warm sea", height: -200, rain: 1000, winter: 18, summer: 24, want: biome.Ocean},
+		{name: "frozen sea", height: -200, rain: 200, winter: -30, summer: -2, want: biome.SeaIce},
+		{name: "lake", height: 300, rain: 800, winter: 2, summer: 20, lake: true, want: biome.Lake},
+		{name: "ice cap", height: 2000, rain: 300, winter: -40, summer: -5, want: biome.Ice},
+		{name: "arctic plain", height: 100, rain: 300, winter: -30, summer: 6, want: biome.Tundra},
+		{name: "high plateau", height: 4500, rain: 600, winter: -12, summer: 6, want: biome.Alpine},
+		{name: "northern forest", height: 200, rain: 500, winter: -20, summer: 16, want: biome.Taiga},
+		{name: "mild and damp", height: 200, rain: 800, winter: 3, summer: 19, want: biome.TemperateForest},
+		{name: "mild and drenched", height: 200, rain: 3000, winter: 4, summer: 16, want: biome.TemperateRainforest},
+		{name: "steppe", height: 500, rain: 350, winter: -5, summer: 22, want: biome.Grassland},
+		{name: "scrub", height: 300, rain: 300, winter: 10, summer: 26, want: biome.Shrubland},
+		{name: "cold and parched", height: 1200, rain: 60, winter: -8, summer: 22, want: biome.ColdDesert},
+		{name: "hot and parched", height: 300, rain: 40, winter: 14, summer: 34, want: biome.Desert},
+		{name: "hot with a dry season", height: 300, rain: 800, winter: 22, summer: 29, want: biome.Savanna},
+		{name: "hot and damp", height: 300, rain: 1500, winter: 23, summer: 28, want: biome.TropicalSeasonalForest},
+		{name: "hot and drenched", height: 100, rain: 2600, winter: 25, summer: 27, want: biome.TropicalRainforest},
+		{name: "level and damp", height: 50, rain: 800, winter: 3, summer: 19, level: true, want: biome.Wetland},
+		{name: "level and parched", height: 300, rain: 40, winter: 14, summer: 34, level: true, want: biome.Desert},
+		{name: "level and arctic", height: 100, rain: 300, winter: -30, summer: 6, level: true, want: biome.Tundra},
+	}
+	mesh := sphere.NewIcosphere(1)
+	count := len(mesh.Pos)
+	if count < 2*len(places) {
+		t.Fatalf("the mesh has %d cells for %d places", count, len(places))
+	}
+	m := &Map{
+		Mesh:                mesh,
+		Elevation:           make([]float64, count),
+		MeanTemperature:     make([]float64, count),
+		AnnualPrecipitation: make([]float64, count),
+		Downhill:            make([]int32, count),
+		Lake:                make([]int32, count),
+	}
+	for season := range m.Temperature {
+		m.Temperature[season] = make([]float64, count)
+	}
+	// The cells left over are sea, apart from those that the water of the level places runs to.
+	for i := range count {
+		m.Elevation[i] = -1000
+		m.Downhill[i] = None
+		m.Lake[i] = None
+	}
+	for i := range places {
+		p := &places[i]
+		m.Elevation[i] = p.height
+		m.AnnualPrecipitation[i] = p.rain
+		m.Temperature[Winter][i] = p.winter
+		m.Temperature[Summer][i] = p.summer
+		m.Temperature[Spring][i] = (p.winter + p.summer) / 2
+		m.Temperature[Autumn][i] = (p.winter + p.summer) / 2
+		m.MeanTemperature[i] = (p.winter + p.summer) / 2
+		if p.lake {
+			m.Lake[i] = 0
+		}
+		if p.level {
+			down := count - 1 - i
+			m.Downhill[i] = int32(down)
+			m.Elevation[down] = p.height
+		}
+	}
+	if err := biomes(&StageCtx{Context: t.Context(), Map: m}); err != nil {
+		t.Fatal(err)
+	}
+	for i := range places {
+		if m.Biome[i] != places[i].want {
+			t.Errorf("%s is %v, not %v", places[i].name, m.Biome[i], places[i].want)
+		}
 	}
 }

@@ -23,7 +23,7 @@ Each task is one commit. Rendering comes early in the order so that every later 
 - [x] Climate: precipitation per season, with orographic rain and rain shadow. Add the precipitation style.
 - [x] Hydrology stage: depression filling, flow, accumulation, rivers, lakes.
 - [x] `model/render`: overlays for rivers, coastline and graticule.
-- [ ] Biomes stage: the biome enum and lookup table, elevation zones, ice and wetland rules. Add the biome style.
+- [x] Biomes stage: the biome enum and lookup table, elevation zones, ice and wetland rules. Add the biome style.
 - [ ] Partition stage: landmasses and continents with stable IDs.
 - [ ] `model/naming` and the names stage: one phonology per continent.
 - [ ] Determinism tests, a golden hash per stage, and the invariants listed under "Tests" in the design.

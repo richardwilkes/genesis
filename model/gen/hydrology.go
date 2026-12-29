@@ -29,9 +29,10 @@ const (
 	riverFlow  = 400
 	riverBasin = 25000
 	// evaporationPerDegree is how much water open water gives up to the air in a year, in millimeters, for each degree
-	// Celsius of warmth above freezing.
+	// Celsius of warmth as growingWarmth gives it.
 	evaporationPerDegree = 58.93
-	// hottest is the temperature, in degrees Celsius, above which more warmth evaporates no more water.
+	// hottest is the temperature, in degrees Celsius, above which more warmth neither evaporates more water nor grows
+	// more.
 	hottest = 30
 	// secondsPerYear turns a volume a year into a flow.
 	secondsPerYear = 365.25 * 24 * 3600
@@ -310,11 +311,7 @@ func flood(mesh *sphere.Mesh, height []float64, sources []int32, from float64, r
 // evaporationDemand returns how much water the air over a cell would take up in a year, in millimeters, if there were
 // no end of water for it to take.
 func evaporationDemand(m *Map, cell int) float64 {
-	var warmth float64
-	for season := range m.Temperature {
-		warmth += min(max(m.Temperature[season][cell], 0), hottest)
-	}
-	return evaporationPerDegree * warmth / SeasonCount
+	return evaporationPerDegree * growingWarmth(m, cell, 0)
 }
 
 // landEvaporation returns how much of a year's rain goes back into the air from the land it falls on, given how much

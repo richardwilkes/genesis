@@ -57,6 +57,30 @@ type enumInfo struct {
 
 var allEnums = []*enumInfo{
 	{
+		Pkg:  "model/enums/biome",
+		Name: "biome",
+		Desc: "identifies what covers a part of the world's surface",
+		Values: []*enumValue{
+			{Key: "ocean"},
+			{Key: "sea_ice"},
+			{Key: "lake"},
+			{Key: "ice"},
+			{Key: "tundra"},
+			{Key: "alpine"},
+			{Key: "taiga"},
+			{Key: "temperate_forest"},
+			{Key: "temperate_rainforest"},
+			{Key: "grassland"},
+			{Key: "shrubland"},
+			{Key: "cold_desert"},
+			{Key: "desert"},
+			{Key: "savanna"},
+			{Key: "tropical_seasonal_forest"},
+			{Key: "tropical_rainforest"},
+			{Key: "wetland"},
+		},
+	},
+	{
 		Pkg:  "model/enums/boundary",
 		Name: "kind",
 		Desc: "identifies how the plates on either side of a plate boundary move relative to each other",
@@ -72,6 +96,7 @@ var allEnums = []*enumInfo{
 		Name: "style",
 		Desc: "identifies what a rendered map shows",
 		Values: []*enumValue{
+			{Key: "biome"},
 			{Key: "elevation"},
 			{Key: "temperature"},
 			{Key: "precipitation"},

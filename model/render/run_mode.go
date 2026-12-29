@@ -20,6 +20,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/richardwilkes/genesis/model/enums/biome"
 	"github.com/richardwilkes/genesis/model/enums/overlay"
 	"github.com/richardwilkes/genesis/model/enums/style"
 	"github.com/richardwilkes/genesis/model/gen"
@@ -218,6 +219,15 @@ func Render(opts *Options, files []string, stats io.Writer) error {
 		}
 		if sea > 0 {
 			fmt.Fprintf(stats, "sea:         %.0f mm a year\n", seaRain/sea)
+		}
+		if land := total - sea; land > 0 {
+			shares := make([]float64, len(biome.Biomes))
+			for i, kind := range m.Biome {
+				shares[kind] += m.Mesh.Area[i]
+			}
+			for _, kind := range biome.Biomes[biome.Lake:] {
+				fmt.Fprintf(stats, "  %-26s %4.1f%% of the land\n", kind.Key()+":", 100*shares[kind]/land)
+			}
 		}
 		fmt.Fprintf(stats, "lakes:       %d\n", len(m.Lakes))
 		fmt.Fprintf(stats, "rivers:      %d\n", len(m.Rivers))

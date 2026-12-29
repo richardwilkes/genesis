@@ -56,7 +56,7 @@ func newAtlas(s *spec.Spec, stages map[level.Level][]Stage) *Atlas {
 
 // Node returns the map of the node at path, generating it and any of the nodes that hold it that have not been
 // generated yet. When several callers ask for the same node at once, one generates it and the rest wait. progress may
-// be nil. Cancelling ctx abandons the generation and returns its error; nothing partial is kept.
+// be nil. Canceling ctx abandons the generation and returns its error; nothing partial is kept.
 func (a *Atlas) Node(ctx context.Context, path spec.Path, progress Progress) (*Map, error) {
 	if err := path.Validate(); err != nil {
 		return nil, err

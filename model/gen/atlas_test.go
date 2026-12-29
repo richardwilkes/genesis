@@ -100,7 +100,7 @@ func TestAtlasNode(t *testing.T) {
 	c.HasError(err)
 }
 
-// TestAtlasCancellation checks that a cancelled generation keeps nothing, so that the node is generated afresh the next
+// TestAtlasCancellation checks that a canceled generation keeps nothing, so that the node is generated afresh the next
 // time it is asked for.
 func TestAtlasCancellation(t *testing.T) {
 	c := check.New(t)
@@ -108,7 +108,7 @@ func TestAtlasCancellation(t *testing.T) {
 	a := newAtlas(testSpec(), map[level.Level][]Stage{
 		level.World: {{Name: "a", Run: func(ctx *StageCtx) error {
 			runs++
-			return ctx.Cancelled()
+			return ctx.Canceled()
 		}}},
 	})
 	ctx, cancel := context.WithCancel(t.Context())

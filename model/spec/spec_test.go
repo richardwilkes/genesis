@@ -234,8 +234,8 @@ func TestClone(t *testing.T) {
 	var pointers []reflect.Value
 	var fill func(v reflect.Value)
 	fill = func(v reflect.Value) {
-		for i := range v.NumField() {
-			switch field := v.Field(i); field.Kind() {
+		for _, field := range v.Fields() {
+			switch field.Kind() {
 			case reflect.Pointer:
 				field.Set(reflect.New(field.Type().Elem()))
 				pointers = append(pointers, field)
@@ -252,8 +252,8 @@ func TestClone(t *testing.T) {
 	var clonePointers []reflect.Value
 	var collect func(v reflect.Value)
 	collect = func(v reflect.Value) {
-		for i := range v.NumField() {
-			if field := v.Field(i); field.Kind() == reflect.Pointer {
+		for _, field := range v.Fields() {
+			if field.Kind() == reflect.Pointer {
 				clonePointers = append(clonePointers, field)
 			} else {
 				collect(field)

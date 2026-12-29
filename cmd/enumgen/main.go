@@ -57,6 +57,17 @@ type enumInfo struct {
 
 var allEnums = []*enumInfo{
 	{
+		Pkg:  "model/enums/boundary",
+		Name: "kind",
+		Desc: "identifies how the plates on either side of a plate boundary move relative to each other",
+		Values: []*enumValue{
+			{Key: "none"},
+			{Key: "convergent"},
+			{Key: "divergent"},
+			{Key: "transform"},
+		},
+	},
+	{
 		Pkg:  "model/enums/level",
 		Name: "level",
 		Desc: "identifies a level of the world → continent → region → settlement hierarchy",

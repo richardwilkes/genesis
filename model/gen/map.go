@@ -10,6 +10,9 @@
 package gen
 
 import (
+	"math"
+
+	"github.com/richardwilkes/genesis/model/enums/boundary"
 	"github.com/richardwilkes/genesis/model/seed"
 	"github.com/richardwilkes/genesis/model/spec"
 	"github.com/richardwilkes/genesis/model/sphere"
@@ -26,4 +29,31 @@ type Map struct {
 	Seed seed.Seed
 	// Mesh holds the cells. Every layer has one entry per cell, at the cell's index.
 	Mesh *sphere.Mesh
+	// Plates holds the tectonic plates.
+	Plates []Plate
+	// Plate holds the index in Plates of the plate each cell rides on.
+	Plate []int32
+	// Crust holds how continental each cell's crust is: positive for continental crust and negative for oceanic,
+	// growing in size away from the edge of the continent.
+	Crust []float64
+	// Boundary holds the kind of plate boundary each cell lies on, which is boundary.None away from a boundary.
+	Boundary []boundary.Kind
+	// Closing holds how fast the plates on either side of a boundary cell approach each other, as a share of the
+	// fastest any plate moves. It is negative where they part, and 0 away from a boundary.
+	Closing []float64
+}
+
+// Plate is one tectonic plate, a rigid piece of the planet's surface that turns about a pole of its own.
+type Plate struct {
+	// Pole is the point the plate turns about, counter-clockwise as seen from above it.
+	Pole sphere.Vec3
+	// Spin is how fast the plate turns, in degrees per million years.
+	Spin float64
+	// Origin is the cell the plate grew from.
+	Origin int32
+}
+
+// Velocity returns the plate's motion at a point on the unit sphere, in radians per million years.
+func (p *Plate) Velocity(at sphere.Vec3) sphere.Vec3 {
+	return p.Pole.Cross(at).Scale(p.Spin * math.Pi / 180)
 }

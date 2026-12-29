@@ -33,7 +33,7 @@ type Stage struct {
 
 // StageCtx is what a stage is given to work with.
 type StageCtx struct {
-	// Context is done when generation has been cancelled. A stage should check Cancelled between its long steps.
+	// Context is done when generation has been canceled. A stage should check Canceled between its long steps.
 	Context context.Context
 	// Map is the map being generated.
 	Map *Map
@@ -51,13 +51,17 @@ func (c *StageCtx) Progress(fraction float64) {
 	}
 }
 
-// Cancelled returns a non-nil error once generation has been cancelled.
-func (c *StageCtx) Cancelled() error {
+// Canceled returns a non-nil error once generation has been canceled.
+func (c *StageCtx) Canceled() error {
 	return c.Context.Err()
 }
 
 // pipelines holds the stages that generate a map of each level, in the order they run.
-var pipelines = map[level.Level][]Stage{}
+var pipelines = map[level.Level][]Stage{
+	level.World: {
+		{Name: "tectonics", Run: tectonics},
+	},
+}
 
 // parallel splits the indexes [0, n) into contiguous ranges and calls fn with each range on a goroutine of its own,
 // returning once all have finished. What fn computes for an index must not depend on what it computes for any other,

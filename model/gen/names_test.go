@@ -25,8 +25,8 @@ func TestSpecLeavesOtherNames(t *testing.T) {
 	// The name that is generated for each of the two places added to the region is the same one. It is short, which
 	// makes a rival quick to find, as are that of the renamed region and the next one for the village s3.
 	const (
-		region  = spec.Path("c1/r2")
-		added   = region + "/p5"
+		region  = spec.Path("c1/r4")
+		added   = region + "/p1"
 		twin    = region + "/p128"
 		renamed = spec.Path("c1/r57")
 	)
@@ -129,8 +129,8 @@ func TestSpecLeavesOtherNames(t *testing.T) {
 		{name: "naming a village as it is named already", path: region, changed: region + "/s3", own: true},
 		{name: "naming a continent as one of its regions is named", path: "c1", changed: "c1", as: "c1/r66"},
 		{name: "naming a region as a city is named", path: "c1", changed: "c1/r66", as: "c1/r11/s1"},
-		{name: "naming a region as a village in another is named", path: region, changed: renamed, as: "c1/r2/s3"},
-		{name: "naming a village as another is named", path: region, changed: region + "/s4", as: "c1/r2/s3"},
+		{name: "naming a region as a village in another is named", path: region, changed: renamed, as: "c1/r4/s3"},
+		{name: "naming a village as another is named", path: region, changed: region + "/s4", as: "c1/r4/s3"},
 	} {
 		t.Run(one.name, func(t *testing.T) {
 			before := generateWithID(t, one.path, one.before, None, 0)

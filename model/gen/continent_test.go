@@ -26,7 +26,7 @@ import (
 )
 
 // below holds the nodes that the stages shared by every map with a parent are tested on: a continent and a region.
-var below = []spec.Path{"c1", "c1/r1"}
+var below = []spec.Path{"c1", "c1/r10"}
 
 // given returns what the parent's map gives the node that a map is of: its name and its cells there.
 func given(t *testing.T, m *Map) (name string, cells []int32) {

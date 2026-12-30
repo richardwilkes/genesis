@@ -141,9 +141,11 @@ an `id` of `p` and a number, a `lat` and `lon`, and optionally a `name`, a `type
    - temperature from latitude, tilt, elevation lapse and distance to sea;
    - prevailing winds from the three-cell circulation model with seasonally shifting pressure belts;
    - precipitation by carrying moisture downwind over the mesh, with orographic rain and rain shadow.
-4. Hydrology: depression filling, steepest-descent flow, accumulation weighted by rainfall, rivers above a flux
+4. Hydrology: depression filling, flow to a lower neighbor, accumulation weighted by rainfall, rivers above a flux
    threshold, lakes in closed basins. Shallow basins are leveled, and a deep one holds a lake as large as the runoff it
-   gathers can keep against evaporation, which may leave it without an outlet.
+   gathers can keep against evaporation, which may leave it without an outlet. The lower neighbor is picked at random,
+   likelier the steeper the way to it and the more water already runs there, so that the streams of an even slope
+   gather rather than run side by side.
 5. Biomes: table lookup on temperature and precipitation, with elevation zones and ice and wetland rules.
 6. Partition: landmasses by connectivity. Large ones become continents with stable IDs, largest first, and islands
    attach to the nearest.

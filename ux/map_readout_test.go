@@ -131,7 +131,7 @@ func unevenWidth(text string) float32 {
 // the one the row below the map is sized for, however wide the row is.
 func TestLongestReadoutNeedsTheMostLines(t *testing.T) {
 	c := check.New(t)
-	s := spec.New("longest readout", gen.Version)
+	s := spec.New("longest line", gen.Version)
 	s.World.MeshLevel.World = new(spec.MinWorldMeshLevel)
 	continent, err := gen.NewAtlas(s).Node(t.Context(), "c1", nil)
 	c.NoError(err)

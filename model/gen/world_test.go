@@ -583,6 +583,39 @@ func TestLakes(t *testing.T) {
 	}
 }
 
+// TestStreamsMeet checks that the streams of an even slope gather as they go down it, rather than each running to the
+// sea beside the next.
+func TestStreamsMeet(t *testing.T) {
+	// The land is a cone that rises evenly from a southern sea to the north pole.
+	m := madeUpWorld(t, 2000, func(p sphere.Vec3) float64 {
+		if p.Z < -0.5 {
+			return -1000
+		}
+		return 200 + 2000*(p.Z+0.5)
+	})
+	checkDrainage(t, m, riverFlow)
+	// A stream is a cell that drains as much land as four cells have.
+	drained := landDrained(m)
+	least := 4 * 4 * math.Pi / float64(len(drained))
+	stream := func(cell int32) bool { return m.Elevation[cell] >= 0 && drained[cell] >= least }
+	streams, apart := 0, 0
+	for i := range int32(len(drained)) {
+		if !stream(i) {
+			continue
+		}
+		streams++
+		for _, beside := range m.Mesh.Neighbors(i) {
+			if beside > i && stream(beside) && m.Downhill[i] != beside && m.Downhill[beside] != i &&
+				m.Downhill[i] != m.Downhill[beside] {
+				apart++
+			}
+		}
+	}
+	if 2*apart > streams {
+		t.Errorf("%d pairs of the slope's %d stream cells lie side by side without meeting", apart, streams)
+	}
+}
+
 // TestRiversRunSomewhere checks that a cell no water leaves ends the river that runs into it, but is not a river by
 // itself when only lesser streams do.
 func TestRiversRunSomewhere(t *testing.T) {

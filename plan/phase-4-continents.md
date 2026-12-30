@@ -181,7 +181,7 @@ Each task is one commit. Tests are written with the stage they belong to.
     continent's cells stray toward any lower neighbor was tried and changed little, since the courses held are the
     ones that show. Holding fewer of them was tried too: with a limit of 400 or more, or a least basin, a continent's
     rivers carry as little as a third of the world's flow, against no less than half now. The cure is in the world's
-    hydrology, which changes every world and so needs a new generator version. It is in the backlog.
+    hydrology, which [phase 6](phase-6-streams.md) changed.
   - The relief shading is grainy when a continent's map is drawn at many times the scale that fills a window.
 - While this phase was being built, a draft of the search that gives islands to regions never ended for land that no
   region reaches, and took the machine's memory with it. The search as committed cannot do that, and now also

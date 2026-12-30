@@ -13,6 +13,7 @@ import (
 	"math"
 	"slices"
 
+	"github.com/richardwilkes/genesis/model/seed"
 	"github.com/richardwilkes/genesis/model/sphere"
 )
 
@@ -104,7 +105,8 @@ func hydrology(ctx *StageCtx) error {
 // drain works out where the rain that falls on the land goes. It fills the hollows in the land, with sediment where
 // they are shallow and with lakes where they are deep, so that every cell has a way down to the sea or to a lake. Then
 // it gathers each cell's runoff down those ways, and takes the largest flows as the rivers. Where fixed is not nil, it
-// holds the water whose place the map's parent has settled, which is left where it is.
+// holds the water whose place the map's parent has settled, which is left where it is. Where it is nil the map is the
+// world's, whose relief is too coarse to bring its streams together, so a gatherer picks their ways down.
 func drain(ctx *StageCtx, fixed *pins, least riverLimits) error {
 	m := ctx.Map
 	mesh := m.Mesh
@@ -192,6 +194,10 @@ func drain(ctx *StageCtx, fixed *pins, least riverLimits) error {
 		m.Flow[inflow.Cell] = inflow.Flow
 		drained[inflow.Cell] = inflow.Area
 	}
+	var gather *gatherer
+	if fixed == nil {
+		gather = &gatherer{m: m, level: level, reached: reached, seed: ctx.Seed}
+	}
 	gathered := make([]float64, len(exits))
 	reach := make([]float64, len(exits))
 	lost := make([]float64, len(exits))
@@ -203,6 +209,9 @@ func drain(ctx *StageCtx, fixed *pins, least riverLimits) error {
 		}
 		basin := m.Lake[cell]
 		if basin == None {
+			if gather != nil {
+				m.Downhill[cell] = gather.wayDown(cell)
+			}
 			if down := m.Downhill[cell]; bed[down] >= 0 {
 				m.Flow[down] += m.Flow[cell]
 				drained[down] += drained[cell]
@@ -256,7 +265,7 @@ func drain(ctx *StageCtx, fixed *pins, least riverLimits) error {
 			m.Lakes = append(m.Lakes, lake)
 			continue
 		}
-		settleBasin(m, cells, bed, gathered[basin], runoff, loss, drained, level, reached, open, least.flow)
+		settleBasin(m, cells, bed, gathered[basin], runoff, loss, drained, level, reached, open, least.flow, gather)
 	}
 	ctx.Progress(0.8)
 
@@ -311,9 +320,9 @@ func holdsWater(m *Map, level, bed []float64, cell int32) bool {
 
 // settleBasin deals with a basin that loses more water to the air than reaches it, and so never fills. The water
 // gathers in the lowest part of the basin and spreads until it loses as much as arrives. The rest of the basin stays
-// dry and drains to that lake.
+// dry and drains to that lake, by the ways down that gather picks if it is not nil.
 func settleBasin(m *Map, cells []int32, bed []float64, arriving float64, runoff, loss, drained, level []float64,
-	reached []bool, open func(from, to int32) bool, leastRiver float64,
+	reached []bool, open func(from, to int32) bool, leastRiver float64, gather *gatherer,
 ) {
 	// Let water rise from the lowest point of the basin to find the order in which the cells would be covered.
 	lowest := cells[0]
@@ -360,6 +369,9 @@ func settleBasin(m *Map, cells []int32, bed []float64, arriving float64, runoff,
 	// So far each cell's flow holds only its own runoff and what reaches it from outside the basin, and likewise the
 	// area it drains.
 	for _, cell := range slices.Backward(order[wet:]) {
+		if gather != nil {
+			m.Downhill[cell] = gather.wayDown(cell)
+		}
 		if down := m.Downhill[cell]; down != None && m.Lake[down] == None {
 			m.Flow[down] += m.Flow[cell]
 			drained[down] += drained[cell]
@@ -410,6 +422,57 @@ func flood(mesh *sphere.Mesh, height []float64, sources []int32, reached []bool,
 		}
 	}
 	return order
+}
+
+// gatherer picks the way down for the water of each cell of a flooded map. The flood sends it to the cell's lowest
+// neighbor, which on an even slope is the same way for every cell, so that the streams there run side by side and
+// never meet.
+type gatherer struct {
+	m *Map
+	// level holds the height the flood reached each cell at, and reached whether it did.
+	level   []float64
+	reached []bool
+	seed    seed.Seed
+}
+
+// wayDown returns the neighbor that a cell's water runs to: one of those that stand lower, picked at random, likelier
+// the steeper the way there and the more water already runs there next to what the cell brings. A cell with no lower
+// neighbor keeps the way the flood gave it. The cells must be asked from the highest to the lowest, each once its flow
+// holds all the water from above, so that a stream draws in those that come down beside it.
+func (g *gatherer) wayDown(cell int32) int32 {
+	mesh := g.m.Mesh
+	own := g.level[cell]
+	brought := g.m.Flow[cell]
+	var ways [6]int32
+	var odds [6]float64
+	count := 0
+	var total float64
+	for _, neighbor := range mesh.Neighbors(cell) {
+		if !g.reached[neighbor] || g.level[neighbor] >= own {
+			continue
+		}
+		slope := (own - g.level[neighbor]) / mesh.Pos[neighbor].Sub(mesh.Pos[cell]).Length()
+		draw := 1.0
+		if brought > 0 {
+			draw += g.m.Flow[neighbor] / brought
+		}
+		ways[count] = neighbor
+		odds[count] = slope * slope * draw * draw
+		total += odds[count]
+		count++
+	}
+	if count == 0 {
+		return g.m.Downhill[cell]
+	}
+	random := g.seed.DeriveN(uint64(cell)).Rand()
+	pick := random.Float64() * total
+	for i := range count - 1 {
+		if pick < odds[i] {
+			return ways[i]
+		}
+		pick -= odds[i]
+	}
+	return ways[count-1]
 }
 
 // landDrained returns the area of the land that drains through each cell of a map whose water has been worked out, in

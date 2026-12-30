@@ -12,9 +12,6 @@ Ideas that are not scheduled in any phase. Move an item into a phase file when w
 - Sea routes.
 - Resources.
 - App packaging.
-- Streams that meet sooner: the world's hydrology sends each cell's water to its lowest neighbor, so the streams of an
-  even slope run side by side, and a continent's map inherits their courses. A fix changes every world, so it needs a
-  new generator version. See the notes of [phase 4](phase-4-continents.md).
 - Roads between regions: highways between a continent's cities, laid on the continent's map and held to their place
   on the regions' maps as the rivers are, so that the roads of neighboring regions meet.
 - Maps that an edit leaves as they were: every change to the spec generates the world again, and with it each

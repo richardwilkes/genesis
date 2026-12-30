@@ -18,10 +18,11 @@ checklist, and [backlog.md](backlog.md) holds ideas that are not yet scheduled.
 | [3](phase-3-app.md)         | Workspace, navigator, map and inspector dockables               | done        |
 | [4](phase-4-continents.md)  | Continent refinement, regions, major cities                     | done        |
 | [5](phase-5-regions.md)     | Region refinement, settlements, roads                           | done        |
+| [6](phase-6-streams.md)     | Streams that gather as they run down an even slope              | done        |
 
 Phases 0–3 were built first, and Rich reviewed the world-level output on 2026-12-29. Phases 4 and 5 followed, and Rich
-has yet to review their continents and regions. No further phase is planned: what comes next is to be chosen from the
-[backlog](backlog.md).
+has yet to review their continents and regions. The phases from 6 on are items that Rich took from the
+[backlog](backlog.md), one to a phase. No further phase is planned: what comes next is to be chosen from there.
 
 ## Decisions
 

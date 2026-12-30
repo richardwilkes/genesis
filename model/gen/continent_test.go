@@ -28,15 +28,15 @@ import (
 // below holds the nodes that the stages shared by every map with a parent are tested on: a continent and a region.
 var below = []spec.Path{"c1", "c1/r10"}
 
-// given returns what the parent's map gives the node that a map is of: its name and its cells there.
-func given(t *testing.T, m *Map) (name string, cells []int32) {
+// given returns the cells that the parent's map gives the node that a map is of.
+func given(t *testing.T, m *Map) []int32 {
 	t.Helper()
 	if m.Path.Level() == level.Continent {
 		i := slices.IndexFunc(m.Parent.Continents, func(one Continent) bool { return one.ID == m.Path.ID() })
-		return m.Parent.Continents[i].Name, m.Parent.Continents[i].Cells
+		return m.Parent.Continents[i].Cells
 	}
 	i := slices.IndexFunc(m.Parent.Regions, func(one Region) bool { return one.ID == m.Path.ID() })
-	return m.Parent.Regions[i].Name, m.Parent.Regions[i].Cells
+	return m.Parent.Regions[i].Cells
 }
 
 func TestRefine(t *testing.T) {
@@ -48,11 +48,9 @@ func TestRefine(t *testing.T) {
 			parent := m.Parent
 			mesh := m.Mesh
 			c.Equal(parent.Mesh.Level+spec.DefaultContinentMeshLevel-spec.DefaultWorldMeshLevel, mesh.Level)
-			name, cells := given(t, m)
-			c.Equal(name, m.Name)
 
 			// All of the node is in the map, and whole.
-			for _, cell := range cells {
+			for _, cell := range given(t, m) {
 				if i := mesh.Carried(cell); i == sphere.NoVertex || !mesh.Complete(i) {
 					t.Fatalf("cell %d of the node is not whole in its map", cell)
 				}
@@ -644,10 +642,10 @@ func TestSettlements(t *testing.T) {
 		again.Dropped = nil
 		c.NoError(settlements(&StageCtx{
 			Context: t.Context(),
-			Spec:    smallWorld("hydrology"),
 			Map:     &again,
 			Parent:  &capped,
 			Seed:    seed.New("sizes").DeriveN(uint64(i)),
+			spec:    smallWorld("hydrology"),
 		}))
 		largest := again.Settlements[cities].Population
 		c.True(float64(largest) <= settleBelow*float64(smallest)+5, "with draw %d the largest town has %d people and the "+
@@ -770,7 +768,9 @@ func TestContinentNames(t *testing.T) {
 		return all
 	}
 
-	// Everything on the continent's land has a name, and none of them the continent's or another's.
+	// The map is called what the world's map calls the continent. Everything on the continent's land has a name, and
+	// none of them the continent's or another's.
+	c.Equal(world.Continents[0].Name, m.Name)
 	seen := map[string]bool{m.Name: true}
 	fresh := func(kind string, i int, name string) {
 		c.True(name != "" && !seen[name], "%s %d has the name %q, which is another's or none", kind, i, name)
@@ -1197,8 +1197,9 @@ func TestRegionNames(t *testing.T) {
 		return all
 	}
 
-	// A city is called what it is on the continent's map. A town or a village has a name that nothing on that map
-	// has, and that no other place in the region has.
+	// The map is called what the continent's map calls the region, and a city what it is called there. A town or a
+	// village has a name that nothing on that map has, and that no other place in the region has.
+	c.Equal(continent.Regions[at].Name, m.Name)
 	seen := map[string]bool{continent.Name: true}
 	for i := range continent.Regions {
 		seen[continent.Regions[i].Name] = true

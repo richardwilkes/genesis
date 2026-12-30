@@ -46,9 +46,7 @@ func refineContinent(ctx *StageCtx) error {
 	if i < 0 {
 		return errs.New(i18n.Text("the world has no %q", string(m.Path)))
 	}
-	continent := &ctx.Parent.Continents[i]
-	m.Name = continent.Name
-	return refine(ctx, continent.Cells, m.Params.ContinentMeshLevel-ctx.Parent.Mesh.Level)
+	return refine(ctx, ctx.Parent.Continents[i].Cells, m.Params.ContinentMeshLevel-ctx.Parent.Mesh.Level)
 }
 
 // refineRegion makes the mesh of a region's map, which is the part of its continent's mesh the region and the land and
@@ -59,9 +57,7 @@ func refineRegion(ctx *StageCtx) error {
 	if i < 0 {
 		return errs.New(i18n.Text("the continent has no %q", string(m.Path)))
 	}
-	region := &ctx.Parent.Regions[i]
-	m.Name = region.Name
-	return refine(ctx, region.Cells, m.Params.RegionMeshLevel-ctx.Parent.Mesh.Level)
+	return refine(ctx, ctx.Parent.Regions[i].Cells, m.Params.RegionMeshLevel-ctx.Parent.Mesh.Level)
 }
 
 // refine makes the mesh of a node's map from the given cells of its parent's and a halo of the cells around them,

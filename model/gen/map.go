@@ -11,6 +11,7 @@ package gen
 
 import (
 	"math"
+	"slices"
 
 	"github.com/richardwilkes/genesis/model/enums/biome"
 	"github.com/richardwilkes/genesis/model/enums/boundary"
@@ -108,6 +109,26 @@ type Map struct {
 	// because the spec removes them or adds a place where they would stand. They keep the names they would have had
 	// from being given to anything else, so that the spec dropping one changes no other name.
 	Dropped []Settlement
+}
+
+// next returns a copy of the map for the stages of the next tier to work on, with the given map as its parent. The
+// copy has lists of its own of the map's features, so that those stages can change what is said of one, and shares
+// the map's layers, which they must leave as they are.
+func (m *Map) next(parent *Map) *Map {
+	next := *m
+	next.Parent = parent
+	next.Plates = slices.Clone(m.Plates)
+	next.Inflows = slices.Clone(m.Inflows)
+	next.Lakes = slices.Clone(m.Lakes)
+	next.Rivers = slices.Clone(m.Rivers)
+	next.Continents = slices.Clone(m.Continents)
+	next.Regions = slices.Clone(m.Regions)
+	next.Cities = slices.Clone(m.Cities)
+	next.Removed = slices.Clone(m.Removed)
+	next.Settlements = slices.Clone(m.Settlements)
+	next.Roads = slices.Clone(m.Roads)
+	next.Dropped = slices.Clone(m.Dropped)
+	return &next
 }
 
 // The seasons climate is worked out for, named for what the northern hemisphere has. The southern hemisphere has the

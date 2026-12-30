@@ -18,6 +18,7 @@ import (
 	"math"
 	"reflect"
 	"runtime"
+	"slices"
 	"testing"
 
 	"github.com/richardwilkes/genesis/model/enums/level"
@@ -95,13 +96,14 @@ func stageDigests(t *testing.T, s *spec.Spec, path spec.Path) []string {
 	t.Helper()
 	var digests []string
 	watched := maps.Clone(pipelines)
-	stages := make([]Stage, len(pipelines[path.Level()]))
-	for i, stage := range pipelines[path.Level()] {
-		stages[i] = Stage{Name: stage.Name, Run: func(ctx *StageCtx) error {
-			err := stage.Run(ctx)
+	stages := slices.Clone(pipelines[path.Level()])
+	for i := range stages {
+		run := stages[i].Run
+		stages[i].Run = func(ctx *StageCtx) error {
+			err := run(ctx)
 			digests = append(digests, digest(ctx.Map))
 			return err
-		}}
+		}
 	}
 	watched[path.Level()] = stages
 	if _, err := newAtlas(s, watched).Node(t.Context(), path, nil); err != nil {

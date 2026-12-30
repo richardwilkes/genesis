@@ -613,7 +613,8 @@ func TestSelectingInTheNavigatorShowsWhatIsSelected(t *testing.T) {
 
 // TestSettlementsAreAddedRemovedAndRenamed pins that the menu of a region's map removes the settlement under the mouse
 // and adds one there, which the navigator then selects, and that the inspector puts back one that was removed, changes
-// one that was added, takes it out again and adds one to the region that is selected.
+// one that was added, takes it out again and adds one to the region that is selected. What is done to a village leaves
+// the maps above the region's as they were.
 func TestSettlementsAreAddedRemovedAndRenamed(t *testing.T) {
 	s := start(t, writeWorld(t, "world"))
 	d, m := s.waitForMap()
@@ -684,6 +685,10 @@ func TestSettlementsAreAddedRemovedAndRenamed(t *testing.T) {
 	s.enter("Name", "Newtown")
 	_, shown = s.waitForMap()
 	s.Equal("Newtown", find("p1").Name)
+	// None of this has had the maps of the world and of the continent generated again.
+	s.True(onUI(s, d.MapView().Map) == m, "the map of the world was generated again")
+	s.True(onUI(s, func() *gen.Map { return world.NodeMap(continentPath) }) == own,
+		"the map of the continent was generated again")
 	uxtest.ChoosePopupItem(t, s.HeadlessScreen,
 		panel(s, inspector, func(*unison.PopupMenu[settlement.Kind]) bool { return true }), int(settlement.Town))
 	_, shown = s.waitForMap()

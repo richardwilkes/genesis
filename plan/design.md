@@ -124,12 +124,27 @@ an `id` of `p` and a number, a `lat` and `lon`, and optionally a `name`, a `type
 
 ## Pipeline and atlas
 
-- A level is an ordered list of `Stage{Name, Run(*StageCtx) error}`. `StageCtx` supplies the spec, the node's resolved
+- A level is an ordered list of `Stage{Name, Run(*StageCtx) error}`. `StageCtx` supplies the node's resolved
   parameters, the parent map, a per-stage random stream, progress reporting and a `context.Context` for cancellation.
+  A stage does not have the spec. It asks the context what the spec says of a node: the name it gives it, whether it
+  removes it, the settlements it adds to it and its seed. Each answer is noted.
 - `Map` = mesh patch + per-cell layers (elevation, plate, temperature, precipitation, flow, biome) + features (rivers,
   lakes, child footprints, settlements, roads) + the parent's map.
 - `Atlas.Node(ctx, path)` generates missing ancestors, then the node, and caches results in memory.
   `Atlas.Forget(path)` lets go of a node's map and of those below it.
+- Each stage is of one of three tiers: terrain, which is the land, its climate, its water, its biomes and the
+  continents or regions it divides into, then places, which is the cities and highways or the settlements and roads,
+  then names. The atlas keeps a node's map as it stood after each tier. The stages of a tier run on a copy of the map
+  that the tier before left, which shares its layers and has lists of its own of its features, and they see the
+  parent's map as it stood after the parent's stages of the same tier. So a later tier never changes what an earlier
+  one made, and an earlier one cannot depend on what a later one makes of the parent. All names are given in the
+  names tier.
+- `Atlas.Revise(spec)` returns an atlas for a changed spec, which starts from what the other one generated. A tier
+  of a node's map stands if the tier before it does, if the parent's map of that tier is the very one it was made
+  from, and if the spec gives every answer that was noted for the tier's stages, to which the first tier adds the
+  world parameters and the node's seed. Only the tiers that do not stand are run again, so naming a village runs the
+  names stage of its region's map and nothing else. `Atlas.Ready(path)` returns a map that has nothing left to
+  generate, without generating anything. A generation that is canceled keeps the tiers it finished.
 
 ## World stages (phase 2)
 
@@ -272,7 +287,9 @@ One workspace window, as in `../gcs/ux/workspace.go`: a navigator, a document do
   settlement added, a settlement that was generated can be removed, and one that was added can be given a type, a
   population and a place. Edits go through undo, as GCS settings dockables do.
 - File menu: New World, Open, Save, Save As (`.genesis`, registered in `ux/file_types.go`), Export Image.
-- Generation runs on a goroutine with progress and cancel; results return through `unison.InvokeTask`.
+- Generation runs on a goroutine with progress and cancel; results return through `unison.InvokeTask`. A change to
+  the spec revises the world's atlas, so only what the change bears on is generated again, and a map that it leaves
+  alone is taken as it is, with no generation started for it.
 - A continent's tab generates the continent's own map, with its own progress and cancel, and shows the world's map
   framed on the continent until that is ready. A region's tab does the same with the region's map, and shows its
   continent's framed on the region until that is ready.
@@ -310,7 +327,8 @@ Each test pins a stated guarantee:
   rejected.
 - `gen`: the same spec twice gives identical layer hashes, including under a different `GOMAXPROCS`; a golden hash per
   stage for one seed; changing one node's `reroll` leaves a sibling's hash unchanged; the ocean share matches
-  `ocean_fraction`; rivers only run downhill and end in sea or lake; every land cell belongs to exactly one continent.
+  `ocean_fraction`; rivers only run downhill and end in sea or lake; every land cell belongs to exactly one continent;
+  an atlas revised for an edit runs only the stages the edit bears on and has the maps that a new atlas generates.
 - `render`: projection forward then inverse returns the input.
 
 Model behavior is tested in `model`. `ux` tests start a headless workspace through `ux/uxtest` only where the behavior

@@ -213,7 +213,7 @@ func cities(ctx *StageCtx) error {
 		region := &m.Regions[city.Region]
 		numbered[city.Region]++
 		city.ID = "s" + strconv.Itoa(numbered[city.Region])
-		if ctx.Spec.Nodes[m.Path.Child(region.ID).Child(city.ID)].Removed {
+		if ctx.Removed(m.Path.Child(region.ID).Child(city.ID)) {
 			m.Removed = append(m.Removed, *city)
 		} else {
 			m.Cities = append(m.Cities, *city)
@@ -221,10 +221,7 @@ func cities(ctx *StageCtx) error {
 	}
 	for i := range m.Regions {
 		region := &m.Regions[i]
-		for _, placed := range ctx.Spec.Nodes[m.Path.Child(region.ID)].Settlements {
-			if placed.Kind != settlement.City {
-				continue
-			}
+		for _, placed := range ctx.Added(m.Path.Child(region.ID), true) {
 			// It stands on the dry land of its region that is nearest to where the spec puts it.
 			p := sphere.FromLatLon(placed.Lat, placed.Lon)
 			cell := None
@@ -238,7 +235,6 @@ func cities(ctx *StageCtx) error {
 			}
 			m.Cities = append(m.Cities, City{
 				ID:         placed.ID,
-				Name:       placed.Name,
 				Cell:       int32(cell),
 				Region:     int32(i),
 				Population: placedSize(&placed),

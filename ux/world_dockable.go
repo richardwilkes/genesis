@@ -49,8 +49,8 @@ type WorldDockable struct {
 	mapView   *MapView
 	generator generator
 	atlas     *gen.Atlas // Holds the maps of the world as the spec describes it now
-	// nodes holds the continents and regions whose maps are wanted, which are generated again whenever the world is. A
-	// continent's is wanted from when it is first opened and a region's for as long as its tab is open.
+	// nodes holds the continents and regions whose maps are wanted, which are brought up to date whenever the spec
+	// changes. A continent's is wanted from when it is first opened and a region's for as long as its tab is open.
 	nodes     map[spec.Path]*nodeMap
 	highlight highlighting // What the world's maps draw attention to
 	status    *generationPanel
@@ -240,16 +240,27 @@ func newWrappingLabel(minHeight float32) *unison.Label {
 	return label
 }
 
-// Regenerate generates the world from the spec as it is now, and the nodes of it whose maps have been asked for, and
-// shows the results as they are ready, abandoning any generation that is already running.
+// Regenerate brings the map of the world up to date with the spec as it is now, and those of the nodes of it whose
+// maps have been asked for, and shows the results as they are ready, abandoning any generation that is already
+// running. A map that no change to the spec bears on stays as it is, and of the rest only the part that the changes
+// bear on is generated again.
 func (d *WorldDockable) Regenerate() {
-	atlas := gen.NewAtlas(d.spec)
-	d.atlas = atlas
-	d.current = false
-	d.generator.start(func(ctx context.Context, progress gen.Progress) (*gen.Map, error) {
-		return atlas.Node(ctx, spec.WorldPath, progress)
-	})
-	d.status.showProgress("", 0)
+	if d.atlas == nil {
+		d.atlas = gen.NewAtlas(d.spec)
+	} else {
+		d.atlas = d.atlas.Revise(d.spec)
+	}
+	atlas := d.atlas
+	if m := atlas.Ready(spec.WorldPath); m != nil {
+		d.generator.cancel()
+		d.generated(m, nil)
+	} else {
+		d.current = false
+		d.generator.start(func(ctx context.Context, progress gen.Progress) (*gen.Map, error) {
+			return atlas.Node(ctx, spec.WorldPath, progress)
+		})
+		d.status.showProgress("", 0)
+	}
 	for path := range d.nodes {
 		d.generateNode(path)
 	}
@@ -263,7 +274,9 @@ func (d *WorldDockable) generated(m *gen.Map, err error) {
 	}
 	d.status.clear()
 	d.current = true
-	d.mapView.SetMap(m)
+	if m != d.mapView.Map() {
+		d.mapView.SetMap(m)
+	}
 	for path := range d.nodes {
 		if findContinent(m, continentPath(path)) == nil {
 			d.dropNode(path)
@@ -323,11 +336,16 @@ func (d *WorldDockable) dropNode(path spec.Path) {
 	}
 }
 
-// generateNode generates the map of a node that wantNode has been called for, from the spec as it is now.
+// generateNode brings the map of a node that wantNode has been called for up to date with the spec as it is now.
 func (d *WorldDockable) generateNode(path spec.Path) {
 	node := d.nodes[path]
 	atlas := d.atlas
 	node.stopped = ""
+	if m := atlas.Ready(path); m != nil {
+		node.generator.cancel()
+		d.nodeGenerated(path, m, nil)
+		return
+	}
 	node.generator.start(func(ctx context.Context, progress gen.Progress) (*gen.Map, error) {
 		return atlas.Node(ctx, path, progress)
 	})

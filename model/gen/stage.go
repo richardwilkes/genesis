@@ -12,9 +12,11 @@ package gen
 import (
 	"context"
 	"runtime"
+	"slices"
 	"sync"
 
 	"github.com/richardwilkes/genesis/model/enums/level"
+	"github.com/richardwilkes/genesis/model/enums/settlement"
 	"github.com/richardwilkes/genesis/model/seed"
 	"github.com/richardwilkes/genesis/model/spec"
 )
@@ -30,21 +32,94 @@ type Stage struct {
 	Name string
 	// Run fills in the part of the map the stage is responsible for, using what earlier stages filled in.
 	Run func(*StageCtx) error
+	// tier is the tier the stage is of. The stages of a pipeline are in the order of their tiers.
+	tier tier
 }
 
-// StageCtx is what a stage is given to work with.
+// tier groups the stages of a pipeline by what a change to the spec has run again. When one stage of a tier has to
+// run again, all of that tier and of the tiers after it do, on a copy of the map as it stood before them, and the
+// stages of the tiers before it do not. Two rules make that sound. A stage sees the parent's map as it stood once the
+// parent's stages of its own tier had run, so it cannot depend on what a later tier put there. And a stage must not
+// change a layer that a stage of an earlier tier filled in, though it may change what the map says of its features,
+// of which each tier has lists of its own.
+type tier uint8
+
+const (
+	// terrainTier is for the stages that make the land, its climate and its water, and divide it up. They go by the
+	// seeds and the world parameters alone.
+	terrainTier tier = iota
+	// placesTier is for the stages that put people on the land, which the spec adds places to and removes them from.
+	placesTier
+	// namesTier is for the stage that names what a map shows, which the spec gives names of its own.
+	namesTier
+	tierCount
+)
+
+// StageCtx is what a stage is given to work with. Its methods are for the goroutine that the stage is run on.
 type StageCtx struct {
 	// Context is done when generation has been canceled. A stage should check Canceled between its long steps.
 	Context context.Context
-	// Spec is the spec of the world being generated. Stages must not change it.
-	Spec *spec.Spec
 	// Map is the map being generated.
 	Map *Map
-	// Parent is the map of the node that holds this one, or nil for the world.
+	// Parent is the map of the node that holds this one, as it stood once its stages of this stage's tier had run. It
+	// is nil for the world.
 	Parent *Map
 	// Seed is the stage's own random stream for this node, shared with no other stage or node.
-	Seed   seed.Seed
+	Seed seed.Seed
+	// spec is the spec of the world being generated. A stage reads it through the methods that note what it was told.
+	spec *spec.Spec
+	// note is called with a check for each thing a stage is told of the spec, which returns whether another spec says
+	// the same. It may be nil.
+	note   func(same func(*spec.Spec) bool)
 	report func(fraction float64)
+}
+
+// Name returns the name that the spec gives the node at path in place of the one generated for it, which is empty if
+// it gives none.
+func (c *StageCtx) Name(path spec.Path) string {
+	name := c.spec.Name(path)
+	c.noted(func(s *spec.Spec) bool { return s.Name(path) == name })
+	return name
+}
+
+// Removed returns whether the spec removes the settlement at path.
+func (c *StageCtx) Removed(path spec.Path) bool {
+	removed := c.spec.Nodes[path].Removed
+	c.noted(func(s *spec.Spec) bool { return s.Nodes[path].Removed == removed })
+	return removed
+}
+
+// Added returns the settlements that the spec adds to the region at path, or only the cities among them. They come
+// without the names that the spec gives them, which Name returns, so that a stage that places them does not depend on
+// what they are called.
+func (c *StageCtx) Added(region spec.Path, citiesOnly bool) []spec.Placed {
+	added := addedTo(c.spec, region, citiesOnly)
+	c.noted(func(s *spec.Spec) bool { return slices.Equal(addedTo(s, region, citiesOnly), added) })
+	return added
+}
+
+func addedTo(s *spec.Spec, region spec.Path, citiesOnly bool) []spec.Placed {
+	var added []spec.Placed
+	for _, one := range s.Nodes[region].Settlements {
+		if !citiesOnly || one.Kind == settlement.City {
+			one.Name = ""
+			added = append(added, one)
+		}
+	}
+	return added
+}
+
+// NodeSeed returns the seed of the node at path.
+func (c *StageCtx) NodeSeed(path spec.Path) seed.Seed {
+	nodeSeed := c.spec.NodeSeed(path)
+	c.noted(func(s *spec.Spec) bool { return s.NodeSeed(path) == nodeSeed })
+	return nodeSeed
+}
+
+func (c *StageCtx) noted(same func(*spec.Spec) bool) {
+	if c.note != nil {
+		c.note(same)
+	}
 }
 
 // Progress reports how much of the stage's work is done, from 0 to 1.
@@ -73,18 +148,18 @@ var pipelines = map[level.Level][]Stage{
 		{Name: "hydrology", Run: hydrology},
 		{Name: "biomes", Run: biomes},
 		{Name: "partition", Run: partition},
-		{Name: namesStage, Run: names},
+		{Name: namesStage, Run: names, tier: namesTier},
 	},
 	level.Continent: append(refined(refineContinent),
 		Stage{Name: "regions", Run: regions},
-		Stage{Name: "cities", Run: cities},
-		Stage{Name: "highways", Run: highways},
-		Stage{Name: namesStage, Run: nameContinent},
+		Stage{Name: "cities", Run: cities, tier: placesTier},
+		Stage{Name: "highways", Run: highways, tier: placesTier},
+		Stage{Name: namesStage, Run: nameContinent, tier: namesTier},
 	),
 	level.Region: append(refined(refineRegion),
-		Stage{Name: "settlements", Run: settlements},
-		Stage{Name: "roads", Run: roads},
-		Stage{Name: namesStage, Run: nameRegion},
+		Stage{Name: "settlements", Run: settlements, tier: placesTier},
+		Stage{Name: "roads", Run: roads, tier: placesTier},
+		Stage{Name: namesStage, Run: nameRegion, tier: namesTier},
 	),
 }
 

@@ -32,7 +32,7 @@ func TestSpecLeavesOtherNames(t *testing.T) {
 	)
 	continent := generateWithID(t, "c1", nil, None, 0)
 	language := continent.Parent.Continents[0].Language
-	if s := smallWorld("hydrology"); addedName(s, language, added) != addedName(s, language, twin) {
+	if world := continent.Parent.Seed; addedName(world, language, added) != addedName(world, language, twin) {
 		t.Fatalf("the names generated for %s and %s differ", added, twin)
 	}
 	at := slices.IndexFunc(continent.Regions, func(one Region) bool { return one.ID == region.ID() })

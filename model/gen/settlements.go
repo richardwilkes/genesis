@@ -86,11 +86,11 @@ type Settlement struct {
 	Removed bool
 }
 
-// settlements places the towns and villages of a region around its continent's cities, which keep their names and their
-// people. A place goes where the most people are within reach, and by preference on a river, a lake or the coast and on
-// level ground. The best site is taken first, and each one after it is the best of those far enough from the places
-// there already are. Each is meant to be smaller than the one before, though how much its size varies can make it
-// larger, and the smaller a place is meant to be, the nearer to it another can be.
+// settlements places the towns and villages of a region around its continent's cities, which keep their people. A place
+// goes where the most people are within reach, and by preference on a river, a lake or the coast and on level ground.
+// The best site is taken first, and each one after it is the best of those far enough from the places there already
+// are. Each is meant to be smaller than the one before, though how much its size varies can make it larger, and the
+// smaller a place is meant to be, the nearer to it another can be.
 func settlements(ctx *StageCtx) error {
 	m := ctx.Map
 	parent := ctx.Parent
@@ -224,13 +224,12 @@ func settlements(ctx *StageCtx) error {
 		most = min(most, settleBelow*float64(city.Population))
 		numbered++
 	}
-	added := ctx.Spec.Nodes[m.Path].Settlements
+	added := ctx.Added(m.Path, false)
 	var cities []Settlement
 	for _, index := range region.Cities {
 		city := &parent.Cities[index]
 		one := Settlement{
 			ID:         city.ID,
-			Name:       city.Name,
 			City:       index,
 			Population: city.Population,
 			Kind:       settlement.City,
@@ -298,7 +297,6 @@ func settlements(ctx *StageCtx) error {
 		}
 		placed = append(placed, Settlement{
 			ID:         added[i].ID,
-			Name:       added[i].Name,
 			Cell:       cell,
 			City:       None,
 			Population: placedSize(&added[i]),
@@ -322,7 +320,7 @@ func settlements(ctx *StageCtx) error {
 	m.Settlements = cities
 	rest := placed
 	for i := range towns {
-		towns[i].Removed = ctx.Spec.Nodes[m.Path.Child(towns[i].ID)].Removed
+		towns[i].Removed = ctx.Removed(m.Path.Child(towns[i].ID))
 		if towns[i].Removed || crowded(towns[i].Cell) {
 			m.Dropped = append(m.Dropped, towns[i])
 		} else {

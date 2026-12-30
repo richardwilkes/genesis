@@ -23,9 +23,10 @@ import (
 // zoomStep is the factor a click on one of the zoom buttons zooms by.
 const zoomStep = 1.5
 
-// newMapToolbar returns a toolbar that controls the style, overlays and zoom of the map view, and whether it shows a
-// globe. All but the zoom become what the next map view starts with.
-func newMapToolbar(view *MapView) *unison.Panel {
+// newMapToolbar returns a toolbar that controls the style, overlays and zoom of the map view, whether it shows a globe
+// and, if neighbors is true, whether it shows the maps of the nodes beside the one that it is of. All but the zoom
+// become what the next map view starts with.
+func newMapToolbar(view *MapView, neighbors bool) *unison.Panel {
 	toolbar := unison.NewPanel()
 	toolbar.SetBorder(unison.NewCompoundBorder(unison.NewLineBorder(unison.ThemeSurfaceEdge, geom.Size{},
 		geom.Insets{Bottom: 1}, false), unison.NewEmptyBorder(unison.StdInsets())))
@@ -53,6 +54,19 @@ func newMapToolbar(view *MapView) *unison.Panel {
 		saveSettings()
 	}
 	toolbar.AddChild(globe)
+
+	if neighbors {
+		box := unison.NewCheckBox()
+		box.SetTitle(i18n.Text("Neighbors"))
+		box.Tooltip = unison.NewTooltipWithText(i18n.Text("Show the maps of those beside this one that are in view"))
+		box.State = check.FromBool(view.Neighbors())
+		box.ClickCallback = func() {
+			view.SetNeighbors(box.State == check.On)
+			settings.Global().MapNeighbors = view.Neighbors()
+			saveSettings()
+		}
+		toolbar.AddChild(box)
+	}
 
 	for _, kind := range overlay.Overlays {
 		box := unison.NewCheckBox()

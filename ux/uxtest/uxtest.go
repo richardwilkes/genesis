@@ -40,10 +40,11 @@ func Main(m *testing.M) {
 var settingsOwner testing.TB
 
 // Start starts a headless session that runs the workspace as the application does at startup, opening the files, and
-// returns the screen that drives it. The settings of a test's first session start out as the defaults and are kept in
-// a temporary directory. A later session of the same test, started once the one before it has quit, loads what that one
-// saved there, as the application does when it is run again. The session is stopped when the test ends, and anything it
-// recorded as an error fails the test.
+// returns the screen that drives it. The settings of a test's first session start out as the defaults, other than that
+// a view does not show its neighbors, whose maps a test would otherwise have generated whatever it is about. They are
+// kept in a temporary directory. A later session of the same test, started once the one before it has quit, loads what
+// that one saved there, as the application does when it is run again. The session is stopped when the test ends, and
+// anything it recorded as an error fails the test.
 func Start(t testing.TB, files ...string) *unison.HeadlessScreen {
 	t.Helper()
 	return StartScaled(t, 1, files...)
@@ -52,11 +53,15 @@ func Start(t testing.TB, files ...string) *unison.HeadlessScreen {
 // StartScaled is Start for a screen that has the given number of device pixels to a point.
 func StartScaled(t testing.TB, scale float32, files ...string) *unison.HeadlessScreen {
 	t.Helper()
-	if settingsOwner != t {
+	first := settingsOwner != t
+	if first {
 		Swap(t, &settingsOwner, t)
 		Swap(t, &settings.Path, filepath.Join(t.TempDir(), "settings.json"))
 	}
 	loaded := settings.Load(settings.Path)
+	if first {
+		loaded.MapNeighbors = false
+	}
 	Swap(t, &settings.Global, func() *settings.Settings { return loaded })
 	screen, err := unison.StartHeadless(unison.HeadlessConfig{Width: 1200, Height: 800, Scale: scale},
 		ux.StartOptions(files)...)

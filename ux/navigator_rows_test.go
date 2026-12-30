@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/richardwilkes/genesis/model/gen"
+	"github.com/richardwilkes/genesis/model/render"
 	"github.com/richardwilkes/genesis/model/spec"
 	"github.com/richardwilkes/genesis/model/sphere"
 	"github.com/richardwilkes/toolbox/v3/check"
@@ -46,7 +47,9 @@ func TestNavigatorRows(t *testing.T) {
 	var n navigatorRows
 	c.Equal([]string{"World 2", "World 10"}, describe(n.update([]*WorldDockable{ten, two})), "none generated yet")
 
-	ten.mapView.wanted.m = &gen.Map{Continents: []gen.Continent{{ID: "c1", Name: "Ard"}, {ID: "c2", Name: "Bel"}}}
+	ten.mapView.wanted.scene = render.NewScene(&gen.Map{
+		Continents: []gen.Continent{{ID: "c1", Name: "Ard"}, {ID: "c2", Name: "Bel"}},
+	})
 	before := n.update([]*WorldDockable{ten, two})
 	c.Equal([]string{"World 2", "World 10", "  Ard c1", "  Bel c2"}, describe(before))
 
@@ -90,7 +93,7 @@ func TestNavigatorRows(t *testing.T) {
 	// A node that is still there keeps its row, even though its name, and its world's, have changed.
 	before[1].SetOpen(false)
 	ten.path = "/worlds/Again.genesis"
-	ten.mapView.wanted.m = &gen.Map{Continents: []gen.Continent{{ID: "c1", Name: "Cor"}}}
+	ten.mapView.wanted.scene = render.NewScene(&gen.Map{Continents: []gen.Continent{{ID: "c1", Name: "Cor"}}})
 	continentID := before[1].children[0].ID()
 	after := n.update([]*WorldDockable{ten, two})
 	c.Equal([]string{"Again", "  Cor c1", "World 2"}, describe(after))

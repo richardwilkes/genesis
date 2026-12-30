@@ -28,27 +28,32 @@ import (
 // readoutSeparator goes between the parts of the line that describes a point of a map.
 const readoutSeparator = "  •  "
 
-// mapReadout describes the points of a map, and of the maps above it where it does not reach.
+// mapReadout describes the points of a scene: of a map, of the maps beside it, and of the maps above them where those
+// do not reach.
 type mapReadout struct {
-	m    *gen.Map
-	find *render.Finder
+	// m is the map that the scene is of, and beside holds it and the maps beside it.
+	m      *gen.Map
+	beside []*gen.Map
+	find   *render.Finder
 	// above finds the points of a region's map in the maps above it, which say whose land they are on.
 	above *render.Finder
 	// places holds the places that a city may be found among.
 	places []render.Place
-	// rivers holds, for the map and each of those above it, the index in its Rivers of the largest river that runs
-	// through each cell that has one.
+	// rivers holds, for each map that a point has been found in, the index in its Rivers of the largest river that
+	// runs through each cell that has one.
 	rivers map[*gen.Map]map[int32]int
 	// world is the map of the whole world, and near the cell of it that the last point looked for in it was in.
 	world *gen.Map
 	near  int32
 }
 
-func newMapReadout(m *gen.Map) *mapReadout {
+func newMapReadout(scene *render.Scene) *mapReadout {
+	m := scene.Map()
 	r := &mapReadout{
 		m:      m,
-		find:   render.NewFinder(render.NewScene(m)),
-		places: render.Places(render.NewScene(m)),
+		beside: scene.Maps(),
+		find:   render.NewFinder(scene),
+		places: render.Places(scene),
 		rivers: make(map[*gen.Map]map[int32]int),
 	}
 	if m.Parent != nil && len(m.Parent.Region) != 0 {
@@ -56,18 +61,27 @@ func newMapReadout(m *gen.Map) *mapReadout {
 	}
 	for one := m; one != nil; one = one.Parent {
 		r.world = one
-		rivers := make(map[int32]int)
-		for i := range one.Rivers {
-			for _, cell := range one.Rivers[i].Cells {
+	}
+	return r
+}
+
+// river returns the index in a map's Rivers of the largest river that runs through one of its cells, if any does.
+func (r *mapReadout) river(m *gen.Map, cell int32) (river int, ok bool) {
+	rivers, found := r.rivers[m]
+	if !found {
+		rivers = make(map[int32]int)
+		for i := range m.Rivers {
+			for _, one := range m.Rivers[i].Cells {
 				// The rivers are in order of size, so the first to claim a cell is the largest.
-				if _, exists := rivers[cell]; !exists {
-					rivers[cell] = i
+				if _, exists := rivers[one]; !exists {
+					rivers[one] = i
 				}
 			}
 		}
-		r.rivers[one] = rivers
+		r.rivers[m] = rivers
 	}
-	return r
+	river, ok = rivers[cell]
+	return river, ok
 }
 
 // text returns a line that says where the point of the unit sphere is and what is there, which includes a city, town
@@ -116,7 +130,7 @@ func (r *mapReadout) text(p sphere.Vec3, reach float64) string {
 	case cell >= 0:
 		land = cells[cell]
 		kind = m.Biome[land]
-		if river, exists := r.rivers[m][land]; exists && !sea {
+		if river, exists := r.river(m, land); exists && !sea {
 			if name := riverName(m, &m.Rivers[river]); name != "" {
 				names = append(names, riverText(name))
 			}
@@ -127,7 +141,7 @@ func (r *mapReadout) text(p sphere.Vec3, reach float64) string {
 			names = append(names, placeText(place))
 		}
 		whose := m
-		if m == r.m && r.above != nil {
+		if r.above != nil && slices.Contains(r.beside, m) {
 			whose, land = r.owner(p, m, land)
 		}
 		if len(whose.Region) != 0 && whose.Region[land] != gen.None {
@@ -370,7 +384,7 @@ func (r *mapReadout) regionAt(p sphere.Vec3) (path spec.Path, ok bool) {
 	if height < 0 {
 		return "", false
 	}
-	if m == r.m && r.above != nil {
+	if r.above != nil && slices.Contains(r.beside, m) {
 		if m, cells, weights, found = r.above.Find(p); !found {
 			return "", false
 		}

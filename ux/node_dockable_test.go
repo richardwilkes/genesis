@@ -23,7 +23,9 @@ import (
 func TestNodeDockableFollowsItsWorld(t *testing.T) {
 	c := check.New(t)
 	world := &WorldDockable{mapView: &MapView{}}
-	generate := func(continents ...gen.Continent) { world.mapView.wanted.m = &gen.Map{Continents: continents} }
+	generate := func(continents ...gen.Continent) {
+		world.mapView.wanted.scene = render.NewScene(&gen.Map{Continents: continents})
+	}
 	first := gen.Continent{ID: "c1", Name: "Ard", Center: sphere.FromLatLon(10, 20), Radius: 0.5}
 	second := gen.Continent{ID: "c2", Name: "Bel", Center: sphere.FromLatLon(-30, 60), Radius: 0.3}
 	generate(first, second)

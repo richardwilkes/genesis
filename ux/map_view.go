@@ -11,6 +11,7 @@ package ux
 
 import (
 	"math"
+	"slices"
 
 	"github.com/richardwilkes/genesis/model/enums/style"
 	"github.com/richardwilkes/genesis/model/gen"
@@ -58,6 +59,9 @@ type MapView struct {
 	// OpenCallback is called with the path of a continent of a world's map, or of a region of a continent's, when it is
 	// double-clicked.
 	OpenCallback func(path spec.Path)
+	// ViewCallback is called once the part of the map that the panel shows has changed, and when whether to show the
+	// neighbors has.
+	ViewCallback func()
 	// menuCallback is called for the contextual menu for a point of the unit sphere that the map shows, given what
 	// describes the map and how near to a place the point has to be to be taken for it, in radians. It returns nil if
 	// there is nothing to offer there.
@@ -75,8 +79,10 @@ type MapView struct {
 	wanted          picturing     // What it should show, other than for the view, which port has
 	frames          MapFrames
 	port            viewport
+	told            render.View // The view that ViewCallback was last called for
 	mouse           geom.Point
 	globe           bool
+	neighbors       bool
 	hovering        bool
 	dragging        bool
 	drawing         bool // True while another goroutine is drawing a picture
@@ -98,14 +104,14 @@ type awaited struct {
 
 // picturing is everything the picture of a map depends on.
 type picturing struct {
-	m        *gen.Map
+	scene    *render.Scene
 	view     render.View
 	overlays render.Overlays
 	look     style.Style
 }
 
 func (p *picturing) draw() (*unison.Image, error) {
-	return render.Picture(render.NewScene(p.m), p.look, &p.view, p.overlays)
+	return render.Picture(p.scene, p.look, &p.view, p.overlays)
 }
 
 // drawPicture draws the picture that a map view shows. It is a variable so that a test can hold a picture back.
@@ -164,23 +170,54 @@ func NewMapView(frames *MapFrames, globe bool, look style.Style, overlays render
 	return v
 }
 
-// SetMap sets the map to show, which may be nil. The part of the projection shown stays the same.
+// SetMap sets the map to show, which may be nil, with none beside it. The part of the projection shown stays the same.
 func (v *MapView) SetMap(m *gen.Map) {
-	v.wanted.m = m
 	if m == nil {
+		v.setScene(nil)
+	} else {
+		v.setScene(render.NewScene(m))
+	}
+}
+
+// SetBeside sets the maps to show beside the one that SetMap was given, which are those of siblings of its node. One
+// that does not have the same parent is left out.
+func (v *MapView) SetBeside(beside []*gen.Map) {
+	if v.wanted.scene == nil {
+		return
+	}
+	if scene := render.NewScene(v.wanted.scene.Map(), beside...); !slices.Equal(scene.Maps(), v.wanted.scene.Maps()) {
+		v.setScene(scene)
+	}
+}
+
+func (v *MapView) setScene(scene *render.Scene) {
+	v.wanted.scene = scene
+	// The picture of what was shown stays until there is one of this, but must not keep a map from being let go.
+	v.pictured.scene = nil
+	if scene == nil {
 		v.readout = nil
 		v.picture = nil
 		v.pictured = picturing{}
 	} else {
-		v.readout = newMapReadout(m)
-		if m != v.pictured.m {
-			// The picture of the other map stays until there is one of this one, but must not keep that map from
-			// being let go.
-			v.pictured.m = nil
-		}
+		v.readout = newMapReadout(scene)
 	}
 	v.updateHover()
 	v.MarkForRedraw()
+}
+
+// Neighbors returns true if the maps of the nodes beside the one whose map is shown are to be shown as well.
+func (v *MapView) Neighbors() bool {
+	return v.neighbors
+}
+
+// SetNeighbors sets whether the maps of the nodes beside the one whose map is shown are to be shown as well.
+func (v *MapView) SetNeighbors(neighbors bool) {
+	if v.neighbors != neighbors {
+		v.neighbors = neighbors
+		if v.ViewCallback != nil {
+			v.ViewCallback()
+		}
+	}
 }
 
 // SetFrames replaces the frames given to NewMapView and shows the one in use.
@@ -224,7 +261,10 @@ func (v *MapView) View() render.View {
 
 // Map returns the map being shown, or nil if there is none.
 func (v *MapView) Map() *gen.Map {
-	return v.wanted.m
+	if v.wanted.scene == nil {
+		return nil
+	}
+	return v.wanted.scene.Map()
 }
 
 // Style returns the style the map is drawn in.
@@ -446,10 +486,15 @@ func (v *MapView) draw(gc *unison.Canvas, dirty geom.Rect) {
 	switch {
 	case v.awaited == nil:
 		v.highlight = v.wantedHighlight
-	case v.wanted.m == nil:
+	case v.wanted.scene == nil:
 		v.adopt() // There is no picture to wait for
 	}
-	if v.wanted.m == nil {
+	if v.ViewCallback != nil && v.port.view != v.told {
+		// What the callback does may change what is drawn, so it is left until this has been.
+		v.told = v.port.view
+		unison.InvokeTask(v.ViewCallback)
+	}
+	if v.wanted.scene == nil {
 		return
 	}
 	v.refreshPicture()

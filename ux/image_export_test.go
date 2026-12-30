@@ -38,7 +38,7 @@ func TestWritePNG(t *testing.T) {
 	view.Scale *= 1.5
 	view.X = 0.4
 	view.Width = 150
-	p := picturing{m: m, view: view, look: style.Elevation}
+	p := picturing{scene: render.NewScene(m), view: view, look: style.Elevation}
 
 	filePath := filepath.Join(t.TempDir(), "map.png")
 	export := func() *image.RGBA {

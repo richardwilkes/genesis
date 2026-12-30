@@ -89,6 +89,34 @@ func TestFrame(t *testing.T) {
 	}
 }
 
+// TestViewShows checks which parts of the sphere a view is taken to show: one in the middle of the image, one whose
+// edge reaches into it, and one too large for any but its inside to be in it, and not one that lies beyond the image
+// or on the far side of a globe.
+func TestViewShows(t *testing.T) {
+	center := sphere.FromLatLon(30, 50)
+	flat := render.Frame(center, 0.2, 200)
+	globe := render.Globe(center, math.Pi/2, 200)
+	for _, tc := range []struct {
+		name   string
+		view   *render.View
+		lat    float64
+		lon    float64
+		radius float64
+		want   bool
+	}{
+		{name: "in the middle", view: &flat, lat: 30, lon: 50, radius: 0.01, want: true},
+		{name: "beyond the edge", view: &flat, lat: 30, lon: 80, radius: 0.05},
+		{name: "reaching in from beyond the edge", view: &flat, lat: 47, lon: 50, radius: 0.15, want: true},
+		{name: "all around the image", view: &flat, lat: -20, lon: 50, radius: 1.2, want: true},
+		{name: "on the far side of a globe", view: &globe, lat: -30, lon: -130, radius: 0.3},
+		{name: "at the edge of a globe", view: &globe, lat: -30, lon: 50, radius: 0.3, want: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			check.New(t).Equal(tc.want, tc.view.Shows(sphere.FromLatLon(tc.lat, tc.lon), tc.radius))
+		})
+	}
+}
+
 func TestRaster(t *testing.T) {
 	c := check.New(t)
 	m := smallWorld(t)

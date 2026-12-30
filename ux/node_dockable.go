@@ -10,9 +10,13 @@
 package ux
 
 import (
+	"cmp"
+	"slices"
+
 	"github.com/richardwilkes/genesis/model/enums/level"
 	"github.com/richardwilkes/genesis/model/gen"
 	"github.com/richardwilkes/genesis/model/render"
+	"github.com/richardwilkes/genesis/model/settings"
 	"github.com/richardwilkes/genesis/model/spec"
 	"github.com/richardwilkes/genesis/model/sphere"
 	"github.com/richardwilkes/toolbox/v3/geom"
@@ -29,6 +33,11 @@ var (
 // nodeFrameMargin is how much wider than a node the part of the map framed for it is.
 const nodeFrameMargin = 1.08
 
+// neighborWidth is the least width, in points, that a tab's view must show a node beside its own at for that node's
+// map to be shown. A map that small adds nothing that the map above it does not show. It is a variable so that a test
+// can change it.
+var neighborWidth = 48.0
+
 // nodePlace is what the map of the node that holds a node says of it: its name, and the point of the unit sphere at
 // its middle and the angle from there to its edge, in radians.
 type nodePlace struct {
@@ -40,14 +49,19 @@ type nodePlace struct {
 // NodeDockable is a tab for a continent of a world or a region of one. It belongs to the world's document, which
 // generates the map it shows and closes it when it is itself closed. A continent's tab shows the continent's map, and
 // the world's until that is ready. A region's tab shows the region's map, and its continent's until that is ready.
+// Beside its own map it shows those of the other continents, or of the other regions of its continent, that are in
+// view, if its view is set to and limitRegions has room for them.
 type NodeDockable struct {
 	unison.Panel
 	world   *WorldDockable
 	path    spec.Path
 	mapView *MapView
 	status  *generationPanel
-	place   nodePlace // What the map view frames
-	closed  bool      // True once the tab is being closed
+	// beside holds the nodes whose maps the tab's view had room to show beside its own when the tab was last found
+	// to be in front, the nearest to the middle of the view first.
+	beside []spec.Path
+	place  nodePlace // What the map view frames
+	closed bool      // True once the tab is being closed
 }
 
 // newNodeDockable creates a NodeDockable, or returns nil if the maps the world has generated have no such node.
@@ -65,8 +79,15 @@ func newNodeDockable(world *WorldDockable, path spec.Path) *NodeDockable {
 	d.Self = d
 	d.mapView.OpenCallback = world.OpenNode
 	d.mapView.menuCallback = world.placeMenu
+	d.mapView.neighbors = settings.Global().MapNeighbors
+	// Other maps may have come into view, or gone out of it.
+	d.mapView.ViewCallback = func() {
+		if limitRegions() {
+			documentsChanged()
+		}
+	}
 	d.SetLayout(&unison.FlexLayout{Columns: 1})
-	d.AddChild(newMapToolbar(d.mapView))
+	d.AddChild(newMapToolbar(d.mapView, true))
 	d.AddChild(d.mapView)
 	d.status = newGenerationPanel(func() {
 		world.cancelNode(path, i18n.Text("Generation was canceled"))
@@ -117,7 +138,87 @@ func (d *NodeDockable) update() bool {
 	if m != d.mapView.Map() {
 		d.mapView.SetMap(m)
 	}
+	d.showNeighbors()
 	return true
+}
+
+// inView returns the nodes whose maps the tab's view has room to show beside its own, the nearest to the middle of
+// the view first: the other continents, or the other regions of the tab's continent, that the view shows at
+// neighborWidth or more. There are none unless the view is set to show them and has the map of the tab's own node.
+func (d *NodeDockable) inView() []spec.Path {
+	own := d.mapView.Map()
+	if !d.mapView.Neighbors() || own == nil || own.Path != d.path || own.Parent == nil {
+		return nil
+	}
+	view := d.mapView.View()
+	middle, ok := view.Projection.Inverse(view.X, view.Y)
+	if !ok {
+		return nil
+	}
+	type sibling struct {
+		path  spec.Path
+		apart float64
+	}
+	var found []sibling
+	least := neighborWidth * d.mapView.port.density / 2
+	look := func(id string, center sphere.Vec3, radius float64) {
+		if id != d.path.ID() && radius*view.Scale >= least && view.Shows(center, radius) {
+			found = append(found, sibling{path: d.path.Parent().Child(id), apart: middle.AngleTo(center) - radius})
+		}
+	}
+	for i := range own.Parent.Continents {
+		one := &own.Parent.Continents[i]
+		look(one.ID, one.Center, one.Radius)
+	}
+	for i := range own.Parent.Regions {
+		one := &own.Parent.Regions[i]
+		look(one.ID, one.Center, one.Radius)
+	}
+	slices.SortStableFunc(found, func(a, b sibling) int { return cmp.Compare(a.apart, b.apart) })
+	paths := make([]spec.Path, len(found))
+	for i := range found {
+		paths[i] = found[i].path
+	}
+	return paths
+}
+
+// showNeighbors has the tab's view show the maps that the world has of the nodes that inView last gave it. They are
+// given in the order of their paths, so that the view is not drawn again just because it has moved.
+func (d *NodeDockable) showNeighbors() {
+	var maps []*gen.Map
+	for _, path := range slices.Sorted(slices.Values(d.beside)) {
+		if m := d.world.nodeMap(path); m != nil {
+			maps = append(maps, m)
+		}
+	}
+	d.mapView.SetBeside(maps)
+}
+
+// askNeighbor has the world generate the map of the first of the nodes that inView last gave the tab that it has yet
+// to be asked for, if there is room for one more given how much memory the maps counted against regionLimit take
+// between them, and returns what they are then taken to take. One more is taken to need what the map of the tab's
+// own node does. Only one map that is to be shown beside another is generated at a time in a world.
+func (d *NodeDockable) askNeighbor(total int64) int64 {
+	if len(d.beside) == 0 {
+		return total
+	}
+	for _, node := range d.world.nodes {
+		if node.beside && node.generator.current != nil {
+			return total
+		}
+	}
+	room := d.world.atlas.Size(d.path)
+	for _, path := range d.beside {
+		if d.world.nodes[path] != nil {
+			continue
+		}
+		if total+room > regionLimit {
+			break
+		}
+		d.world.wantBeside(path)
+		return total + room
+	}
+	return total
 }
 
 // World implements MapDockable.

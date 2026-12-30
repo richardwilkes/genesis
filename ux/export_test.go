@@ -43,13 +43,38 @@ func (r *navigatorRow) Path() spec.Path {
 	return r.path
 }
 
+// Beside returns the maps that the view shows beside its own.
+func (v *MapView) Beside() []*gen.Map {
+	if v.wanted.scene == nil {
+		return nil
+	}
+	return v.wanted.scene.Maps()[1:]
+}
+
+// InView returns the nodes whose maps the tab's view has room to show beside its own.
+func (d *NodeDockable) InView() []spec.Path {
+	return d.inView()
+}
+
 // NodeMap returns the map that the world keeps for one of its nodes, or nil if it keeps none.
 func (d *WorldDockable) NodeMap(path spec.Path) *gen.Map {
 	return d.nodeMap(path)
 }
 
+// Wants returns true if the world keeps the map of one of its nodes generated, whether or not there is one yet.
+func (d *WorldDockable) Wants(path spec.Path) bool {
+	return d.nodes[path] != nil
+}
+
+// NeighborWidth is the least width, in points, that a tab's view must show a node beside its own at for that node's
+// map to be shown.
+var NeighborWidth = &neighborWidth
+
 // RegionLimit is the most memory that the maps of the regions of the open worlds may take between them, in bytes.
 var RegionLimit = &regionLimit
+
+// LimitRegions has the maps that are kept brought within RegionLimit, and returns true if any was let go.
+var LimitRegions = limitRegions
 
 // NodeSize returns how much memory the world takes the map of one of its regions to hold, in bytes.
 func (d *WorldDockable) NodeSize(path spec.Path) int64 {

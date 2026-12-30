@@ -319,7 +319,7 @@ One workspace window, as in `../gcs/ux/workspace.go`: a navigator, a document do
   region, continent), double-click to open a child, and a menu that adds a settlement where the mouse is or removes the
   one there. Pan and zoom handling borrows from `../maptics/internal/battlemap`.
 - Toolbar on the dockable: style popup, a toggle between the flat map and a globe that dragging turns, overlay toggles,
-  zoom.
+  zoom and, on the tab of a continent or a region, a Neighbors toggle, which is on to begin with.
 - Compass at the top right of the map: a needle that points the way north lies at the middle of the view, or an N or
   an S in place of the needle when a pole is there. Every globe has one, and so does the flat map of a continent or a
   region, where north is straight up only at the map's middle. The flat map of the world has none, since north is
@@ -344,6 +344,14 @@ One workspace window, as in `../gcs/ux/workspace.go`: a navigator, a document do
   it is stacked with is always kept. While the limit is exceeded, the others are let go, starting with the one whose
   tab was in front the longest ago. Such a tab stays open, shows the continent's map, and has the region's map
   generated again when it is next in front.
+- Neighbors: with its Neighbors toggle on, the tab of a region shows the maps of the other regions of its continent
+  that its view has room for, in place of the continent's coarser map, and the tab of a continent those of the other
+  continents. A node is in view if the image shows any of the cap that its center and radius describe, and is at
+  least 48 points across there. The world's document generates those maps for a tab that is in front, one at a time
+  and the nearest to the middle of the view first, or reads them from the cache. They count against the limit above:
+  none is asked for unless there is room for one more the size of the tab's own, and they are let go before the map
+  of any region with a tab, those that no tab in front has in view first. One that no open tab has in view any
+  longer is let go at once, and so is one that a change to the spec bears on, to be asked for again.
 
 ## Reuse
 
@@ -387,7 +395,8 @@ Each test pins a stated guarantee:
   from a cache are those that are generated, and only what a change to the spec bears on is generated again.
 - `render`: projection forward then inverse returns the input; north at the middle of a globe lies along the meridian
   there however the globe is turned, and in no direction at a pole; a scene of two regions' maps is drawn from each
-  where its own cells are, and shows nothing of one where the other is drawn.
+  where its own cells are, and shows nothing of one where the other is drawn; a view shows a part of the sphere that
+  reaches into its image.
 
 Model behavior is tested in `model`. `ux` tests start a headless workspace through `ux/uxtest` only where the behavior
 needs the real UI, and never call `t.Parallel`.

@@ -15,9 +15,13 @@ import (
 	"github.com/richardwilkes/genesis/model/sphere"
 )
 
-// leastRadius is the least angle, in radians, that a view is framed for, which keeps the scale finite for a place that
-// has no size. It is smaller than any cell of a map.
-const leastRadius = 1e-6
+const (
+	// leastRadius is the least angle, in radians, that a view is framed for, which keeps the scale finite for a place
+	// that has no size. It is smaller than any cell of a map.
+	leastRadius = 1e-6
+	// showsPoints is how many points around the edge of a part of the sphere Shows looks for in the image.
+	showsPoints = 16
+)
 
 // View says which part of a projection's plane an image shows.
 type View struct {
@@ -90,4 +94,35 @@ func (v *View) Plane(px, py float64) (x, y float64) {
 // Pixel returns the position in the image that shows a position on the plane.
 func (v *View) Pixel(x, y float64) (px, py float64) {
 	return (x-v.X)*v.Scale + float64(v.Width)/2, (v.Y-y)*v.Scale + float64(v.Height)/2
+}
+
+// Shows reports whether the image shows any of the part of the sphere within an angle, in radians, of a point of it.
+// It goes by points around the edge of that part, and by the middle and the corners of the image, so it can miss a
+// part that reaches into the image only between two of those.
+func (v *View) Shows(center sphere.Vec3, radius float64) bool {
+	within := func(p sphere.Vec3) bool {
+		x, y, ok := v.Projection.Forward(p)
+		if !ok {
+			return false
+		}
+		px, py := v.Pixel(x, y)
+		return px >= 0 && py >= 0 && px <= float64(v.Width) && py <= float64(v.Height)
+	}
+	east, north := sphere.Tangent(center)
+	middle := center.Scale(math.Cos(radius))
+	for i := range showsPoints {
+		angle := 2 * math.Pi * float64(i) / showsPoints
+		toward := east.Scale(math.Cos(angle)).Add(north.Scale(math.Sin(angle)))
+		if within(middle.Add(toward.Scale(math.Sin(radius)))) {
+			return true
+		}
+	}
+	// The part may be larger than what the image shows of the sphere.
+	for _, at := range [...][2]float64{{0.5, 0.5}, {0, 0}, {1, 0}, {0, 1}, {1, 1}} {
+		p, ok := v.Projection.Inverse(v.Plane(at[0]*float64(v.Width), at[1]*float64(v.Height)))
+		if ok && p.AngleTo(center) <= radius {
+			return true
+		}
+	}
+	return false
 }

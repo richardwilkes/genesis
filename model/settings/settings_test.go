@@ -48,6 +48,8 @@ func TestSaveThenLoad(t *testing.T) {
 	s.MapOverlays = []overlay.Overlay{overlay.Graticule}
 	s.MapStyle = style.Plates
 	s.MapGlobe = true
+	c.True(s.MapNeighbors, "a view does not start out showing its neighbors")
+	s.MapNeighbors = false
 	s.MapCacheGB = 0
 	c.NoError(s.Save(path))
 	c.Equal(s, settings.Load(path))

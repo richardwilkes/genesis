@@ -26,7 +26,7 @@ checklist, and [backlog.md](backlog.md) holds ideas that are not yet scheduled.
 | [11](phase-11-limit.md)     | Regions' maps kept within half of the machine's memory          | done        |
 | [12](phase-12-cache.md)     | Generated maps kept on disk, within a limit set in the app      | done        |
 | [13](phase-13-north.md)     | A compass on each map whose north can lean                      | done        |
-| [14](phase-14-neighbors.md) | Neighbors in view drawn in place of the parent's coarser map    | in progress |
+| [14](phase-14-neighbors.md) | Neighbors in view drawn in place of the parent's coarser map    | done        |
 
 Phases 0–3 were built first, and Rich reviewed the world-level output on 2026-12-29. Phases 4 and 5 followed, and Rich
 has yet to review their continents and regions. The phases from 6 on are items that Rich took from the

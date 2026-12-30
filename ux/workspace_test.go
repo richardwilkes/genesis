@@ -787,6 +787,124 @@ func TestRegionsOverTheLimitAreLetGo(t *testing.T) {
 	s.Equal(5, len(s.titles()))
 }
 
+// TestNeighborsAreShownWithinTheLimit pins that a region's tab shows the maps of the regions beside it that are in
+// view, and of no others, once its Neighbors box is checked, which is saved, that those maps are let go when there is
+// room for the region's own alone, whether its tab is in front or not, that nothing then keeps one from being freed
+// and none is asked for, that they come back when there is room again, that none is shown that the view has too small
+// to make anything of, that those that zooming out brings into view are shown too, and that none is shown or kept once
+// the box is unchecked.
+func TestNeighborsAreShownWithinTheLimit(t *testing.T) {
+	// The limits are changed on the UI thread, and put back once the session has ended.
+	uxtest.Swap(t, ux.RegionLimit, *ux.RegionLimit)
+	uxtest.Swap(t, ux.NeighborWidth, *ux.NeighborWidth)
+	s := start(t, writeWorld(t, "world"))
+	d, m := s.waitForMap()
+	world := d.World()
+	continentPath := spec.WorldPath.Child(m.Continents[0].ID)
+	s.True(s.Do(func() { world.OpenNode(continentPath) }))
+	_, continent := s.waitForMap()
+	regionPath := continentPath.Child(continent.Regions[0].ID)
+	s.True(s.Do(func() { world.OpenNode(regionPath) }))
+	opened, _ := s.waitForMap()
+	tab, ok := opened.(*ux.NodeDockable)
+	s.True(ok)
+	view := tab.MapView()
+	// beside returns the paths of the maps shown beside the region's, in order.
+	beside := func() []spec.Path {
+		return onUI(s, func() []spec.Path {
+			paths := make([]spec.Path, 0, len(view.Beside()))
+			for _, one := range view.Beside() {
+				paths = append(paths, one.Path)
+			}
+			slices.Sort(paths)
+			return paths
+		})
+	}
+	// kept returns how many of the maps the world keeps generated.
+	kept := func(paths []spec.Path) int {
+		return onUI(s, func() int {
+			count := 0
+			for _, path := range paths {
+				if world.Wants(path) {
+					count++
+				}
+			}
+			return count
+		})
+	}
+	// shown waits for the tab to show the maps of all the regions in view beside its own, and returns their paths.
+	shown := func() []spec.Path {
+		uxtest.WaitFor(t, s.HeadlessScreen, "the maps of the neighbors to be generated and drawn", func() bool {
+			return len(view.Beside()) != 0 && len(view.Beside()) == len(tab.InView()) && view.Drawn()
+		})
+		return beside()
+	}
+	limit := func(bytes func() int64) {
+		s.True(s.Do(func() { *ux.RegionLimit = bytes() }))
+		s.activate(d)
+		s.activate(tab)
+	}
+	s.Equal(0, len(beside()))
+	s.Equal(0, len(onUI(s, tab.InView)))
+
+	box := panel(s, tab, func(b *unison.CheckBox) bool { return b.Text.String() == "Neighbors" })
+	s.click(box)
+	around := shown()
+	wanted := onUI(s, tab.InView)
+	slices.Sort(wanted)
+	s.Equal(wanted, around)
+	for _, path := range around {
+		s.Equal(continentPath, path.Parent())
+		s.NotEqual(regionPath, path)
+	}
+	s.True(len(around) < len(continent.Regions)-1, "every region of the continent is shown, in view or not")
+	s.True(onUI(s, func() bool { return settings.Global().MapNeighbors }), "the choice is not saved")
+
+	// With room for the region's map alone and its tab behind another, the maps beside it go and its own stays.
+	first := onUI(s, func() weak.Pointer[gen.Map] { return weak.Make(world.NodeMap(around[0])) })
+	s.True(s.Do(func() { *ux.RegionLimit = world.NodeSize(regionPath) }))
+	s.activate(d)
+	s.Equal(0, kept(around))
+	runtime.GC()
+	runtime.GC()
+	s.True(first.Value() == nil, "something still holds the map of a neighbor that was let go")
+	s.activate(tab)
+	s.Equal(0, len(beside()))
+	s.Equal(0, kept(around))
+	s.True(onUI(s, func() bool { return world.NodeMap(regionPath) != nil }), "the region's own map was let go")
+
+	limit(func() int64 { return math.MaxInt64 })
+	s.Equal(around, shown())
+
+	// They go when there is no longer room for them, though they are in view of the tab in front.
+	s.True(s.Do(func() {
+		*ux.RegionLimit = world.NodeSize(regionPath)
+		ux.LimitRegions()
+	}))
+	s.Equal(0, len(beside()))
+	s.Equal(0, kept(around))
+	s.True(onUI(s, func() bool { return world.NodeMap(regionPath) != nil }), "the region's own map was let go")
+	limit(func() int64 { return math.MaxInt64 })
+	s.Equal(around, shown())
+
+	// A world this coarse has no region small enough to be left out, so the width that one has to have is changed.
+	width := onUI(s, func() float64 { return *ux.NeighborWidth })
+	s.True(s.Do(func() { *ux.NeighborWidth = 1e9 }))
+	limit(func() int64 { return math.MaxInt64 })
+	s.Equal(0, len(beside()))
+	s.True(s.Do(func() { *ux.NeighborWidth = width }))
+	limit(func() int64 { return math.MaxInt64 })
+	s.Equal(around, shown())
+
+	s.click(panel(s, tab, func(b *unison.Button) bool { return b.Accessibility.Name == "Zoom Out" }))
+	more := shown()
+	s.True(len(more) > len(around), "zooming out brings no more regions into view")
+
+	s.click(box)
+	s.Equal(0, len(beside()))
+	s.Equal(0, kept(more))
+}
+
 // TestSettingsLimitTheMapCache pins that the maps a world generates are kept in the directory for them, and that the
 // settings window sets how much room they may take, which is saved, deletes them all when that is none, refuses what
 // is not a number of gigabytes, and applies what has been typed when it is closed.

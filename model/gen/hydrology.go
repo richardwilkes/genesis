@@ -49,7 +49,8 @@ type Lake struct {
 	Cells []int32
 	// Level is the height of the lake's surface above sea level, in meters.
 	Level float64
-	// Outlet is the lake cell that the lake spills from, or None if evaporation takes all the water that reaches it.
+	// Outlet is the lake cell that the lake spills from, or None if evaporation takes all the water that reaches it or
+	// if it is a lake of the parent map's that spills beyond the edge of this one.
 	Outlet int32
 	// Parent is the index in the parent map's Lakes of the lake this is a finer map of, or None if that has no such
 	// lake.
@@ -66,19 +67,24 @@ type River struct {
 	Cells []int32
 	// Flow is how much water the river carries where it ends, in cubic meters a second.
 	Flow float64
-	// Into is the index in Map.Rivers of the river this one joins, or None if it ends in the sea or a lake.
+	// Into is the index in Map.Rivers of the river this one joins, or None if it ends in the sea, in a lake, in a dry
+	// hollow or at the edge of the map.
 	Into int32
 	// Parent is the index in the parent map's Rivers of the river whose course this one follows in finer detail, or
 	// None if that has no such river.
 	Parent int32
 }
 
-// Inflow is the water that runs into a map at one of the cells of its edge, from land that the map does not show.
+// Inflow is the water that runs into a map at one of the cells of its edge, from land that the map does not show. What
+// reaches a lake beyond the edge, less what the lake loses to the air there, enters at one of the lake's cells.
 type Inflow struct {
 	// Cell is the cell the water enters at.
 	Cell int32
-	// Flow is how much of it there is, in cubic meters a second.
+	// Flow is how much of it there is, in cubic meters a second. It is negative for a lake that loses more beyond the
+	// edge than reaches it there.
 	Flow float64
+	// Area is the area of the land the water has drained, in steradians.
+	Area float64
 }
 
 // riverLimits says what counts as a river on a map: the least flow, in cubic meters a second, and the least area of
@@ -123,25 +129,26 @@ func drain(ctx *StageCtx, fixed *pins, least riverLimits) error {
 	// exits holds the cell that each basin's water would spill from. The lakes that are fixed are the first basins.
 	var exits []int32
 	var open func(from, to int32) bool
+	var bays map[int32][]int32
 	if fixed != nil {
 		exits, sources = fixed.place(m, reached, level, sources)
 		open = fixed.open(m)
+		bays = fixed.bays
 	}
-	order := flood(mesh, m.Elevation, sources, reached, level, m.Downhill, open)
+	order := flood(mesh, m.Elevation, sources, reached, level, m.Downhill, open, bays)
 	if err := ctx.Canceled(); err != nil {
 		return err
 	}
 	ctx.Progress(0.3)
 
-	// A cell that lies below the level the water reached is in a hollow. The deep parts of the hollows, where they
-	// thaw, may hold lakes, and the rest is leveled.
+	// A cell that lies below the level the water reached is in a hollow. All of a hollow is raised to that level, and
+	// its deep parts, where they thaw at that height, may hold lakes.
 	bed := slices.Clone(m.Elevation)
 	for _, cell := range order {
-		if !holdsWater(m, level, bed, cell) {
-			m.Elevation[cell] = level[cell]
-			continue
-		}
-		if m.Lake[cell] != None {
+		m.setHeight(cell, level[cell])
+	}
+	for _, cell := range order {
+		if m.Lake[cell] != None || !holdsWater(m, level, bed, cell) {
 			continue
 		}
 		// The first cell of a basin that the water reached is the one it would spill from.
@@ -167,14 +174,9 @@ func drain(ctx *StageCtx, fixed *pins, least riverLimits) error {
 	loss := make([]float64, count)
 	parallel(count, func(start, end int) {
 		for i := start; i < end; i++ {
-			if bed[i] < 0 {
-				continue
+			if bed[i] >= 0 {
+				runoff[i], loss[i] = waterBalance(m, i)
 			}
-			demand := evaporationDemand(m, i)
-			rain := m.AnnualPrecipitation[i]
-			evaporated := landEvaporation(rain, demand)
-			runoff[i] = (rain - evaporated) * mesh.Area[i] * flowPerRunoff
-			loss[i] = (demand - evaporated) * mesh.Area[i] * flowPerRunoff
 		}
 	})
 
@@ -183,10 +185,11 @@ func drain(ctx *StageCtx, fixed *pins, least riverLimits) error {
 	// from its exit whatever would be left once it was full.
 	// The area of land that drains through each cell is gathered the same way.
 	m.Flow = make([]float64, count)
+	drained := make([]float64, count)
 	for _, inflow := range m.Inflows {
 		m.Flow[inflow.Cell] = inflow.Flow
+		drained[inflow.Cell] = inflow.Area
 	}
-	drained := make([]float64, count)
 	gathered := make([]float64, len(exits))
 	reach := make([]float64, len(exits))
 	lost := make([]float64, len(exits))
@@ -236,7 +239,7 @@ func drain(ctx *StageCtx, fixed *pins, least riverLimits) error {
 			lake := Lake{Cells: cells, Level: level[exit], Outlet: exit, Parent: None}
 			for _, cell := range cells {
 				m.Lake[cell] = int32(len(m.Lakes))
-				m.Elevation[cell] = lake.Level
+				m.setHeight(cell, lake.Level)
 				if cell != exit {
 					m.Downhill[cell] = None
 					m.Flow[cell] = 0
@@ -248,7 +251,7 @@ func drain(ctx *StageCtx, fixed *pins, least riverLimits) error {
 			m.Lakes = append(m.Lakes, lake)
 			continue
 		}
-		settleBasin(m, cells, bed, gathered[basin], loss, drained, level, reached, open, least.flow)
+		settleBasin(m, cells, bed, gathered[basin], runoff, loss, drained, level, reached, open, least.flow)
 	}
 	ctx.Progress(0.8)
 
@@ -267,8 +270,28 @@ func drain(ctx *StageCtx, fixed *pins, least riverLimits) error {
 	return nil
 }
 
-// holdsWater reports whether a cell is in a part of a hollow that is deep enough to hold a lake and warm enough to
-// thaw.
+// setHeight changes the height of a cell of the land to one of at least sea level, and its temperatures to suit.
+func (m *Map) setHeight(cell int32, height float64) {
+	cooling := lapsePerMeter * (height - max(m.Elevation[cell], 0))
+	m.Elevation[cell] = height
+	m.MeanTemperature[cell] -= cooling
+	for season := range m.Temperature {
+		m.Temperature[season][cell] -= cooling
+	}
+}
+
+// waterBalance returns how much of the rain that falls on a cell runs off it, and how much more than the land there
+// open water would lose to the air, in cubic meters a second.
+func waterBalance(m *Map, cell int) (runoff, loss float64) {
+	demand := evaporationDemand(m, cell)
+	rain := m.AnnualPrecipitation[cell]
+	evaporated := landEvaporation(rain, demand)
+	area := m.Mesh.Area[cell]
+	return (rain - evaporated) * area * flowPerRunoff, (demand - evaporated) * area * flowPerRunoff
+}
+
+// holdsWater reports whether a cell, which has been raised to its level, is in a part of a hollow that is deep enough
+// to hold a lake and warm enough at that height to thaw.
 func holdsWater(m *Map, level, bed []float64, cell int32) bool {
 	if bed[cell] < 0 || level[cell]-bed[cell] <= basinDepth {
 		return false
@@ -284,8 +307,8 @@ func holdsWater(m *Map, level, bed []float64, cell int32) bool {
 // settleBasin deals with a basin that loses more water to the air than reaches it, and so never fills. The water
 // gathers in the lowest part of the basin and spreads until it loses as much as arrives. The rest of the basin stays
 // dry and drains to that lake.
-func settleBasin(m *Map, cells []int32, bed []float64, arriving float64, loss, drained, level []float64, reached []bool,
-	open func(from, to int32) bool, leastRiver float64,
+func settleBasin(m *Map, cells []int32, bed []float64, arriving float64, runoff, loss, drained, level []float64,
+	reached []bool, open func(from, to int32) bool, leastRiver float64,
 ) {
 	// Let water rise from the lowest point of the basin to find the order in which the cells would be covered.
 	lowest := cells[0]
@@ -299,7 +322,16 @@ func settleBasin(m *Map, cells []int32, bed []float64, arriving float64, loss, d
 	level[lowest] = bed[lowest]
 	reached[lowest] = true
 	m.Downhill[lowest] = None
-	order := append([]int32{lowest}, flood(m.Mesh, bed, []int32{lowest}, reached, level, m.Downhill, open)...)
+	order := append([]int32{lowest}, flood(m.Mesh, bed, []int32{lowest}, reached, level, m.Downhill, open, nil)...)
+
+	// Below the rim it is warmer, so less of the rain runs off and open water loses more.
+	for _, cell := range order {
+		m.setHeight(cell, level[cell])
+		ran, lost := waterBalance(m, int(cell))
+		m.Flow[cell] += ran - runoff[cell]
+		arriving += ran - runoff[cell]
+		loss[cell] = lost
+	}
 
 	// A cell is covered if the water can keep at least half of it wet, and the lowest cell if there is enough to make a
 	// river.
@@ -316,14 +348,13 @@ func settleBasin(m *Map, cells []int32, bed []float64, arriving float64, loss, d
 	wet := len(lake.Cells)
 	for _, cell := range order[:wet] {
 		m.Lake[cell] = int32(len(m.Lakes))
-		m.Elevation[cell] = lake.Level
+		m.setHeight(cell, lake.Level)
 		m.Downhill[cell] = None
 		m.Flow[cell] = 0
 	}
 	// So far each cell's flow holds only its own runoff and what reaches it from outside the basin, and likewise the
 	// area it drains.
 	for _, cell := range slices.Backward(order[wet:]) {
-		m.Elevation[cell] = level[cell]
 		if down := m.Downhill[cell]; down != None && m.Lake[down] == None {
 			m.Flow[down] += m.Flow[cell]
 			drained[down] += drained[cell]
@@ -340,11 +371,19 @@ func settleBasin(m *Map, cells []int32, bed []float64, arriving float64, loss, d
 // has not yet reached, and returns those cells in the order it reaches them. For each one it sets level to the height
 // the water has to stand at to get there, which is no lower than the cell itself, and toward to the neighbor the
 // water arrives from. Where open is not nil, the water only goes from one cell to another if it reports that it may.
+// From a cell that beyond, which may be nil, holds others for, the water reaches those as well, as if they were its
+// neighbors.
 func flood(mesh *sphere.Mesh, height []float64, sources []int32, reached []bool, level []float64, toward []int32,
-	open func(from, to int32) bool,
+	open func(from, to int32) bool, beyond map[int32][]int32,
 ) []int32 {
 	var order []int32
 	var queue cellQueue
+	reach := func(cell, from int32, key float64) {
+		reached[cell] = true
+		level[cell] = max(height[cell], key)
+		toward[cell] = from
+		queue.push(level[cell], cell, 0)
+	}
 	for _, source := range sources {
 		queue.push(level[source], source, 1)
 	}
@@ -357,13 +396,60 @@ func flood(mesh *sphere.Mesh, height []float64, sources []int32, reached []bool,
 			if reached[neighbor] || (open != nil && !open(item.cell, neighbor)) {
 				continue
 			}
-			reached[neighbor] = true
-			level[neighbor] = max(height[neighbor], item.key)
-			toward[neighbor] = item.cell
-			queue.push(level[neighbor], neighbor, 0)
+			reach(neighbor, item.cell, item.key)
+		}
+		for _, cell := range beyond[item.cell] {
+			if !reached[cell] {
+				reach(cell, item.cell, item.key)
+			}
 		}
 	}
 	return order
+}
+
+// landDrained returns the area of the land that drains through each cell of a map whose water has been worked out, in
+// steradians. A lake's outlet has what drains into any of the lake's cells.
+func landDrained(m *Map) []float64 {
+	next := slices.Clone(m.Downhill)
+	drained := make([]float64, len(next))
+	above := make([]int32, len(next))
+	for i := range next {
+		if on := m.Lake[i]; on != None && m.Lakes[on].Outlet != int32(i) {
+			next[i] = m.Lakes[on].Outlet
+		}
+		if m.Elevation[i] >= 0 {
+			drained[i] = m.Mesh.Area[i]
+		}
+		if next[i] != None {
+			above[next[i]]++
+		}
+	}
+	for _, inflow := range m.Inflows {
+		drained[inflow.Cell] += inflow.Area
+	}
+	var ready []int32
+	for i, count := range above {
+		if count == 0 {
+			ready = append(ready, int32(i))
+		}
+	}
+	for len(ready) > 0 {
+		last := len(ready) - 1
+		down := next[ready[last]]
+		area := drained[ready[last]]
+		ready = ready[:last]
+		if down == None {
+			continue
+		}
+		if m.Elevation[down] >= 0 {
+			drained[down] += area
+		}
+		above[down]--
+		if above[down] == 0 {
+			ready = append(ready, down)
+		}
+	}
+	return drained
 }
 
 // evaporationDemand returns how much water the air over a cell would take up in a year, in millimeters, if there were
@@ -385,7 +471,7 @@ func landEvaporation(rain, demand float64) float64 {
 // traceRivers returns the rivers made up by the cells that runs reports a river in, largest first. Where rivers meet,
 // the larger carries on and the smaller ends, unless trunk, which may be nil, holds for the cell where they meet the
 // cell above it that the river there comes from. A cell downstream of one with a river in it must have one too, unless
-// it is water.
+// it is water. No river starts at a cell that water does not leave.
 func traceRivers(m *Map, runs func(cell int32) bool, trunk []int32) []River {
 	count := len(m.Flow)
 	// The river that carries on through a cell is the largest of those that run into it.
@@ -411,7 +497,7 @@ func traceRivers(m *Map, runs func(cell int32) bool, trunk []int32) []River {
 	var rivers []River
 	owner := make([]int32, count)
 	for i := range int32(count) {
-		if feeder[i] != None || m.Elevation[i] < 0 || !runs(i) {
+		if feeder[i] != None || m.Elevation[i] < 0 || m.Downhill[i] == None || !runs(i) {
 			continue
 		}
 		river := River{Cells: []int32{i}, Into: None, Parent: None}

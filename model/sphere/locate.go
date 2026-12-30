@@ -12,7 +12,8 @@ package sphere
 // Nearest returns the cell whose vertex is nearest to the direction p, which is the cell that holds the point of the
 // sphere in that direction. The search walks there from the hint, any cell of the mesh, so a hint that is already
 // close, such as the result for a neighboring point, makes it fast. On a mesh that is only part of a sphere, the walk
-// stops at the rim when p lies beyond it.
+// stops at the rim when p lies beyond it, and can also stop there when p is within the mesh but across a gap or a bay
+// in its outline from the hint. The hint must then be a cell with no gap or bay between it and p.
 func (m *Mesh) Nearest(p Vec3, hint int32) int32 {
 	best := hint
 	bestDot := p.Dot(m.Pos[best])
@@ -32,8 +33,8 @@ func (m *Mesh) Nearest(p Vec3, hint int32) int32 {
 
 // Locate returns the triangle that holds the point of the sphere in the direction p, as the cells at its three corners,
 // along with the weight to give each corner's value to interpolate a value for the point. The weights sum to 1. The
-// first corner is the cell that holds the point. ok is false when the point is not within a whole cell of the mesh.
-// The hint is as for Nearest.
+// first corner is the cell that holds the point. ok is false when the point is not within a whole cell of the mesh, or
+// when the walk from the hint, which is as for Nearest, stops at the rim before it reaches the point.
 func (m *Mesh) Locate(p Vec3, hint int32) (cells [3]int32, weights [3]float64, ok bool) {
 	v := m.Nearest(p, hint)
 	if !m.complete[v] {

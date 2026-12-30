@@ -39,6 +39,11 @@ const (
 	MaxMoisture       = 5.0
 	MinWorldMeshLevel = 4
 	MaxWorldMeshLevel = 9
+	// MaxContinentMeshLevel and MaxRegionMeshLevel bound the memory a map takes, which each level multiplies by four.
+	// At these, the largest continent and region of an ordinary world have some 6 and 15 million cells, and generating
+	// such a region takes about 8 GB.
+	MaxContinentMeshLevel = 11
+	MaxRegionMeshLevel    = 14
 	// MaxMeshLevelStep is the most levels a continent's mesh may be finer than the world's, or a region's finer than
 	// its continent's. Each must be at least one level finer.
 	MaxMeshLevelStep = 4
@@ -103,11 +108,11 @@ func (w *World) resolve(worldSeed seed.Seed) Params {
 }
 
 // resolve returns the mesh level of each level's maps. A level that was not given keeps its default distance from the
-// level above it.
+// level above it, or as much of that as its limit allows.
 func (m *MeshLevel) resolve() (world, continent, region int) {
 	world = valueOr(m.World, DefaultWorldMeshLevel)
-	continent = valueOr(m.Continent, world+DefaultContinentMeshLevel-DefaultWorldMeshLevel)
-	region = valueOr(m.Region, continent+DefaultRegionMeshLevel-DefaultContinentMeshLevel)
+	continent = valueOr(m.Continent, min(world+DefaultContinentMeshLevel-DefaultWorldMeshLevel, MaxContinentMeshLevel))
+	region = valueOr(m.Region, min(continent+DefaultRegionMeshLevel-DefaultContinentMeshLevel, MaxRegionMeshLevel))
 	return world, continent, region
 }
 
@@ -169,12 +174,14 @@ func (m *MeshLevel) validate() error {
 		name  string
 		level int
 		above int
+		limit int
 	}{
-		{name: "mesh_level.continent", level: continent, above: world},
-		{name: "mesh_level.region", level: region, above: continent},
+		{name: "mesh_level.continent", level: continent, above: world, limit: MaxContinentMeshLevel},
+		{name: "mesh_level.region", level: region, above: continent, limit: MaxRegionMeshLevel},
 	} {
-		if one.level <= one.above || one.level > one.above+MaxMeshLevelStep {
-			return errs.New(i18n.Text("%s must be from %v to %v", one.name, one.above+1, one.above+MaxMeshLevelStep))
+		high := min(one.above+MaxMeshLevelStep, one.limit)
+		if one.level <= one.above || one.level > high {
+			return errs.New(i18n.Text("%s must be from %v to %v", one.name, one.above+1, high))
 		}
 	}
 	return nil

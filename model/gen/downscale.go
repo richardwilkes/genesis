@@ -28,7 +28,7 @@ func downscale(ctx *StageCtx) error {
 	mesh := m.Mesh
 	count := len(mesh.Pos)
 
-	// The land as the parent's map has it, which is what its rain fell on.
+	// The land as the parent's map has it, which is what its temperatures are for.
 	ground := make([]float64, len(parent.Elevation))
 	for i, height := range parent.Elevation {
 		ground[i] = max(height, 0)

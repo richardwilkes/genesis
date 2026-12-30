@@ -10,9 +10,11 @@
 package spec_test
 
 import (
+	"math"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"testing"
 	"testing/fstest"
 
@@ -118,9 +120,12 @@ func TestLoadRefusals(t *testing.T) {
 		{name: "world mesh too coarse", rest: `, "world": {"mesh_level": {"world": 3}}`},
 		{name: "continent mesh no finer", rest: `, "world": {"mesh_level": {"continent": 7}}`},
 		{name: "region mesh too fine", rest: `, "world": {"mesh_level": {"region": 15}}`},
+		{name: "continent mesh too fine for any world", rest: `, "world": {"mesh_level": {"world": 9, "continent": 12}}`},
+		{name: "region mesh too fine for any world", rest: `, "world": {"mesh_level": {"world": 8, "continent": 11, "region": 15}}`},
 		{name: "bad path", rest: `, "nodes": {"x1": {"name": "x"}}`},
 		{name: "negative reroll", rest: `, "nodes": {"c1": {"reroll": -1}}`},
 		{name: "world reroll", rest: `, "nodes": {"": {"reroll": 1}}`},
+		{name: "settlement reroll", rest: `, "nodes": {"c1/r1/s1": {"reroll": 3}}`},
 		{name: "region removed", rest: `, "nodes": {"c1/r1": {"removed": true}}`},
 		{name: "continent with settlements", rest: `, "nodes": {"c1": {"settlements": [{"id": "p1", "lat": 0, "lon": 0}]}}`},
 		{name: "added with a generated ID", rest: `, "nodes": {"c1/r1": {"settlements": [{"id": "s1", "lat": 0, "lon": 0}]}}`},
@@ -186,6 +191,12 @@ func TestParams(t *testing.T) {
 		ContinentMeshLevel: 8,
 		RegionMeshLevel:    12,
 	}, s.Params())
+
+	// The finest world leaves no room for the usual distances, so the levels below it stop at their limits.
+	s.World = spec.World{MeshLevel: spec.MeshLevel{World: new(spec.MaxWorldMeshLevel)}}
+	c.NoError(s.Validate())
+	p := s.Params()
+	c.Equal([]int{9, 11, 14}, []int{p.WorldMeshLevel, p.ContinentMeshLevel, p.RegionMeshLevel})
 }
 
 func TestMeshLevelWorldRange(t *testing.T) {
@@ -317,6 +328,10 @@ func TestSettlementEdits(t *testing.T) {
 	s.RemoveSettlement(first)
 	c.Equal([]spec.Placed{{ID: "p2", Name: "Second", Kind: settlement.Town}}, s.Nodes["c1/r2"].Settlements)
 	c.Equal(spec.Path("c1/r2/p3"), s.AddSettlement("c1/r2", spec.Placed{}))
+	last := spec.Placed{ID: "p" + strconv.Itoa(math.MaxInt)}
+	s.SetNode("c1/r4", spec.Node{Settlements: []spec.Placed{{ID: "p1"}, {ID: "p" + strconv.Itoa(math.MaxInt-1)}, last}})
+	c.Equal(spec.Path("c1/r4/p2"), s.AddSettlement("c1/r4", spec.Placed{}), "no number is left above the highest")
+	s.SetNode("c1/r4", spec.Node{})
 	s.RemoveSettlement("c1/r3/p1")
 	_, exists := s.Nodes["c1/r3"]
 	c.False(exists, "a region with nothing left to say has an entry")

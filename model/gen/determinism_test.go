@@ -29,15 +29,15 @@ import (
 // architectures differ in the last bit of some results, such as where one of them fuses a multiply into an add.
 var golden = map[string][]string{
 	"arm64": {
-		"a9888e8e0b01d027", // tectonics
-		"b3fdfe6abee93b63", // elevation
-		"fc91590f2df6685d", // temperature
-		"e0a79f1274c0d899", // winds
-		"dd99ec67c14a7e56", // precipitation
-		"79c7d84d5067eb94", // hydrology
-		"5f28373aa2c7c232", // biomes
-		"a64184d514b224e0", // partition
-		"3adb023c83a0f3fe", // names
+		"f3dd2102b8cebcd0", // tectonics
+		"f5c5c36d7e4beeee", // elevation
+		"a0e39d9c72eba560", // temperature
+		"09fff23aa88f8b04", // winds
+		"e248a41d4526dba7", // precipitation
+		"48b7ed0579f0a50a", // hydrology
+		"2687c3dc3991300c", // biomes
+		"3245e24ae8b660fe", // partition
+		"9589947299b7c6c1", // names
 	},
 }
 

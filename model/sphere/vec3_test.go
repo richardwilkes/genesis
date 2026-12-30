@@ -48,6 +48,13 @@ func TestLatLon(t *testing.T) {
 			c.True(near(tc.lon, lon), "longitude %v", lon)
 		})
 	}
+
+	// A point on the date line, or too close to its east side to tell apart from it, is at 180, never -180.
+	c := check.New(t)
+	for _, y := range []float64{math.Copysign(0, -1), -1e-300, sphere.FromLatLon(0, -180).Y} {
+		_, lon := sphere.Vec3{X: -1, Y: y}.LatLon()
+		c.Equal(180.0, lon, "longitude for a Y of %v", y)
+	}
 }
 
 func TestAngleTo(t *testing.T) {

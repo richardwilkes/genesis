@@ -49,7 +49,8 @@ Each task is one commit. Rendering comes early in the order so that every later 
   first was, since at full strength it emptied the continental interiors of moisture.
 - Hydrology changes the elevation layer. A hollow less than 150 m deep is leveled to its rim, as if filled with
   sediment, and a lake cell holds the height of the lake's surface, so that every land cell has a way down to the sea
-  or to a lake along which the elevation never rises.
+  or to a lake along which the elevation never rises. A cell whose height it changes is cooled or warmed to suit, and
+  a lake's water balance, and whether it thaws, are judged at the height of its surface.
 - A lake is the outcome of a water balance. A deep hollow that gathers more runoff than its surface would evaporate
   fills to its rim and spills. One that gathers less holds a smaller lake with no outlet, or stays a dry hollow if it
   gathers almost nothing.

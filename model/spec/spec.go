@@ -50,8 +50,8 @@ type Spec struct {
 type Node struct {
 	// Name replaces the generated name.
 	Name string `json:"name,omitzero"`
-	// Reroll generates the node afresh each time it is changed, leaving the rest of the world as it was. The world
-	// itself has none: change the seed instead.
+	// Reroll generates the node afresh each time it is changed, leaving the rest of the world as it was. Only a
+	// continent or a region has one. For the world, change the seed instead.
 	Reroll int `json:"reroll,omitzero"`
 	// Removed leaves a settlement out of the world. Only a settlement that is generated can be removed this way: one
 	// that the spec adds is taken out of its region's Settlements instead.
@@ -121,7 +121,7 @@ func (s *Spec) Validate() error {
 			return err
 		}
 		node := s.Nodes[p]
-		if node.Reroll < 0 || (node.Reroll != 0 && p.Level() == level.World) {
+		if node.Reroll < 0 || (node.Reroll != 0 && p.Level() != level.Continent && p.Level() != level.Region) {
 			return errs.New(i18n.Text("the reroll of %q is not valid", string(p)))
 		}
 		if p.Placed() {
@@ -227,13 +227,23 @@ func (s *Spec) SetName(path Path, name string) {
 // settlement added to the region has.
 func (s *Spec) AddSettlement(region Path, placed Placed) Path {
 	node := s.Nodes[region]
-	number := 1
+	highest := 0
 	for i := range node.Settlements {
 		if n, err := strconv.Atoi(node.Settlements[i].ID[1:]); err == nil {
-			number = max(number, n+1)
+			highest = max(highest, n)
 		}
 	}
-	placed.ID = string(placedPrefix) + strconv.Itoa(number)
+	idFor := func(number int) string { return string(placedPrefix) + strconv.Itoa(number) }
+	if highest < math.MaxInt {
+		placed.ID = idFor(highest + 1)
+	} else {
+		// No number is left above the highest, so take the lowest that is free.
+		number := 1
+		for s.PlacedAt(region.Child(idFor(number))) != nil {
+			number++
+		}
+		placed.ID = idFor(number)
+	}
 	node.Settlements = append(slices.Clone(node.Settlements), placed)
 	s.SetNode(region, node)
 	return region.Child(placed.ID)

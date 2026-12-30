@@ -65,7 +65,7 @@ func biomeShader(m *gen.Map) shader {
 			total += weight
 		}
 		if total <= 0 {
-			// Every cell around the point is a lake, which the point is just outside of.
+			// The point is on the shore between lake and sea, with no cell of other land around it.
 			return lit(biomeColors[biome.Wetland], s.value(light))
 		}
 		c := color.RGBA{R: uint8(r/total + 0.5), G: uint8(g/total + 0.5), B: uint8(b/total + 0.5), A: 255}

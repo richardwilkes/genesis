@@ -15,6 +15,10 @@ import (
 	"github.com/richardwilkes/genesis/model/sphere"
 )
 
+// leastRadius is the least angle, in radians, that a view is framed for, which keeps the scale finite for a place that
+// has no size. It is smaller than any cell of a map.
+const leastRadius = 1e-6
+
 // View says which part of a projection's plane an image shows.
 type View struct {
 	// Projection maps the sphere onto the plane.
@@ -57,7 +61,7 @@ func Fit(projection Projection, width, height int) View {
 func Frame(center sphere.Vec3, radius float64, size int) View {
 	// A point at an angle from the center of the projection lies twice the sine of half that angle from the middle of
 	// the plane.
-	reach := 2 * math.Sin(min(radius, math.Pi)/2)
+	reach := 2 * math.Sin(min(max(radius, leastRadius), math.Pi)/2)
 	return View{
 		Projection: NewLambert(center),
 		Scale:      float64(size) / (2 * reach),
@@ -71,7 +75,7 @@ func Frame(center sphere.Vec3, radius float64, size int) View {
 func Globe(center sphere.Vec3, radius float64, size int) View {
 	return View{
 		Projection: NewOrthographic(center),
-		Scale:      float64(size) / (2 * math.Sin(min(radius, math.Pi/2))),
+		Scale:      float64(size) / (2 * math.Sin(min(max(radius, leastRadius), math.Pi/2))),
 		Width:      size,
 		Height:     size,
 	}

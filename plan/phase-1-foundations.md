@@ -55,6 +55,8 @@ Each task is one commit and includes the tests named for its package in the desi
 - `Mesh.Refine` does not yet say which parent cell each fine cell belongs to. Phase 4 needs that to tell a node's own
   cells from its halo; the nearest carried-over vertex can be handed down from the two ends of each new vertex's edge.
 - The spec holds `name` and `reroll` overrides. Settlement overrides wait for phase 5, which defines the settlement type
-  enum they need. A spec file with a member Genesis does not know is refused, as is a `reroll` on the world itself:
-  change the seed instead. A mesh level that is not given keeps its default distance from the level above it, and each
-  level must be one to four levels finer than the one above.
+  enum they need. A spec file with a member Genesis does not know is refused, as is a `reroll` on anything but a
+  continent or a region: for the world, change the seed instead. A mesh level that is not given keeps its default
+  distance from the level above it, and each level must be one to four levels finer than the one above. No continent's
+  map may be finer than level 11 and no region's than level 14, which bounds the memory a map takes, and a level that
+  is not given stops there: the finest world, of level 9, has its continents at 11 and its regions at 14.

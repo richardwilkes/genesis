@@ -40,9 +40,13 @@ func picture(t *testing.T, m *gen.Map, view *render.View, which render.Overlays)
 
 func TestOverlays(t *testing.T) {
 	m := smallWorld(t)
+	// The line of 30 degrees south passes close to the point opposite the center of this map, and so runs along the rim
+	// there. Only the graticule is checked on it.
+	rim := render.NewLambert(sphere.FromLatLon(29.4, 45))
 	for _, projection := range []render.Projection{
 		render.Equirectangular{},
 		render.NewLambert(sphere.FromLatLon(20, 30)),
+		rim,
 		render.NewOrthographic(sphere.FromLatLon(20, 30)),
 	} {
 		view := render.Fit(projection, 256, 256)
@@ -118,9 +122,11 @@ func TestOverlays(t *testing.T) {
 				},
 			},
 			{
-				// The coastline runs where land and water meet, so both lie within a couple of pixels of it. Near a
-				// pole a map of the world stretches an island into a sliver, which takes a fine search to find, and
-				// an island smaller than a pixel is found only at the cell in its middle.
+				// The coastline runs where land and water meet, so both lie within a couple of pixels of it. A map of
+				// the world stretches what is near a pole into a sliver, and a Lambert map what is near its rim, where
+				// the tip of a cape can be less than a tenth of a pixel wide. Only a fine search finds that, so one is
+				// made where a coarser one fails. An island smaller than a pixel is found only at the cell in its
+				// middle.
 				kind: overlay.Coastline,
 				expected: func(px, py int) bool {
 					var wet, dry, edge bool
@@ -128,31 +134,36 @@ func TestOverlays(t *testing.T) {
 						wet = wet || isWet
 						dry = dry || !isWet
 					}
-					for dy := -2.0; dy <= 2; dy += 0.25 {
-						for dx := -2.0; dx <= 2; dx += 0.25 {
-							x, y := view.Plane(float64(px)+0.5+dx, float64(py)+0.5+dy)
-							if wraps {
-								// The map carries on at its other edge.
-								x = math.Remainder(x, 2*math.Pi)
-							}
-							p, ok := projection.Inverse(x, y)
-							if !ok {
-								edge = true
-								continue
-							}
-							isWet, cells := water(p)
-							note(isWet)
-							for _, cell := range cells {
-								cx, cy, _ := projection.Forward(m.Mesh.Pos[cell])
-								cpx, cpy := view.Pixel(cx, cy)
-								across := math.Abs(cpx - float64(px) - 0.5)
+					for _, step := range []float64{0.25, 0.05} {
+						for dy := -2.0; dy <= 2; dy += step {
+							for dx := -2.0; dx <= 2; dx += step {
+								x, y := view.Plane(float64(px)+0.5+dx, float64(py)+0.5+dy)
 								if wraps {
-									across = min(across, float64(view.Width)-across)
+									// The map carries on at its other edge.
+									x = math.Remainder(x, 2*math.Pi)
 								}
-								if across < 2.5 && math.Abs(cpy-float64(py)-0.5) < 2.5 {
-									note(m.Elevation[cell] < 0 || m.Lake[cell] != gen.None)
+								p, ok := projection.Inverse(x, y)
+								if !ok {
+									edge = true
+									continue
+								}
+								isWet, cells := water(p)
+								note(isWet)
+								for _, cell := range cells {
+									cx, cy, _ := projection.Forward(m.Mesh.Pos[cell])
+									cpx, cpy := view.Pixel(cx, cy)
+									across := math.Abs(cpx - float64(px) - 0.5)
+									if wraps {
+										across = min(across, float64(view.Width)-across)
+									}
+									if across < 2.5 && math.Abs(cpy-float64(py)-0.5) < 2.5 {
+										note(m.Elevation[cell] < 0 || m.Lake[cell] != gen.None)
+									}
 								}
 							}
+						}
+						if wet && dry {
+							break
 						}
 					}
 					return wet && dry || hides && edge
@@ -179,6 +190,9 @@ func TestOverlays(t *testing.T) {
 				},
 			},
 		} {
+			if projection == rim && tc.kind != overlay.Graticule {
+				continue
+			}
 			drawn := picture(t, m, &view, render.NewOverlays(tc.kind))
 			changed := 0
 			for py := range view.Height {
@@ -277,9 +291,10 @@ func TestContinentOverlays(t *testing.T) {
 
 	// Each city is marked where it is, and nothing is drawn further from a city than its name reaches. On a map of so
 	// small a scale that the marks would crowd one another, a city too near a larger one is left out.
+	roomy := render.Frame(continent.Center, continent.Radius, 1024)
 	far := view
 	far.Scale /= 4
-	for _, shown := range []*render.View{&view, &far} {
+	for _, shown := range []*render.View{&roomy, &far} {
 		spots := make([][2]float64, len(m.Cities))
 		for i := range m.Cities {
 			x, y, ok := shown.Projection.Forward(m.Mesh.Pos[m.Cities[i].Cell])

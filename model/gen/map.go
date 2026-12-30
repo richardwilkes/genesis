@@ -62,13 +62,14 @@ type Map struct {
 	// AnnualPrecipitation holds the rain and snow that falls on each cell over the year, in millimeters of water.
 	AnnualPrecipitation []float64
 	// Downhill holds the cell that each cell's water runs to. It is None for a cell of the sea, for a cell of a lake
-	// other than the lake's outlet, and for a dry hollow that the little water that reaches it never leaves.
+	// other than the lake's outlet, for a dry hollow that the little water that reaches it never leaves, and for a cell
+	// of the land at the edge of the map whose way down lies beyond it.
 	Downhill []int32
 	// Flow holds how much water runs through each cell of the land, in cubic meters a second. For a lake's outlet that
 	// is what the lake spills, and it is 0 for the rest of the lake and for the sea.
 	Flow []float64
 	// Inflows holds the water that enters the map from beyond its edge, which is what the parent's map has running
-	// there, in the order of its cells. The world's map has none.
+	// there less what reaches it across this map, in the order of its cells. The world's map has none.
 	Inflows []Inflow
 	// Lake holds the index in Lakes of the lake each cell is part of, or None.
 	Lake []int32
@@ -85,7 +86,7 @@ type Map struct {
 	// Regions holds the regions of a continent, largest first. Only a continent's map has them.
 	Regions []Region
 	// Region holds the index in Regions of the region each cell of the continent's land belongs to, and None for the
-	// sea and for land that is another continent's.
+	// sea, for land that is another continent's and for land at the edge of the map, where cells are not whole.
 	Region []int32
 	// Cities holds the major cities of a continent, largest first. Only a continent's map has them.
 	Cities []City
@@ -93,6 +94,9 @@ type Map struct {
 	// the world, but the continent's regions are generated as if they were, so that removing a city leaves the towns
 	// and villages around it as they were.
 	Removed []City
+	// Replaced holds the names generated for a continent's regions and cities that the spec gives other names. Its
+	// regions' maps do not use them either, so that naming a region or a city changes no name there.
+	Replaced []string
 	// Settlements holds the places of a region where people live: its continent's cities that are in it, as they are
 	// numbered there, and then its towns and villages, largest first. Only a region's map has them.
 	Settlements []Settlement

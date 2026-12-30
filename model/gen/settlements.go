@@ -89,7 +89,8 @@ type Settlement struct {
 // settlements places the towns and villages of a region around its continent's cities, which keep their names and their
 // people. A place goes where the most people are within reach, and by preference on a river, a lake or the coast and on
 // level ground. The best site is taken first, and each one after it is the best of those far enough from the places
-// there already are. Each is smaller than the one before, and the smaller a place, the nearer to it another can be.
+// there already are. Each is meant to be smaller than the one before, though how much its size varies can make it
+// larger, and the smaller a place is meant to be, the nearer to it another can be.
 func settlements(ctx *StageCtx) error {
 	m := ctx.Map
 	parent := ctx.Parent
@@ -216,10 +217,11 @@ func settlements(ctx *StageCtx) error {
 	// places there are nor what they are called.
 	people := float64(region.Population)
 	first := settleFirst * math.Sqrt(people)
+	most := math.Inf(1)
 	numbered := 0
 	shapes := func(city *City) {
 		taken(site(city), float64(city.Population))
-		first = min(first, settleBelow*float64(city.Population))
+		most = min(most, settleBelow*float64(city.Population))
 		numbered++
 	}
 	added := ctx.Spec.Nodes[m.Path].Settlements
@@ -250,6 +252,7 @@ func settlements(ctx *StageCtx) error {
 		}
 	}
 
+	first = min(first, most)
 	vary := ctx.Seed.Derive("population")
 	var towns []Settlement
 	for k := 1; k <= settleMost; k++ {
@@ -269,7 +272,7 @@ func settlements(ctx *StageCtx) error {
 		cell := sites[pick]
 		taken(cell, size)
 		rnd := vary.DeriveN(mesh.IDs[cell]).Rand()
-		size *= 1 + settleVary*(2*rnd.Float64()-1)
+		size = min(size*(1+settleVary*(2*rnd.Float64()-1)), most)
 		one := Settlement{Cell: cell, City: None, Population: max(int(math.Round(size/10)), 1) * 10}
 		if one.Kind = settlement.Village; one.Population >= settleTown {
 			one.Kind = settlement.Town

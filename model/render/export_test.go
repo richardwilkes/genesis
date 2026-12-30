@@ -9,6 +9,12 @@
 
 package render
 
+import (
+	"time"
+
+	"github.com/richardwilkes/genesis/model/spec"
+)
+
 // This file gives the tests in package render_test access to what only they have a use for.
 
 // TraceBorders returns the lines along which the regions of a continent's map meet.
@@ -16,3 +22,21 @@ var TraceBorders = traceBorders
 
 // Hillshade returns how brightly each cell of a map is lit.
 var Hillshade = hillshade
+
+// PlainMessage returns the text that a failure of the render run mode is reported with.
+var PlainMessage = plainMessage
+
+// StageTimes returns how long each stage took, given the progress reported at the end of each second.
+func StageTimes(reports [][2]string) map[string]time.Duration {
+	var now time.Time
+	timer := stageTimer{started: now}
+	for _, report := range reports {
+		now = now.Add(time.Second)
+		timer.note(spec.Path(report[0]), report[1], now)
+	}
+	times := make(map[string]time.Duration, len(timer.stages))
+	for _, one := range timer.stages {
+		times[one.stage] = one.took
+	}
+	return times
+}

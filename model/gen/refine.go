@@ -167,8 +167,9 @@ func rings(mesh *sphere.Mesh, cells []int32, limit int) []int8 {
 	return ring
 }
 
-// drainPuddles raises to sea level the cells that the detail put below it without joining them to the sea. The sea is
-// what lies below sea level and reaches a cell that the parent has in the sea, or the edge of the map.
+// drainPuddles raises to sea level the cells below it that the detail did not join to the sea, or that a course has cut
+// off from it. The sea is what lies below sea level and reaches a cell that the parent has in the sea, or the edge of
+// the map.
 func drainPuddles(m *Map) {
 	mesh := m.Mesh
 	sea := make([]bool, len(mesh.Pos))

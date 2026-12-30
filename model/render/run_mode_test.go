@@ -11,15 +11,21 @@ package render_test
 
 import (
 	"bytes"
+	"errors"
+	"fmt"
 	"image/png"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/richardwilkes/genesis/model/gen"
 	"github.com/richardwilkes/genesis/model/render"
 	"github.com/richardwilkes/genesis/model/spec"
 	"github.com/richardwilkes/toolbox/v3/check"
+	"github.com/richardwilkes/toolbox/v3/errs"
+	"github.com/richardwilkes/toolbox/v3/i18n"
 )
 
 func TestRender(t *testing.T) {
@@ -44,6 +50,21 @@ func TestRender(t *testing.T) {
 	c.Contains(stats.String(), "plates:      5\n")
 	c.Contains(stats.String(), "tectonics:")
 
+	// All of the report but the keys of the stages can be translated.
+	const mark = "translated "
+	i18n.SetLocalizer(func(text string) string { return mark + text })
+	defer i18n.SetLocalizer(nil)
+	stats.Reset()
+	c.NoError(render.Render(&render.Options{Output: output, Node: "c1", Style: "biome", Size: 96, Stats: true},
+		[]string{file}, &stats))
+	i18n.SetLocalizer(nil)
+	inStages := false
+	for line := range strings.Lines(stats.String()) {
+		inStages = inStages && strings.HasPrefix(line, "  ")
+		c.True(inStages || strings.HasPrefix(line, mark), "%q is not translated", line)
+		inStages = inStages || strings.Contains(line, "generated:")
+	}
+
 	// A continent or a region is drawn in a square image.
 	for _, node := range []string{"c1", "c1/r1"} {
 		c.NoError(render.Render(&render.Options{Output: output, Node: node, Style: "biome", Size: 96}, []string{file}, &stats))
@@ -54,6 +75,17 @@ func TestRender(t *testing.T) {
 		c.Equal(96, config.Width, node)
 		c.Equal(96, config.Height, node)
 	}
+
+	// So is a continent of one cell, whose radius is 0: the picture shows it with the sea around it.
+	s.World.OceanFraction = new(0.999999)
+	speck := filepath.Join(dir, "speck"+spec.Extension)
+	c.NoError(s.Save(speck))
+	c.NoError(render.Render(&render.Options{Output: output, Node: "c1", Style: "biome", Size: 96}, []string{speck}, &stats))
+	data, err = os.ReadFile(output)
+	c.NoError(err)
+	img, err := png.Decode(bytes.NewReader(data))
+	c.NoError(err)
+	c.NotEqual(img.At(48, 48), img.At(0, 0))
 
 	for _, tc := range []struct {
 		name  string
@@ -75,5 +107,49 @@ func TestRender(t *testing.T) {
 		c.HasError(render.Render(&tc.opts, tc.files, &stats), tc.name)
 		_, err = os.Stat(tc.opts.Output)
 		c.True(os.IsNotExist(err), tc.name)
+	}
+}
+
+func TestStageTimes(t *testing.T) {
+	// The world is generated on the way to its continent, and each reports that it is done with an empty stage.
+	check.New(t).Equal(map[string]time.Duration{
+		"plates":   2 * time.Second,
+		"names":    2 * time.Second,
+		"c1 names": 2 * time.Second,
+	}, render.StageTimes([][2]string{
+		{"", "plates"},
+		{"", "names"},
+		{"", "names"},
+		{"", ""},
+		{"c1", "names"},
+		{"c1", ""},
+	}))
+}
+
+func TestPlainMessage(t *testing.T) {
+	for _, tc := range []struct {
+		err  error
+		name string
+		want string
+	}{
+		{
+			name: "causes",
+			err:  errs.NewWithCause("outer", errs.NewWithCause("middle", errors.New("inner"))),
+			want: "outer\n  middle\n  inner",
+		},
+		{
+			name: "wrapped cause",
+			err:  errs.NewWithCause("outer", errs.Wrap(errors.New("inner"))),
+			want: "outer\n  inner",
+		},
+		{
+			name: "cause that wraps another",
+			err:  errs.NewWithCause("outer", fmt.Errorf("middle: %w", errs.NewWithCause("inner", errors.New("last")))),
+			want: "outer\n  middle: inner\n  last",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			check.New(t).Equal(tc.want, render.PlainMessage(tc.err))
+		})
 	}
 }

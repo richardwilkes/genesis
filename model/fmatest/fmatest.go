@@ -19,7 +19,7 @@ import (
 	"testing"
 )
 
-var fused = regexp.MustCompile(`\((\S+:\d+)\)\s+FN?M(?:ADD|SUB)[SD]\b`)
+var fused = regexp.MustCompile(`\((.+:\d+)\)\s+FN?M(?:ADD|SUB)[SD]\b`)
 
 // Check compiles the package under test for arm64, where Go fuses a multiply into an add or subtract whenever the
 // source lets it, and fails the test if any such instruction was emitted. The cure is to round the product with an

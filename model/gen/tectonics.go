@@ -59,10 +59,12 @@ func tectonics(ctx *StageCtx) error {
 
 // plateOrigins picks the cells the plates grow from, keeping them apart so that no plate starts out hemmed in.
 func plateOrigins(mesh *sphere.Mesh, count int, rnd *seed.Rand) []int32 {
-	// Evenly spread, the origins would be about this far apart, as a straight line through the sphere.
+	// The least distance between two origins, as a straight line through the sphere, starts at a little over half of
+	// what it would be if they were evenly spread.
 	apart := 0.6 * math.Sqrt(4*math.Pi/float64(count))
 	origins := make([]int32, 0, count)
 	for len(origins) < count {
+		placed := false
 		for range 200 {
 			cell := int32(rnd.Intn(len(mesh.Pos)))
 			ok := true
@@ -74,11 +76,14 @@ func plateOrigins(mesh *sphere.Mesh, count int, rnd *seed.Rand) []int32 {
 			}
 			if ok {
 				origins = append(origins, cell)
+				placed = true
 				break
 			}
 		}
-		// Too crowded to place another: let them be closer.
-		apart *= 0.9
+		if !placed {
+			// Too crowded to place another: let them be closer.
+			apart *= 0.9
+		}
 	}
 	return origins
 }

@@ -15,6 +15,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"slices"
 	"strings"
@@ -99,15 +100,64 @@ func newRenderRunMode(flagSet *flag.FlagSet) runmode.Mode {
 func plainMessage(err error) string {
 	var lines []string
 	for err != nil {
-		detailed, ok := errors.AsType[*errs.Error](err)
-		if !ok {
-			lines = append(lines, err.Error())
-			break
+		text := err.Error()
+		var cause error
+		if detailed, ok := errors.AsType[*errs.Error](err); ok {
+			// The text of an error that wraps an errs.Error usually includes that one's, stack trace and all.
+			text = strings.Replace(text, detailed.Error(), detailed.Message(), 1)
+			if strings.Contains(text, detailed.Message()) {
+				cause = detailed.Unwrap()
+			} else {
+				cause = detailed
+			}
 		}
-		lines = append(lines, detailed.Message())
-		err = detailed.Unwrap()
+		// The message of an error made by errs.Wrap is that of its cause.
+		if len(lines) == 0 || lines[len(lines)-1] != text {
+			lines = append(lines, text)
+		}
+		err = cause
 	}
 	return strings.Join(lines, "\n  ")
+}
+
+// stageTime is how long a stage of the generation took.
+type stageTime struct {
+	stage string
+	took  time.Duration
+}
+
+// stageTimer works out how long each stage took from the progress the generation reports.
+type stageTimer struct {
+	started time.Time
+	stages  []stageTime
+	running bool // Whether the last of the stages has yet to end
+}
+
+// note takes in a report made at a time that a stage of a node is running, or that the node is done if stage is empty.
+func (s *stageTimer) note(path spec.Path, stage string, now time.Time) {
+	if stage != "" && path != spec.WorldPath {
+		stage = string(path) + " " + stage
+	}
+	if s.running {
+		last := &s.stages[len(s.stages)-1]
+		if last.stage == stage {
+			return
+		}
+		last.took = now.Sub(s.started)
+		s.started = now
+		s.running = false
+	}
+	if stage != "" {
+		s.stages = append(s.stages, stageTime{stage: stage})
+		s.running = true
+	}
+}
+
+// framedRadius returns the radius to frame a node with, given its own, its area and how many cells it has. A node's
+// radius reaches only to the middles of its cells, and so is 0 for a node of one cell, which is framed by the size of
+// that cell instead.
+func framedRadius(radius, area float64, cells int) float64 {
+	return max(radius, math.Sqrt(area/(math.Pi*float64(cells)))) * frameMargin
 }
 
 // Render generates the world of the spec file named in files, or of the seed in opts when there is none, and writes a
@@ -152,25 +202,10 @@ func Render(opts *Options, files []string, stats io.Writer) error {
 		s = spec.New(opts.Seed, gen.Version)
 	}
 
-	type timing struct {
-		stage string
-		took  time.Duration
-	}
-	var timings []timing
 	started := time.Now()
-	stageStarted := started
+	timer := stageTimer{started: started}
 	m, err := gen.NewAtlas(s).Node(context.Background(), node, func(path spec.Path, stage string, _ float64) {
-		if stage != "" && path != spec.WorldPath {
-			stage = string(path) + " " + stage
-		}
-		now := time.Now()
-		if len(timings) != 0 && timings[len(timings)-1].stage != stage {
-			timings[len(timings)-1].took = now.Sub(stageStarted)
-			stageStarted = now
-		}
-		if stage != "" && (len(timings) == 0 || timings[len(timings)-1].stage != stage) {
-			timings = append(timings, timing{stage: stage})
-		}
+		timer.note(path, stage, time.Now())
 	})
 	if err != nil {
 		return err
@@ -186,11 +221,13 @@ func Render(opts *Options, files []string, stats io.Writer) error {
 	switch node.Level() {
 	case level.Continent:
 		i := slices.IndexFunc(world.Continents, func(one gen.Continent) bool { return one.ID == node.ID() })
-		view = Frame(world.Continents[i].Center, world.Continents[i].Radius*frameMargin, opts.Size)
+		one := &world.Continents[i]
+		view = Frame(one.Center, framedRadius(one.Radius, one.Area, len(one.Cells)), opts.Size)
 	case level.Region:
 		regions := m.Parent.Regions
 		i := slices.IndexFunc(regions, func(one gen.Region) bool { return one.ID == node.ID() })
-		view = Frame(regions[i].Center, regions[i].Radius*frameMargin, opts.Size)
+		one := &regions[i]
+		view = Frame(one.Center, framedRadius(one.Radius, one.Area, len(one.Cells)), opts.Size)
 	default:
 	}
 	img, err := Picture(m, look, &view, which)
@@ -210,11 +247,12 @@ func Render(opts *Options, files []string, stats io.Writer) error {
 	}
 
 	if opts.Stats {
-		fmt.Fprintf(stats, "world:       %s\n", world.Name)
-		fmt.Fprintf(stats, "seed:        %q\n", s.Seed)
-		fmt.Fprintf(stats, "gen version: %d\n", gen.Version)
-		fmt.Fprintf(stats, "cells:       %d\n", len(world.Mesh.Pos))
-		fmt.Fprintf(stats, "plates:      %d\n", len(world.Plates))
+		line := func(text string) { fmt.Fprintln(stats, text) }
+		line(i18n.Text("world:       %s", world.Name))
+		line(i18n.Text("seed:        %q", s.Seed))
+		line(i18n.Text("gen version: %d", gen.Version))
+		line(i18n.Text("cells:       %d", len(world.Mesh.Pos)))
+		line(i18n.Text("plates:      %d", len(world.Plates)))
 		var total, sea float64
 		lowest := world.Elevation[0]
 		highest := world.Elevation[0]
@@ -226,8 +264,8 @@ func Render(opts *Options, files []string, stats io.Writer) error {
 			lowest = min(lowest, height)
 			highest = max(highest, height)
 		}
-		fmt.Fprintf(stats, "ocean:       %.1f%%\n", 100*sea/total)
-		fmt.Fprintf(stats, "elevation:   %.0f m to %.0f m\n", lowest, highest)
+		line(i18n.Text("ocean:       %.1f%%", 100*sea/total))
+		line(i18n.Text("elevation:   %.0f m to %.0f m", lowest, highest))
 		var landRain, seaRain, landWarmth float64
 		for i, height := range world.Elevation {
 			if height < 0 {
@@ -238,7 +276,7 @@ func Render(opts *Options, files []string, stats io.Writer) error {
 			}
 		}
 		if land := total - sea; land > 0 {
-			fmt.Fprintf(stats, "land:        %.1f °C, %.0f mm a year\n", landWarmth/land, landRain/land)
+			line(i18n.Text("land:        %.1f °C, %.0f mm a year", landWarmth/land, landRain/land))
 			var rains []float64
 			for i, height := range world.Elevation {
 				if height >= 0 {
@@ -246,11 +284,11 @@ func Render(opts *Options, files []string, stats io.Writer) error {
 				}
 			}
 			slices.Sort(rains)
-			fmt.Fprintf(stats, "land rain:   %.0f / %.0f / %.0f / %.0f / %.0f mm at the 10th / 25th / 50th / 75th / 90th percentile\n",
-				rains[len(rains)/10], rains[len(rains)/4], rains[len(rains)/2], rains[len(rains)*3/4], rains[len(rains)*9/10])
+			line(i18n.Text("land rain:   %.0f / %.0f / %.0f / %.0f / %.0f mm at the 10th / 25th / 50th / 75th / 90th percentile",
+				rains[len(rains)/10], rains[len(rains)/4], rains[len(rains)/2], rains[len(rains)*3/4], rains[len(rains)*9/10]))
 		}
 		if sea > 0 {
-			fmt.Fprintf(stats, "sea:         %.0f mm a year\n", seaRain/sea)
+			line(i18n.Text("sea:         %.0f mm a year", seaRain/sea))
 		}
 		land := total - sea
 		if land > 0 {
@@ -259,28 +297,32 @@ func Render(opts *Options, files []string, stats io.Writer) error {
 				shares[kind] += world.Mesh.Area[i]
 			}
 			for _, kind := range biome.Biomes[biome.Lake:] {
-				fmt.Fprintf(stats, "  %-26s %4.1f%% of the land\n", kind.Key()+":", 100*shares[kind]/land)
+				line(i18n.Text("  %-26s %4.1f%% of the land", kind.String()+":", 100*shares[kind]/land))
 			}
 		}
-		fmt.Fprintf(stats, "continents:  %d\n", len(world.Continents))
+		line(i18n.Text("continents:  %d", len(world.Continents)))
 		for i := range world.Continents {
 			one := &world.Continents[i]
-			fmt.Fprintf(stats, "  %-26s %4.1f%% of the land\n", one.ID+" "+one.Name+":", 100*one.Area/land)
+			line(i18n.Text("  %-26s %4.1f%% of the land", one.ID+" "+one.Name+":", 100*one.Area/land))
 		}
-		fmt.Fprintf(stats, "lakes:       %d\n", len(world.Lakes))
-		fmt.Fprintf(stats, "rivers:      %d\n", len(world.Rivers))
+		line(i18n.Text("lakes:       %d", len(world.Lakes)))
+		line(i18n.Text("rivers:      %d", len(world.Rivers)))
 		for i := range min(len(world.Rivers), 5) {
-			fmt.Fprintf(stats, "  %-26s %.0f m³/s\n", world.Rivers[i].Name+":", world.Rivers[i].Flow)
+			line(i18n.Text("  %-26s %.0f m³/s", world.Rivers[i].Name+":", world.Rivers[i].Flow))
 		}
 		if world != m {
-			fmt.Fprintf(stats, "%-12s %s %s\n", node.Level().Key()+":", node.ID(), m.Name)
-			fmt.Fprintf(stats, "  cells:     %d\n", len(m.Mesh.Pos))
+			if node.Level() == level.Continent {
+				line(i18n.Text("continent:   %s %s", node.ID(), m.Name))
+			} else {
+				line(i18n.Text("region:      %s %s", node.ID(), m.Name))
+			}
+			line(i18n.Text("  cells:     %d", len(m.Mesh.Pos)))
 		}
-		fmt.Fprintf(stats, "generated:   %v\n", generated.Round(time.Millisecond))
-		for _, one := range timings {
+		line(i18n.Text("generated:   %v", generated.Round(time.Millisecond)))
+		for _, one := range timer.stages {
 			fmt.Fprintf(stats, "  %-14s %v\n", one.stage+":", one.took.Round(time.Millisecond))
 		}
-		fmt.Fprintf(stats, "drawn:       %v (%d x %d)\n", drawn.Round(time.Millisecond), view.Width, view.Height)
+		line(i18n.Text("drawn:       %v (%d x %d)", drawn.Round(time.Millisecond), view.Width, view.Height))
 	}
 	return nil
 }

@@ -21,8 +21,7 @@ import (
 	"github.com/richardwilkes/genesis/model/sphere"
 	"github.com/richardwilkes/toolbox/v3/geom"
 	"github.com/richardwilkes/unison"
-	"github.com/richardwilkes/unison/enums/paintstyle"
-	"github.com/richardwilkes/unison/enums/patheffect"
+	"github.com/richardwilkes/unison/enums/strokecap"
 )
 
 // These sizes are in points, which are pixels on a display of ordinary density, and are for a map at placeScale or
@@ -99,18 +98,23 @@ func drawRegions(canvas *unison.Canvas, m *gen.Map, view *View) {
 		return
 	}
 	spots := newSpotter(view)
+	size, _ := placeSize(view)
+	image := geom.NewRect(0, 0, float32(view.Width), float32(view.Height))
 	path := unison.NewPath()
+	one := unison.NewPath()
 	var line []spot
 	for _, border := range regionBorders(m) {
-		line = spots.trace(path, border, line)
+		one.Reset()
+		line = spots.trace(one, border, line)
+		// Dashes take as long to make out of sight as in it, so a line that does not come into the image is left out.
+		if one.Bounds().Inset(geom.NewUniformInsets(-borderWidth * size)).Intersects(image) {
+			path.Path(one, false)
+		}
 	}
-	size, _ := placeSize(view)
-	dash := unison.NewPath()
-	dash.Rect(geom.NewRect(0, -borderWidth*size/2, borderDash*size, borderWidth*size))
-	paint := unison.NewPaint()
-	paint.SetStyle(paintstyle.Fill)
-	paint.SetColor(borderColor)
-	paint.SetPathEffect(unison.New1dPathPathEffect(dash, (borderDash+borderGap)*size, 0, patheffect.Rotate))
+	paint := strokePaint(borderColor, borderWidth*float64(size))
+	// A dash that is still being drawn where its line ends stops there. Rounded ends would reach past it.
+	paint.SetStrokeCap(strokecap.Butt)
+	paint.SetPathEffect(unison.NewDashPathEffect([]float32{borderDash * size, borderGap * size}, 0))
 	canvas.DrawPath(path, paint)
 }
 

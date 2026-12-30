@@ -166,9 +166,11 @@ backlog.
 - A region's water is pinned to its continent's in the same way, with courses kept for flows of 20 m³/s or more. A
   river counts from 60 m³/s and 3,000 km² drained on a continent's map, and from 5 m³/s and 200 km² on a region's.
 - Where a course starts at the edge of a map, on land that the map does not show, the water that the parent's map has
-  running there enters the map with it, and is recorded as one of the map's inflows. A river that rises beyond a
-  region therefore carries what it should within it. A river may also leave by the edge of the map, or end in a
-  hollow that the parent's map has as dry.
+  running there enters the map with it, less what a course within the map already brings there, and is recorded as one
+  of the map's inflows along with the area it has drained. A lake that the edge cuts is given what reaches it beyond
+  the edge, less what it loses to the air there, in the same way. A river that rises beyond a region therefore carries
+  what it should within it. A river may also leave by the edge of the map, or end in a hollow that the parent's map
+  has as dry.
 - Regions: each grows from one place over the land around it until it meets its neighbors, by distances that count high
   ground, climbs, lakes and the crossing of a large river as further than they are, so that the borders settle on
   ridges and rivers. The largest is `r1`. Islands too small for a region of their own join the nearest.
@@ -193,10 +195,12 @@ backlog.
 - Roads: two of a region's settlements are joined if no third lies between them, which is to say nearer than either
   to the point halfway. Each road takes the cheapest way over the land, by a search over the region's cells in which
   a slope, wetland or ice and the crossing of a river cost more than level ground, the sea and the lakes cannot be
-  crossed, and a cell that already has a road costs a third of what it would. The busiest links are laid first, so
-  the lesser roads join them. What two places have to do with each other, the product of their populations over the
-  road distance between them, is then sent the shortest way by road, and a road is a track, a road or a highway by
-  how much it carries, against the region's other roads.
+  crossed, and a cell that already has a road costs a third of what it would. A road may be no longer than 1.7 times
+  the straight line between its ends plus 12 km: where the cheapest way is longer, the road takes a shorter way that
+  costs more, and it is not built if there is none. The busiest links are laid first, so the lesser roads join them.
+  What two places have to do with each other, the product of their populations over the road distance between them,
+  is then sent the shortest way by road, and a road is a track, a road or a highway by how much it carries, against
+  the region's other roads.
 
 ## Rendering
 

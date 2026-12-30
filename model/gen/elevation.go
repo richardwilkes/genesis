@@ -45,6 +45,10 @@ const (
 	peakSqueezeRoom = 5000
 )
 
+// volcanoReach is how far from its middle a volcano raises the land, in widths of its cone. Beyond that it would add
+// less than a meter.
+const volcanoReach = 3
+
 // roleReach is how far from the boundary each role shapes the land, in kilometers.
 var roleReach = [roleCount]float64{1400, 900, 300, 600, 1500, 700}
 
@@ -258,14 +262,19 @@ func addHotspots(ctx *StageCtx) {
 func raiseVolcano(m *Map, at sphere.Vec3, height float64, rnd *seed.Rand) {
 	mesh := m.Mesh
 	width := (35 + 30*rnd.Float64()) / kmPerRadian
-	cell := mesh.Nearest(at, 0)
-	raise := func(i int32) {
-		d := mesh.Pos[i].Sub(at).Length() / width
-		m.Elevation[i] += height * math.Exp(-d*d)
-	}
-	raise(cell)
-	for _, neighbor := range mesh.Neighbors(cell) {
-		raise(neighbor)
+	// The search spreads out from the nearest cell, which is raised however far off it is.
+	cells := []int32{mesh.Nearest(at, 0)}
+	seen := map[int32]bool{cells[0]: true}
+	for i := 0; i < len(cells); i++ {
+		cell := cells[i]
+		d := mesh.Pos[cell].Sub(at).Length() / width
+		m.Elevation[cell] += height * math.Exp(-d*d)
+		for _, neighbor := range mesh.Neighbors(cell) {
+			if !seen[neighbor] && mesh.Pos[neighbor].Sub(at).Length() < volcanoReach*width {
+				seen[neighbor] = true
+				cells = append(cells, neighbor)
+			}
+		}
 	}
 }
 

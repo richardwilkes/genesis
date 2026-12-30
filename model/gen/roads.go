@@ -61,9 +61,10 @@ type Road struct {
 
 // roads joins each of a region's settlements to those around it. Two places are joined if no third lies between
 // them. Each road takes the cheapest way over the land, which keeps to level ground, goes around the sea and the
-// lakes, crosses rivers where it must and follows a road that is already there where it can. The busiest roads are
-// laid first, so that the lesser ones join them. A road is then a track, a road or a highway by how much of the
-// coming and going between all the region's places would use it, against the region's other roads.
+// lakes, crosses rivers where it must and follows a road that is already there where it can, unless that makes it too
+// long, when it takes a shorter way that costs more. The busiest roads are laid first, so that the lesser ones join
+// them. A road is then a track, a road or a highway by how much of the coming and going between all the region's places
+// would use it, against the region's other roads.
 func roads(ctx *StageCtx) error {
 	m := ctx.Map
 	mesh := m.Mesh
@@ -220,18 +221,41 @@ type roadRouter struct {
 	queue cellQueue
 }
 
-// route returns the cells of the cheapest way for a road from cell a to cell b and its length in kilometers, or nil
-// if there is no way that is not far longer than the straight line between them.
+// route returns the cells of the cheapest way for a road from cell a to cell b and its length in kilometers. If that is
+// far longer than the straight line between them, it returns a dearer way that is not, or nil if there is none.
 func (r *roadRouter) route(a, b int32) (cells []int32, length float64) {
+	straight := r.m.Mesh.Pos[a].AngleTo(r.m.Mesh.Pos[b]) * kmPerRadian
+	most := roadStray*straight + roadMargin
+	// The last of these finds the shortest way there is.
+	for _, haste := range []float64{0, 0.5, 0.75, 0.9, 1} {
+		cells, length = r.search(a, b, most, haste)
+		if cells == nil {
+			return nil, 0
+		}
+		if length <= most {
+			for _, cell := range cells {
+				r.worn[cell] = true
+			}
+			return cells, length
+		}
+	}
+	return nil, 0
+}
+
+// search returns the cells of the best way from cell a to cell b and its length in kilometers, or nil if there is none
+// that keeps to the cells through which a way of at most the given length could run. haste says what the best way is,
+// from 0 for the cheapest to 1 for the shortest.
+func (r *roadRouter) search(a, b int32, most, haste float64) (cells []int32, length float64) {
 	m := r.m
 	mesh := m.Mesh
 	goal := mesh.Pos[b]
 	straight := mesh.Pos[a].AngleTo(goal) * kmPerRadian
-	most := roadStray*straight + roadMargin
+	// The least that a kilometer can cost.
+	least := (1-haste)*roadWorn + haste
 	r.cost[a] = 0
 	r.touched = append(r.touched[:0], a)
 	r.queue.items = r.queue.items[:0]
-	r.queue.push(roadWorn*straight, a, 0)
+	r.queue.push(least*straight, a, 0)
 	for r.queue.len() > 0 {
 		item := r.queue.pop()
 		if item.cell == b {
@@ -241,7 +265,7 @@ func (r *roadRouter) route(a, b int32) (cells []int32, length float64) {
 		// as it was when the entry was made, so that the two agree to the last bit.
 		here := mesh.Pos[item.cell]
 		so := r.cost[item.cell]
-		if left := here.AngleTo(goal) * kmPerRadian; item.key > so+roadWorn*left {
+		if left := here.AngleTo(goal) * kmPerRadian; item.key > so+least*left {
 			continue
 		}
 		for _, next := range mesh.Neighbors(item.cell) {
@@ -265,13 +289,14 @@ func (r *roadRouter) route(a, b int32) (cells []int32, length float64) {
 			if r.worn[next] && r.worn[item.cell] {
 				step *= roadWorn
 			}
+			step = (1-haste)*step + haste*km
 			if cost := so + step; cost < r.cost[next] {
 				if math.IsInf(r.cost[next], 1) {
 					r.touched = append(r.touched, next)
 				}
 				r.cost[next] = cost
 				r.from[next] = item.cell
-				r.queue.push(cost+roadWorn*left, next, 0)
+				r.queue.push(cost+least*left, next, 0)
 			}
 		}
 	}
@@ -282,9 +307,6 @@ func (r *roadRouter) route(a, b int32) (cells []int32, length float64) {
 		}
 		cells = append(cells, a)
 		slices.Reverse(cells)
-		for _, cell := range cells {
-			r.worn[cell] = true
-		}
 	}
 	for _, cell := range r.touched {
 		r.cost[cell] = math.Inf(1)

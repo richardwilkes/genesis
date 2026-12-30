@@ -43,6 +43,10 @@ const (
 	contourSeamPieces = 16
 	// graticuleSpacing is the least distance, in pixels, between neighboring lines of the graticule.
 	graticuleSpacing = 90
+	// graticuleFlatness is how far, in pixels, the graticule may stray from where it belongs, and graticuleHalvings the
+	// most times that a degree of it is halved to keep it from doing so.
+	graticuleFlatness = 0.25
+	graticuleHalvings = 14
 )
 
 var (
@@ -149,6 +153,26 @@ func (s *spotter) spot(p sphere.Vec3) spot {
 // or when they lie on opposite sides of a seam in the projection, such as the date line on a map of the world.
 func (s *spotter) joined(a, b spot) bool {
 	return a.shown && b.shown && math.Abs(a.x-b.x) < s.halfWidth && math.Abs(a.y-b.y) < s.halfHeight
+}
+
+// inReach reports whether a line of latitude or longitude that starts at a spot that is shown may come into the image
+// within the given number of radians of longitude or latitude.
+func (s *spotter) inReach(from spot, radians float64) bool {
+	// Along such a line, the other projections cover no more of the plane than the longitude or latitude covered.
+	reach := radians
+	if _, ok := s.view.Projection.(*Lambert); ok {
+		// The map is stretched by at most one over the cosine of half the angle from its center. That cosine falls by
+		// no more than half the angle moved.
+		least := math.Sqrt(max(1-(from.x*from.x+from.y*from.y)/4, 0)) - radians/2
+		if least <= 0 {
+			return true
+		}
+		reach /= least
+	}
+	// The extra pixel leaves room for the width of the line.
+	reach = reach*s.view.Scale + 1
+	x, y := s.view.Pixel(from.x, from.y)
+	return x >= -reach && y >= -reach && x <= float64(s.view.Width)+reach && y <= float64(s.view.Height)+reach
 }
 
 // drawCoastline outlines the seas and the lakes, along the same lines that the base layer changes from land to water.
@@ -305,25 +329,47 @@ func drawGraticule(canvas *unison.Canvas, view *View) {
 	}
 	spots := newSpotter(view)
 	path := unison.NewPath()
-	line := func(count int, at func(i int) sphere.Vec3) {
-		previous := spot{}
-		for i := range count {
-			next := spots.spot(at(i))
-			switch {
-			case spots.joined(previous, next):
-				path.LineTo(next.at)
-			case next.shown:
-				path.MoveTo(next.at)
+	line := func(from, to int, at func(degrees float64) sphere.Vec3) {
+		drawing := false
+		// What is straight on the sphere may be curved on the map, and sharply so near the point opposite the center of
+		// a Lambert map, so each degree is halved until its pieces are as good as straight or are out of sight.
+		var piece func(start, end float64, a, b spot, halvings int)
+		piece = func(start, end float64, a, b spot, halvings int) {
+			if !a.shown || !b.shown || !spots.inReach(a, (end-start)*math.Pi/180) {
+				drawing = false
+				return
 			}
+			middle := (start + end) / 2
+			half := spots.spot(at(middle))
+			if spots.joined(a, b) && half.shown &&
+				math.Hypot(half.x-(a.x+b.x)/2, half.y-(a.y+b.y)/2)*view.Scale <= graticuleFlatness {
+				if !drawing {
+					path.MoveTo(a.at)
+				}
+				path.LineTo(b.at)
+				drawing = true
+				return
+			}
+			if halvings == 0 {
+				drawing = false
+				return
+			}
+			piece(start, middle, a, half, halvings-1)
+			piece(middle, end, half, b, halvings-1)
+		}
+		previous := spots.spot(at(float64(from)))
+		for i := from; i < to; i++ {
+			next := spots.spot(at(float64(i + 1)))
+			piece(float64(i), float64(i+1), previous, next, graticuleHalvings)
 			previous = next
 		}
 	}
 	for lat := -90 + step; lat < 90; lat += step {
-		line(361, func(i int) sphere.Vec3 { return sphere.FromLatLon(lat, float64(i-180)) })
+		line(-180, 180, func(lon float64) sphere.Vec3 { return sphere.FromLatLon(lat, lon) })
 	}
 	for lon := -180.0; lon < 180; lon += step {
 		// Stopping just short of the poles keeps each line on its own longitude all the way.
-		line(181, func(i int) sphere.Vec3 { return sphere.FromLatLon(min(max(float64(i-90), -89.999), 89.999), lon) })
+		line(-90, 90, func(lat float64) sphere.Vec3 { return sphere.FromLatLon(min(max(lat, -89.999), 89.999), lon) })
 	}
 	canvas.DrawPath(path, strokePaint(graticuleColor, 1))
 }

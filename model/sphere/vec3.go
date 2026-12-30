@@ -39,7 +39,11 @@ func (v Vec3) LatLon() (lat, lon float64) {
 	if v.X == 0 && v.Y == 0 {
 		return lat, 0
 	}
-	return lat, math.Atan2(v.Y, v.X) * degreesPerRadian
+	lon = math.Atan2(v.Y, v.X) * degreesPerRadian
+	if lon == -180 {
+		lon = 180
+	}
+	return lat, lon
 }
 
 // Add returns v + o.

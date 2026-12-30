@@ -171,6 +171,9 @@ func precipitation(ctx *StageCtx) error {
 		gain := perStep(evaporation)
 		blend := perStep(mixing)
 		for step := range carry + measure {
+			if err := ctx.Canceled(); err != nil {
+				return err
+			}
 			parallel(count, func(start, end int) {
 				for i := start; i < end; i++ {
 					neighbors := mesh.Neighbors(int32(i))

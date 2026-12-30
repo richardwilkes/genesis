@@ -41,6 +41,9 @@ type pins struct {
 	gate []int32
 	// lakes holds the parent's lakes that reach into the map. They are the map's first lakes, in this order.
 	lakes []pinnedLake
+	// bays holds, for the outlet of a lake that the edge of the map cuts into parts, a cell of each part that the
+	// outlet is not in. The lake joins them beyond the edge.
+	bays map[int32][]int32
 	// sinks holds the cells of the land that water does not leave: the bottoms of the parent's dry hollows, and the
 	// cells at the edge of the map whose way down lies beyond it.
 	sinks []int32
@@ -70,8 +73,8 @@ func lakeGate(lake int32) int32 {
 
 // pin works out what the parent's map settles about a map's water, and shapes the land to suit: a lake's cells are
 // leveled at its surface, and a course is cut down wherever the land along it would otherwise rise. The way that the
-// water of one of the parent's cells runs on is kept if it carries at least the given flow there. Where a course
-// starts at the edge of the map, the water that the parent's map has in it there is one of the map's Inflows.
+// water of one of the parent's cells runs on is kept if it carries at least the given flow there. The map's Inflows are
+// the water that reaches the start of a course at the edge of the map, or a lake that the edge cuts, from beyond it.
 func pin(ctx *StageCtx, course float64) *pins {
 	m := ctx.Map
 	parent := ctx.Parent
@@ -82,6 +85,7 @@ func pin(ctx *StageCtx, course float64) *pins {
 		gate:  make([]int32, count),
 		trunk: make([]int32, count),
 		river: make([]int32, count),
+		bays:  make(map[int32][]int32),
 	}
 	lakeOf := make([]int32, count)
 	for i := range count {
@@ -134,7 +138,7 @@ func pin(ctx *StageCtx, course float64) *pins {
 			}
 		}
 		for _, cell := range lake.cells {
-			m.Elevation[cell] = lake.level
+			m.setHeight(cell, lake.level)
 		}
 	}
 
@@ -170,22 +174,22 @@ func pin(ctx *StageCtx, course float64) *pins {
 			return
 		}
 		laid[a] = true
-		if !mesh.Complete(a) && lakeOf[a] == None {
-			m.Inflows = append(m.Inflows, Inflow{Cell: a, Flow: parent.Flow[source]})
-		}
 
-		// What leaves a lake starts at the last of the lake's cells along the way, and the way there is lake too.
+		// What leaves a lake starts at the last of the lake's cells along the way before any of another lake, and the
+		// way there is lake too.
 		start := 0
 		if own := lakeOf[a]; own != None {
 			for i, cell := range path {
 				if lakeOf[cell] == own {
 					start = i
+				} else if lakeOf[cell] != None {
+					break
 				}
 			}
-			for _, cell := range path[1:start] {
+			for _, cell := range path[:start] {
 				if lakeOf[cell] != own {
 					lakeOf[cell] = own
-					m.Elevation[cell] = p.lakes[own].level
+					m.setHeight(cell, p.lakes[own].level)
 					p.lakes[own].cells = append(p.lakes[own].cells, cell)
 				}
 			}
@@ -210,7 +214,7 @@ func pin(ctx *StageCtx, course float64) *pins {
 			cell := path[i]
 			if i > start {
 				height = min(max(m.Elevation[cell], bottom), height)
-				m.Elevation[cell] = height
+				m.setHeight(cell, height)
 			}
 			p.gate[cell] = path[i+1]
 			p.river[cell] = river
@@ -246,6 +250,10 @@ func pin(ctx *StageCtx, course float64) *pins {
 		}
 	}
 
+	// A course that crosses an inlet makes land there, which can cut the head of the inlet off from the sea.
+	drainPuddles(m)
+
+	seen := make([]bool, count)
 	for k := range p.lakes {
 		lake := &p.lakes[k]
 		slices.Sort(lake.cells)
@@ -257,7 +265,30 @@ func pin(ctx *StageCtx, course float64) *pins {
 				p.gate[cell] = lakeGate(int32(k))
 			}
 		}
+		spread := func(from int32) {
+			seen[from] = true
+			pending := []int32{from}
+			for len(pending) > 0 {
+				last := len(pending) - 1
+				cell := pending[last]
+				pending = pending[:last]
+				for _, neighbor := range mesh.Neighbors(cell) {
+					if lakeOf[neighbor] == int32(k) && !seen[neighbor] {
+						seen[neighbor] = true
+						pending = append(pending, neighbor)
+					}
+				}
+			}
+		}
+		spread(lake.outlet)
+		for _, cell := range lake.cells {
+			if !seen[cell] {
+				p.bays[lake.outlet] = append(p.bays[lake.outlet], cell)
+				spread(cell)
+			}
+		}
 	}
+	p.admit(ctx, lineage, laid, lakeOf)
 	slices.SortFunc(m.Inflows, func(a, b Inflow) int { return cmp.Compare(a.Cell, b.Cell) })
 	for i := range int32(count) {
 		if m.Elevation[i] < 0 || lakeOf[i] != None || p.gate[i] != None {
@@ -268,6 +299,89 @@ func pin(ctx *StageCtx, course float64) *pins {
 		}
 	}
 	return p
+}
+
+// admit works out the map's Inflows, given which of the cells carried over from the parent have had the course from
+// them laid, and the lake that each cell is in.
+func (p *pins) admit(ctx *StageCtx, lineage *sphere.Lineage, laid []bool, lakeOf []int32) {
+	m := ctx.Map
+	parent := ctx.Parent
+	mesh := m.Mesh
+	drained := landDrained(parent)
+
+	// A course from the edge has all that the parent's map has running there, but for what other courses bring.
+	for i, source := range mesh.Source {
+		a := int32(i)
+		if !laid[a] || mesh.Complete(a) || lakeOf[a] != None {
+			continue
+		}
+		inflow := Inflow{Cell: a, Flow: parent.Flow[source], Area: drained[source]}
+		for _, neighbor := range parent.Mesh.Neighbors(source) {
+			if parent.Downhill[neighbor] != source {
+				continue
+			}
+			if above := mesh.Carried(neighbor); above != sphere.NoVertex && laid[above] {
+				inflow.Flow -= parent.Flow[neighbor]
+				inflow.Area -= drained[neighbor]
+			}
+		}
+		inflow.Flow = max(inflow.Flow, 0)
+		inflow.Area = max(inflow.Area, 0)
+		m.Inflows = append(m.Inflows, inflow)
+	}
+
+	// shown holds the area of each of the parent's cells that is on the map.
+	shown := make([]float64, len(mesh.Source))
+	for i, corners := range lineage.Corners {
+		for k, corner := range corners {
+			if corner != sphere.NoVertex {
+				shown[corner] += lineage.Weights[i][k] * mesh.Area[i]
+			}
+		}
+	}
+	// A lake that spills has what the parent's map has reaching it other than across this map, and loses what the part
+	// of it beyond the edge gives up to the air.
+	for k := range p.lakes {
+		lake := &p.lakes[k]
+		if lake.outlet == None {
+			continue
+		}
+		inflow := Inflow{Cell: None}
+		for _, source := range parent.Lakes[lake.parent].Cells {
+			cell := mesh.Carried(source)
+			if cell == sphere.NoVertex || !mesh.Complete(cell) {
+				hidden := parent.Mesh.Area[source]
+				if cell != sphere.NoVertex {
+					hidden = max(hidden-shown[cell], 0)
+					if inflow.Cell == None {
+						inflow.Cell = cell
+					}
+				}
+				gain := parent.AnnualPrecipitation[source] - evaporationDemand(parent, int(source))
+				inflow.Flow += gain * hidden * flowPerRunoff
+				inflow.Area += hidden
+			}
+			for _, neighbor := range parent.Mesh.Neighbors(source) {
+				if parent.Downhill[neighbor] != source {
+					continue
+				}
+				if above := mesh.Carried(neighbor); above == sphere.NoVertex || (!laid[above] && !mesh.Complete(above)) {
+					inflow.Flow += parent.Flow[neighbor]
+					inflow.Area += drained[neighbor]
+				}
+			}
+		}
+		if inflow.Cell == None {
+			continue
+		}
+		for _, one := range parent.Inflows {
+			if parent.Lake[one.Cell] == lake.parent {
+				inflow.Flow += one.Flow
+				inflow.Area += one.Area
+			}
+		}
+		m.Inflows = append(m.Inflows, inflow)
+	}
 }
 
 // place tells a flood about the lakes and the sinks: it makes each lake a basin, returning the cells they spill from,
@@ -312,7 +426,7 @@ func (p *pins) open(m *Map) func(from, to int32) bool {
 func (l *pinnedLake) fill(m *Map, spilled, reach float64, drained []float64) {
 	for _, cell := range l.cells {
 		m.Lake[cell] = int32(len(m.Lakes))
-		m.Elevation[cell] = l.level
+		m.setHeight(cell, l.level)
 		if cell != l.outlet {
 			m.Downhill[cell] = None
 			m.Flow[cell] = 0

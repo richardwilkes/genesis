@@ -78,6 +78,15 @@ func TestFrame(t *testing.T) {
 	// A globe framed for more than the half of it that can be seen shows that half.
 	view := render.Globe(center, 3, 200)
 	check.New(t).Equal(100.0, view.Scale)
+
+	// A place with no size is not enlarged without limit.
+	for name, one := range map[string]render.View{
+		"map":   render.Frame(center, 0, 200),
+		"globe": render.Globe(center, 0, 200),
+	} {
+		x, y := one.Plane(0, 100)
+		check.New(t).True(x < 0 && x > -0.1 && y == 0, "the edge of the %s is at %v, %v", name, x, y)
+	}
 }
 
 func TestRaster(t *testing.T) {

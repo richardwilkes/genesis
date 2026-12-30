@@ -10,6 +10,7 @@
 package gen
 
 import (
+	"context"
 	"maps"
 	"math"
 	"slices"
@@ -18,6 +19,7 @@ import (
 
 	"github.com/richardwilkes/genesis/model/enums/biome"
 	"github.com/richardwilkes/genesis/model/enums/boundary"
+	"github.com/richardwilkes/genesis/model/seed"
 	"github.com/richardwilkes/genesis/model/spec"
 	"github.com/richardwilkes/genesis/model/sphere"
 	"github.com/richardwilkes/toolbox/v3/check"
@@ -112,6 +114,9 @@ func checkDrainage(t *testing.T, m *Map, leastFlow float64) {
 	}
 	for _, inflow := range m.Inflows {
 		runoff += inflow.Flow
+		if m.Lake[inflow.Cell] != None {
+			accounted += inflow.Flow
+		}
 	}
 	if math.Abs(accounted-runoff) > 1e-9*runoff {
 		t.Errorf("%v runs off the land but %v reaches the sea, a lake or a dry hollow", runoff, accounted)
@@ -167,6 +172,23 @@ func checkDrainage(t *testing.T, m *Map, leastFlow float64) {
 	}
 }
 
+// seaLevelWarmth is the temperature at sea level, in degrees Celsius, on the maps that tests make up.
+const seaLevelWarmth = 38
+
+// checkWarmth fails the test unless every cell of a map with the same warmth everywhere at sea level is as warm as its
+// height makes it, however its hollows were filled and its courses cut.
+func checkWarmth(t *testing.T, m *Map) {
+	t.Helper()
+	for i, height := range m.Elevation {
+		want := seaLevelWarmth - lapsePerMeter*max(height, 0)
+		for _, got := range []float64{m.MeanTemperature[i], m.Temperature[Winter][i], m.Temperature[Summer][i]} {
+			if math.Abs(got-want) > 1e-9 {
+				t.Fatalf("cell %d is at %v degrees, not the %v of its height", i, got, want)
+			}
+		}
+	}
+}
+
 // shareOf returns the share of the map's area taken up by the cells that match.
 func shareOf(m *Map, match func(cell int) bool) float64 {
 	var matched, total float64
@@ -199,6 +221,15 @@ func TestTectonics(t *testing.T) {
 			m := generateThrough(t, s, "tectonics")
 			mesh := m.Mesh
 			c.Equal(tc.plates, len(m.Plates))
+
+			// No two plates grow from places less than half as far apart as an even spread would put them.
+			least := 0.5 * math.Sqrt(4*math.Pi/float64(tc.plates))
+			for i := range m.Plates {
+				for k := range i {
+					apart := mesh.Pos[m.Plates[i].Origin].Sub(mesh.Pos[m.Plates[k].Origin]).Length()
+					c.True(apart >= least, "plates %d and %d start %v apart, not %v", k, i, apart, least)
+				}
+			}
 
 			// Every plate is one connected piece that holds the cell it grew from.
 			reached := make([]bool, len(mesh.Pos))
@@ -281,6 +312,28 @@ func TestElevation(t *testing.T) {
 				c.True(lowest < -6000 && lowest > -11000, "the lowest point is %v", lowest)
 			}
 		})
+	}
+}
+
+// TestVolcanoFineMesh checks that a volcano keeps its shape on a mesh with many cells across it, falling away gradually
+// to nothing rather than ending in a cliff.
+func TestVolcanoFineMesh(t *testing.T) {
+	const height = 5000.0
+	// One cell of a coarse mesh, divided into cells about 14 km apart.
+	world := sphere.NewIcosphere(4)
+	mesh := world.Refine([]int32{100}, 0, 5)
+	m := &Map{Mesh: mesh, Elevation: make([]float64, len(mesh.Pos))}
+	rnd := seed.New("volcano").Rand()
+	raiseVolcano(m, world.Pos[100], height, &rnd)
+	if peak := slices.Max(m.Elevation); peak < 0.9*height {
+		t.Fatalf("the peak is %v m high", peak)
+	}
+	for i, high := range m.Elevation {
+		for _, neighbor := range mesh.Neighbors(int32(i)) {
+			if low := m.Elevation[neighbor]; high-low > 0.4*height {
+				t.Fatalf("cell %d, at %v m, stands beside cell %d, at %v m", i, high, neighbor, low)
+			}
+		}
 	}
 }
 
@@ -484,7 +537,12 @@ func TestLakes(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c := check.New(t)
-			m := &Map{Mesh: mesh, Elevation: make([]float64, len(mesh.Pos)), AnnualPrecipitation: make([]float64, len(mesh.Pos))}
+			m := &Map{
+				Mesh:                mesh,
+				Elevation:           make([]float64, len(mesh.Pos)),
+				MeanTemperature:     make([]float64, len(mesh.Pos)),
+				AnnualPrecipitation: make([]float64, len(mesh.Pos)),
+			}
 			for season := range m.Temperature {
 				m.Temperature[season] = make([]float64, len(mesh.Pos))
 			}
@@ -498,12 +556,14 @@ func TestLakes(t *testing.T) {
 					m.Elevation[i] = 200 + 2000*(p.Z+0.5)
 				}
 				m.AnnualPrecipitation[i] = tc.rain
+				m.MeanTemperature[i] = seaLevelWarmth - lapsePerMeter*max(m.Elevation[i], 0)
 				for season := range m.Temperature {
-					m.Temperature[season][i] = 20
+					m.Temperature[season][i] = m.MeanTemperature[i]
 				}
 			}
 			c.NoError(hydrology(&StageCtx{Context: t.Context(), Map: m}))
 			checkDrainage(t, m, riverFlow)
+			checkWarmth(t, m)
 			if tc.lake == 0 {
 				c.Equal(0, len(m.Lakes))
 				return
@@ -521,6 +581,21 @@ func TestLakes(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestRiversRunSomewhere checks that a cell no water leaves ends the river that runs into it, but is not a river by
+// itself when only lesser streams do.
+func TestRiversRunSomewhere(t *testing.T) {
+	c := check.New(t)
+	// Two streams too small to be rivers meet in cell 2, and a river runs from cell 3 to cell 4.
+	m := &Map{
+		Elevation: []float64{20, 20, 10, 20, 10},
+		Lake:      []int32{None, None, None, None, None},
+		Downhill:  []int32{2, 2, None, 4, None},
+		Flow:      []float64{3, 3, 6, 7, 8},
+	}
+	rivers := traceRivers(m, func(cell int32) bool { return m.Flow[cell] > 5 }, nil)
+	c.Equal([]River{{Cells: []int32{3, 4}, Flow: 8, Into: None, Parent: None}}, rivers)
 }
 
 func TestBiomes(t *testing.T) {
@@ -710,4 +785,55 @@ func TestNames(t *testing.T) {
 	c.NotEqual(names(m, 0), names(rerolled, 0))
 	c.Equal(names(m, 1), names(rerolled, 1))
 	c.Equal(m.Name, rerolled.Name)
+}
+
+// cancelAfter is a context that is canceled once it has been asked this many times whether it is.
+type cancelAfter struct {
+	context.Context
+	asked int
+	after int
+}
+
+func (c *cancelAfter) Err() error {
+	c.asked++
+	if c.asked > c.after {
+		return context.Canceled
+	}
+	return nil
+}
+
+// TestCancellationDuringLongWork checks that the stages with the longest loops can be canceled in the middle of one,
+// not only once it is done.
+func TestCancellationDuringLongWork(t *testing.T) {
+	for _, tc := range []struct {
+		stage string
+		path  spec.Path
+		// done is the progress that the stage reports once the loop is done.
+		done float64
+	}{
+		{stage: "precipitation", path: spec.WorldPath, done: 1.0 / SeasonCount},
+		{stage: "regions", path: "c1", done: seatsDone},
+	} {
+		t.Run(tc.stage, func(t *testing.T) {
+			c := check.New(t)
+			var err error
+			var progress float64
+			cut := maps.Clone(pipelines)
+			stages := slices.Clone(pipelines[tc.path.Level()])
+			i := slices.IndexFunc(stages, func(one Stage) bool { return one.Name == tc.stage })
+			run := stages[i].Run
+			stages[i].Run = func(ctx *StageCtx) error {
+				canceled := *ctx
+				canceled.Context = &cancelAfter{Context: ctx.Context, after: 3}
+				canceled.report = func(fraction float64) { progress = fraction }
+				err = run(&canceled)
+				return nil
+			}
+			cut[tc.path.Level()] = stages[:i+1]
+			_, nodeErr := newAtlas(smallWorld("hydrology"), cut).Node(t.Context(), tc.path, nil)
+			c.NoError(nodeErr)
+			c.True(isCancellation(err), "the stage returned %v", err)
+			c.True(progress < tc.done, "the stage went on until %v of it was done", progress)
+		})
+	}
 }

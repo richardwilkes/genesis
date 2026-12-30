@@ -43,6 +43,8 @@ const (
 	regionRiverFlow = 1000
 	// regionRounds is how many times the places that regions grow from are moved to the middle of what grew.
 	regionRounds = 3
+	// seatsDone is how much of the stage's work is done once those places are found.
+	seatsDone = 0.3
 )
 
 // Region is a part of a continent, bounded by the sea and by the ridges and large rivers that part it from its
@@ -124,17 +126,17 @@ func regions(ctx *StageCtx) error {
 		own[i] = m.Elevation[i] >= 0 && (on == continent || on == None) && mesh.Complete(int32(i))
 	}
 
-	seats := regionSeats(ctx, parent, continent)
-	if err := ctx.Canceled(); err != nil {
+	seats, err := regionSeats(ctx, parent, continent)
+	if err != nil {
 		return err
 	}
-	ctx.Progress(0.3)
+	ctx.Progress(seatsDone)
 	seeds := make([]int32, len(seats))
 	for i, seat := range seats {
 		seeds[i] = mesh.Carried(seat)
 	}
 	m.Region = spread(mesh, seeds, func(cell int32) bool { return own[cell] }, regionCost(m, noise.New(ctx.Seed)))
-	if err := ctx.Canceled(); err != nil {
+	if err = ctx.Canceled(); err != nil {
 		return err
 	}
 	ctx.Progress(0.8)
@@ -262,8 +264,9 @@ func spread(mesh *sphere.Mesh, seeds []int32, within func(cell int32) bool, cost
 
 // regionSeats returns the cells of the world that a continent's regions grow from. Each stretch of the continent's
 // land that is large enough has as many as its area calls for. They start far apart from one another, the first at a
-// place drawn from the seed, and are then moved a few times to the middle of what grows from them.
-func regionSeats(ctx *StageCtx, world *Map, continent int32) []int32 {
+// place drawn from the seed, and are then moved a few times to the middle of what grows from them. The only error is
+// that of a canceled generation.
+func regionSeats(ctx *StageCtx, world *Map, continent int32) ([]int32, error) {
 	mesh := world.Mesh
 	cells := world.Continents[continent].Cells
 	rnd := ctx.Seed.Rand()
@@ -296,10 +299,12 @@ func regionSeats(ctx *StageCtx, world *Map, continent int32) []int32 {
 		pieces = append(pieces, members)
 	}
 	areas := make([]float64, len(pieces))
+	var total float64
 	for i, members := range pieces {
 		for _, cell := range members {
 			areas[i] += mesh.Area[cell] * kmPerRadian * kmPerRadian
 		}
+		total += areas[i]
 	}
 	order := make([]int, len(pieces))
 	for i := range order {
@@ -308,6 +313,7 @@ func regionSeats(ctx *StageCtx, world *Map, continent int32) []int32 {
 	slices.SortStableFunc(order, func(a, b int) int { return cmp.Compare(areas[b], areas[a]) })
 
 	var seats []int32
+	var before float64
 	for rank, i := range order {
 		members := pieces[i]
 		if rank > 0 && areas[i] < regionIsland*regionArea {
@@ -317,6 +323,10 @@ func regionSeats(ctx *StageCtx, world *Map, continent int32) []int32 {
 		wanted := max(int(areas[i]/regionArea+0.5), 1)
 		own := []int32{members[rnd.Intn(len(members))]}
 		for len(own) < min(wanted, len(members)) {
+			if err := ctx.Canceled(); err != nil {
+				return nil, err
+			}
+			ctx.Progress(seatsDone * (before + areas[i]*float64(len(own))/float64(wanted)) / total)
 			// The next goes where the going from those there are is longest.
 			distance := reach(mesh, own, within, cost)
 			best := None
@@ -333,6 +343,9 @@ func regionSeats(ctx *StageCtx, world *Map, continent int32) []int32 {
 			own = append(own, int32(best))
 		}
 		for range regionRounds {
+			if err := ctx.Canceled(); err != nil {
+				return nil, err
+			}
 			grown := spread(mesh, own, within, cost)
 			centers := make([]sphere.Vec3, len(own))
 			for _, cell := range members {
@@ -351,8 +364,9 @@ func regionSeats(ctx *StageCtx, world *Map, continent int32) []int32 {
 			}
 		}
 		seats = append(seats, own...)
+		before += areas[i]
 	}
-	return seats
+	return seats, ctx.Canceled()
 }
 
 // reach returns how far each cell is from the nearest of the given cells by the distances that cost gives between

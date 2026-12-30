@@ -19,6 +19,7 @@ import (
 	"github.com/richardwilkes/genesis/model/enums/level"
 	"github.com/richardwilkes/genesis/model/enums/road"
 	"github.com/richardwilkes/genesis/model/enums/settlement"
+	"github.com/richardwilkes/genesis/model/seed"
 	"github.com/richardwilkes/genesis/model/spec"
 	"github.com/richardwilkes/genesis/model/sphere"
 	"github.com/richardwilkes/toolbox/v3/check"
@@ -68,30 +69,7 @@ func TestRefine(t *testing.T) {
 			}
 			sameAtCarried(m)
 
-			// Whatever is below sea level is joined to the sea the parent has, or to the sea beyond the map.
-			sea := make([]bool, len(mesh.Pos))
-			var pending []int32
-			for i := range int32(len(mesh.Pos)) {
-				if m.Elevation[i] < 0 && (int(i) < len(mesh.Source) || !mesh.Complete(i)) {
-					sea[i] = true
-					pending = append(pending, i)
-				}
-			}
-			for len(pending) > 0 {
-				cell := pending[len(pending)-1]
-				pending = pending[:len(pending)-1]
-				for _, neighbor := range mesh.Neighbors(cell) {
-					if !sea[neighbor] && m.Elevation[neighbor] < 0 {
-						sea[neighbor] = true
-						pending = append(pending, neighbor)
-					}
-				}
-			}
-			for i, height := range m.Elevation {
-				if height < 0 && !sea[i] {
-					t.Fatalf("cell %d is below sea level and cut off from the sea", i)
-				}
-			}
+			checkSea(t, m)
 
 			// Generating the node afresh changes the detail and nothing of its parent.
 			s.SetNode(path, spec.Node{Reroll: 1})
@@ -103,6 +81,36 @@ func TestRefine(t *testing.T) {
 			_, err := NewAtlas(s).Node(t.Context(), path+"99", nil)
 			c.HasError(err)
 		})
+	}
+}
+
+// checkSea fails the test unless whatever is below sea level is joined to the sea the parent has, or to the sea beyond
+// the map.
+func checkSea(t *testing.T, m *Map) {
+	t.Helper()
+	mesh := m.Mesh
+	sea := make([]bool, len(mesh.Pos))
+	var pending []int32
+	for i := range int32(len(mesh.Pos)) {
+		if m.Elevation[i] < 0 && (int(i) < len(mesh.Source) || !mesh.Complete(i)) {
+			sea[i] = true
+			pending = append(pending, i)
+		}
+	}
+	for len(pending) > 0 {
+		cell := pending[len(pending)-1]
+		pending = pending[:len(pending)-1]
+		for _, neighbor := range mesh.Neighbors(cell) {
+			if !sea[neighbor] && m.Elevation[neighbor] < 0 {
+				sea[neighbor] = true
+				pending = append(pending, neighbor)
+			}
+		}
+	}
+	for i, height := range m.Elevation {
+		if height < 0 && !sea[i] {
+			t.Fatalf("cell %d is below sea level and cut off from the sea", i)
+		}
 	}
 }
 
@@ -212,6 +220,7 @@ func TestPinnedHydrology(t *testing.T) {
 			mesh := m.Mesh
 			// A course that the parent settles runs whatever it carries, so no flow is too small for a river here.
 			checkDrainage(t, m, 0)
+			checkSea(t, m)
 
 			// within reports whether all of the given cells of the parent are whole in the map.
 			within := func(cells []int32) bool {
@@ -296,15 +305,27 @@ func TestPinnedHydrology(t *testing.T) {
 				}
 			}
 
-			// The water that the parent has running onto the map from land beyond its edge runs on from there.
+			// The water that the parent has running onto the map from land beyond its edge runs on from there, or reaches
+			// a lake that spills. It is a river at once if it carries enough and has drained enough land.
+			least := pinnings[path.Level()].rivers
 			for _, inflow := range m.Inflows {
 				cell := inflow.Cell
+				if on := m.Lake[cell]; on != None {
+					c.True(!mesh.Complete(cell) && m.Lakes[on].Parent != None && m.Lakes[on].Outlet != None,
+						"water enters lake %d at cell %d", on, cell)
+					continue
+				}
 				if mesh.Complete(cell) || m.Elevation[cell] < 0 || m.Downhill[cell] == None {
 					t.Fatalf("water enters the map at cell %d, which is not on its edge with a way on", cell)
 				}
-				c.Equal(parent.Flow[mesh.Source[cell]], inflow.Flow, "at cell %d", cell)
+				c.True(inflow.Flow <= parent.Flow[mesh.Source[cell]], "%v enters at cell %d, where the parent has %v",
+					inflow.Flow, cell, parent.Flow[mesh.Source[cell]])
 				c.True(m.Flow[cell] >= inflow.Flow, "cell %d carries %v of the %v that enters there", cell, m.Flow[cell],
 					inflow.Flow)
+				if inflow.Flow >= least.flow && inflow.Area*kmPerRadian*kmPerRadian >= least.basin {
+					c.True(slices.ContainsFunc(m.Rivers, func(river River) bool { return slices.Contains(river.Cells, cell) }),
+						"no river runs from where %v enters at cell %d", inflow.Flow, cell)
+				}
 			}
 			if path.Level() == level.Region {
 				c.True(len(m.Inflows) > 0, "no water enters the region")
@@ -608,6 +629,28 @@ func TestSettlements(t *testing.T) {
 	share := shareOf(m, func(cell int) bool { return inside(cell) && byWater(cell) }) / shareOf(m, inside)
 	watered /= float64(len(m.Settlements))
 	c.True(watered > 1.5*share, "%v of the settlements are by water, and %v of the land", watered, share)
+
+	// Nor does a town outgrow the smallest city when that is so small that it limits the size of the towns, whatever is
+	// drawn for them.
+	capped := *continent
+	capped.Cities = slices.Clone(continent.Cities)
+	smallest /= 2
+	capped.Cities[region.Cities[len(region.Cities)-1]].Population = smallest
+	for i := range 20 {
+		again := *m
+		again.Settlements = nil
+		again.Dropped = nil
+		c.NoError(settlements(&StageCtx{
+			Context: t.Context(),
+			Spec:    smallWorld("hydrology"),
+			Map:     &again,
+			Parent:  &capped,
+			Seed:    seed.New("sizes").DeriveN(uint64(i)),
+		}))
+		largest := again.Settlements[cities].Population
+		c.True(float64(largest) <= settleBelow*float64(smallest)+5, "with draw %d the largest town has %d people and the "+
+			"smallest city %d", i, largest, smallest)
+	}
 }
 
 // TestSettlementOverrides checks that the spec can remove a city, a town and a village and add ones of its own, and
@@ -823,6 +866,8 @@ func TestRoads(t *testing.T) {
 		}
 		c.True(math.Abs(along-one.Length) < 1e-6 && along >= km(one.Cells[0], one.Cells[last])-1e-6,
 			"road %d is %v km long and says %v", i, along, one.Length)
+		limit := roadStray*km(one.Cells[0], one.Cells[last]) + roadMargin
+		c.True(one.Length <= limit, "road %d is %v km long, where %v is allowed", i, one.Length, limit)
 		joined[one.From] = append(joined[one.From], one.To)
 		joined[one.To] = append(joined[one.To], one.From)
 		busiest = max(busiest, one.Kind)
@@ -862,9 +907,8 @@ func TestRoads(t *testing.T) {
 	c.True(float64(shared) > 0.1*float64(len(uses)), "%d of the %d cells with a road have more than one", shared, len(uses))
 }
 
-// TestRoadsGoAround checks that a road goes around a hill that stands in its way rather than over it.
-func TestRoadsGoAround(t *testing.T) {
-	c := check.New(t)
+// levelLand returns a map that is level grassland all over, and a router for the roads across it.
+func levelLand() (*Map, *roadRouter) {
 	mesh := sphere.NewIcosphere(5)
 	count := len(mesh.Pos)
 	m := &Map{
@@ -874,18 +918,24 @@ func TestRoadsGoAround(t *testing.T) {
 		Lake:      make([]int32, count),
 		Biome:     make([]biome.Biome, count),
 	}
-	for i := range m.Lake {
+	router := &roadRouter{m: m, cost: make([]float64, count), from: make([]int32, count), worn: make([]bool, count)}
+	for i := range count {
 		m.Lake[i] = None
 		m.Biome[i] = biome.Grassland
+		router.cost[i] = math.Inf(1)
 	}
+	return m, router
+}
+
+// TestRoadsGoAround checks that a road goes around a hill that stands in its way rather than over it.
+func TestRoadsGoAround(t *testing.T) {
+	c := check.New(t)
+	m, router := levelLand()
 	route := func() []int32 {
-		router := &roadRouter{m: m, cost: make([]float64, count), from: make([]int32, count), worn: make([]bool, count)}
-		for i := range router.cost {
-			router.cost[i] = math.Inf(1)
-		}
+		clear(router.worn)
 		// The road runs from one cell to another eight steps away.
 		const from = 100
-		cells, _ := router.route(from, int32(slices.Index(rings(mesh, []int32{from}, 8), 8)))
+		cells, _ := router.route(from, int32(slices.Index(rings(m.Mesh, []int32{from}, 8), 8)))
 		return cells
 	}
 	flat := route()
@@ -899,6 +949,33 @@ func TestRoadsGoAround(t *testing.T) {
 	for _, cell := range hill {
 		c.False(slices.Contains(around, cell), "the road goes over the hill at cell %d", cell)
 	}
+}
+
+// TestRoadsKeepToLimit checks that where following the roads there are would make a road longer than one may be, it is
+// built the shorter way instead.
+func TestRoadsKeepToLimit(t *testing.T) {
+	c := check.New(t)
+	m, router := levelLand()
+	mesh := m.Mesh
+	const from = 100
+	to := int32(slices.Index(rings(mesh, []int32{from}, 8), 8))
+	ahead := mesh.Pos[to].Sub(mesh.Pos[from])
+	aside := mesh.Pos[from].Cross(ahead)
+	near := func(along, across float64) int32 {
+		return mesh.Nearest(mesh.Pos[from].Add(ahead.Scale(along)).Add(aside.Scale(across)).Normalize(), from)
+	}
+	// Three roads wind from the one place to the other, first far to one side and then far to the other.
+	stops := []int32{from, near(0.25, 0.4), near(0.75, -0.4), to}
+	var winding float64
+	for i, stop := range stops[1:] {
+		_, length := router.route(stops[i], stop)
+		winding += length
+	}
+	limit := roadStray*mesh.Pos[from].AngleTo(mesh.Pos[to])*kmPerRadian + roadMargin
+	c.True(winding > limit, "the winding way is only %v km long", winding)
+	cells, length := router.route(from, to)
+	c.True(len(cells) != 0, "no road is built")
+	c.True(length <= limit, "the road is %v km long, where %v is allowed", length, limit)
 }
 
 func TestRegionNames(t *testing.T) {

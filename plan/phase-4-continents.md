@@ -136,7 +136,7 @@ Each task is one commit. Tests are written with the stage they belong to.
 - The two new overlays, regions and cities, are on unless turned off, both in the app and for `-render`. A settings
   file from before them lists the overlays it had on, so there they start off.
 - A border is drawn through the middles of the edges between cells of different regions, with its corners rounded
-  off, as dashes. unison has no dashed lines, so each dash is a small rectangle stamped along the line.
+  off, as dashes. The line is stroked with a dash effect and butt ends, so that a dash stops where the border does.
 - Borders, marks and names keep their size in points up to the scale at which a continent about fills a window, and
   grow slowly beyond it as the coastline and the rivers do. `render.View` gained the display's density for that,
   which the app fills in. A picture drawn for a file has a density of 1.

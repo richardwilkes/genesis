@@ -50,7 +50,7 @@ type nodePlace struct {
 // generates the map it shows and closes it when it is itself closed. A continent's tab shows the continent's map, and
 // the world's until that is ready. A region's tab shows the region's map, and its continent's until that is ready.
 // Beside its own map it shows those of the other continents, or of the other regions of its continent, that are in
-// view, if its view is set to and limitRegions has room for them.
+// view, if its view is set to and limitRegions has room for them, and its status says while any of them is on its way.
 type NodeDockable struct {
 	unison.Panel
 	world   *WorldDockable
@@ -199,13 +199,8 @@ func (d *NodeDockable) showNeighbors() {
 // between them, and returns what they are then taken to take. One more is taken to need what the map of the tab's
 // own node does. Only one map that is to be shown beside another is generated at a time in a world.
 func (d *NodeDockable) askNeighbor(total int64) int64 {
-	if len(d.beside) == 0 {
+	if len(d.beside) == 0 || d.world.generatingBeside() {
 		return total
-	}
-	for _, node := range d.world.nodes {
-		if node.beside && node.generator.current != nil {
-			return total
-		}
 	}
 	room := d.world.atlas.Size(d.path)
 	for _, path := range d.beside {
@@ -219,6 +214,46 @@ func (d *NodeDockable) askNeighbor(total int64) int64 {
 		return total + room
 	}
 	return total
+}
+
+// neighborProgress returns how much there is of the maps of the nodes that inView last gave the tab, from 0 to 1,
+// counting what is done of one that is being generated and leaving out one whose generation was stopped. ok is false
+// if none of them is on its way. One is while it is being generated, and one that has yet to be asked for is while
+// the world is generating another map to be shown beside one, which is what it waits for.
+func (d *NodeDockable) neighborProgress() (fraction float64, ok bool) {
+	count := 0
+	queued := false
+	for _, path := range d.beside {
+		switch node := d.world.nodes[path]; {
+		case node == nil:
+			queued = true
+		case node.generator.current != nil:
+			fraction += node.fraction
+			ok = true
+		case node.m != nil:
+			fraction++
+		default:
+			continue
+		}
+		count++
+	}
+	if !ok && (!queued || !d.world.generatingBeside()) {
+		return 0, false
+	}
+	return fraction / float64(count), true
+}
+
+// showNeighborProgress has the tab's status show that maps to be shown beside the tab's own are on their way, while
+// any is, and nothing otherwise. It leaves the status alone while that has the tab's own map to tell of.
+func (d *NodeDockable) showNeighborProgress() {
+	if node := d.world.nodes[d.path]; node != nil && (node.generator.current != nil || node.stopped != "") {
+		return
+	}
+	if fraction, ok := d.neighborProgress(); ok {
+		d.status.showNeighbors(fraction)
+	} else {
+		d.status.clear()
+	}
 }
 
 // World implements MapDockable.

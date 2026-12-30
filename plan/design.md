@@ -351,7 +351,9 @@ One workspace window, as in `../gcs/ux/workspace.go`: a navigator, a document do
   and the nearest to the middle of the view first, or reads them from the cache. They count against the limit above:
   none is asked for unless there is room for one more the size of the tab's own, and they are let go before the map
   of any region with a tab, those that no tab in front has in view first. One that no open tab has in view any
-  longer is let go at once, and so is one that a change to the spec bears on, to be asked for again.
+  longer is let go at once, and so is one that a change to the spec bears on, to be asked for again. While any is on
+  its way, the row under the tab's map says so, unless it has the tab's own map to tell of, with a bar for how much
+  there is of the maps of all the nodes in view. It has no button to cancel them, since the toggle does that.
 
 ## Reuse
 

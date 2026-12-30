@@ -328,6 +328,8 @@ type nodeMap struct {
 	// shown is what Workspace.shown was when the node's tab was last found to be in front, or a tab that has its map
 	// beside its own in view.
 	shown int
+	// fraction is how much of the generation that is running is done, from 0 to 1.
+	fraction float64
 	// beside is true while the map is wanted only to be shown beside that of another node.
 	beside bool
 }
@@ -358,23 +360,25 @@ func (d *WorldDockable) addNode(path spec.Path, beside bool) {
 	if d.nodes == nil {
 		d.nodes = make(map[spec.Path]*nodeMap)
 	}
-	d.nodes[path] = &nodeMap{
-		generator: generator{
-			post: unison.InvokeTask,
-			progress: func(stage string, fraction float64) {
-				d.eachTabOf(path, func(tab *NodeDockable) { tab.status.showProgress(stage, fraction) })
-			},
-			done: func(m *gen.Map, err error) { d.nodeGenerated(path, m, err) },
-		},
+	node := &nodeMap{
 		// A map is wanted for a tab that is in front, or is about to be.
 		shown:  Workspace.shown,
 		beside: beside,
 	}
+	node.generator = generator{
+		post: unison.InvokeTask,
+		progress: func(stage string, fraction float64) {
+			node.fraction = fraction
+			d.showStatus(path, func(tab *NodeDockable) { tab.status.showProgress(stage, fraction) })
+		},
+		done: func(m *gen.Map, err error) { d.nodeGenerated(path, m, err) },
+	}
+	d.nodes[path] = node
 	d.generateNode(path)
 }
 
 // dropNode has the world let go of the map of one of its nodes and no longer keep it generated. The tabs that show
-// the map beside their own no longer do.
+// the map beside their own no longer do, nor wait for it.
 func (d *WorldDockable) dropNode(path spec.Path) {
 	if node := d.nodes[path]; node != nil {
 		node.generator.cancel()
@@ -383,6 +387,7 @@ func (d *WorldDockable) dropNode(path spec.Path) {
 		for _, tab := range d.nodeTabs() {
 			if tab.path.Parent() == path.Parent() {
 				tab.showNeighbors()
+				tab.showNeighborProgress()
 			}
 		}
 	}
@@ -413,7 +418,8 @@ func (d *WorldDockable) generateNode(path spec.Path) {
 		return atlas.Node(ctx, path, progress)
 	})
 	if !running {
-		d.eachTabOf(path, d.showNodeStatus)
+		node.fraction = 0
+		d.showStatus(path, d.showNodeStatus)
 	}
 }
 
@@ -440,7 +446,7 @@ func (d *WorldDockable) cancelNode(path spec.Path, reason string) {
 		if (other == path || other.Parent() == path) && node.generator.current != nil {
 			node.generator.cancel()
 			node.stopped = reason
-			d.eachTabOf(other, d.showNodeStatus)
+			d.showStatus(other, d.showNodeStatus)
 		}
 	}
 }
@@ -450,14 +456,14 @@ func (d *WorldDockable) nodeGenerated(path spec.Path, m *gen.Map, err error) {
 	if err != nil {
 		errs.Log(errs.NewWithCause("unable to generate the map", err), "node", string(path))
 		node.stopped = i18n.Text("The map could not be generated")
-		d.eachTabOf(path, d.showNodeStatus)
+		d.showStatus(path, d.showNodeStatus)
 		return
 	}
 	node.m = m
 	if path.Level() == level.Region || node.beside {
 		node.size = d.atlas.Size(path)
 	}
-	d.eachTabOf(path, d.showNodeStatus)
+	d.showStatus(path, d.showNodeStatus)
 	// The tab of a region frames what its continent's map says is the region, and the tab of a node may show the map
 	// beside its own.
 	d.updateTabs(func(tab *NodeDockable) bool {
@@ -466,7 +472,8 @@ func (d *WorldDockable) nodeGenerated(path spec.Path, m *gen.Map, err error) {
 	documentsChanged()
 }
 
-// showNodeStatus has a node's tab show how the generation of its map is going.
+// showNodeStatus has a node's tab show how the generation of its map is going, and failing that how the maps that it
+// is to show beside its own are coming on.
 func (d *WorldDockable) showNodeStatus(tab *NodeDockable) {
 	switch node := d.nodes[tab.path]; {
 	case node != nil && node.generator.current != nil:
@@ -474,8 +481,31 @@ func (d *WorldDockable) showNodeStatus(tab *NodeDockable) {
 	case node != nil && node.stopped != "":
 		tab.status.showStopped(node.stopped)
 	default:
-		tab.status.clear()
+		tab.showNeighborProgress()
 	}
+}
+
+// showStatus calls own with each of the tabs for the node at path, which is to show how the generation of the node's
+// map is going, and has the tabs that may show that map beside their own show how theirs are coming on.
+func (d *WorldDockable) showStatus(path spec.Path, own func(tab *NodeDockable)) {
+	for _, tab := range d.nodeTabs() {
+		switch {
+		case tab.path == path:
+			own(tab)
+		case tab.path.Parent() == path.Parent():
+			tab.showNeighborProgress()
+		}
+	}
+}
+
+// generatingBeside returns true while a map that is wanted only to be shown beside another is being generated.
+func (d *WorldDockable) generatingBeside() bool {
+	for _, node := range d.nodes {
+		if node.beside && node.generator.current != nil {
+			return true
+		}
+	}
+	return false
 }
 
 // eachTabOf calls f with each of the tabs for the node at path.

@@ -788,11 +788,11 @@ func TestRegionsOverTheLimitAreLetGo(t *testing.T) {
 }
 
 // TestNeighborsAreShownWithinTheLimit pins that a region's tab shows the maps of the regions beside it that are in
-// view, and of no others, once its Neighbors box is checked, which is saved, that those maps are let go when there is
-// room for the region's own alone, whether its tab is in front or not, that nothing then keeps one from being freed
-// and none is asked for, that they come back when there is room again, that none is shown that the view has too small
-// to make anything of, that those that zooming out brings into view are shown too, and that none is shown or kept once
-// the box is unchecked.
+// view, and of no others, once its Neighbors box is checked, which is saved, that it says how many of them there are
+// for as long as one is on its way, that those maps are let go when there is room for the region's own alone, whether
+// its tab is in front or not, that nothing then keeps one from being freed and none is asked for, that they come back
+// when there is room again, that none is shown that the view has too small to make anything of, that those that
+// zooming out brings into view are shown too, and that none is shown or kept once the box is unchecked.
 func TestNeighborsAreShownWithinTheLimit(t *testing.T) {
 	// The limits are changed on the UI thread, and put back once the session has ended.
 	uxtest.Swap(t, ux.RegionLimit, *ux.RegionLimit)
@@ -859,6 +859,51 @@ func TestNeighborsAreShownWithinTheLimit(t *testing.T) {
 	}
 	s.True(len(around) < len(continent.Regions)-1, "every region of the continent is shown, in view or not")
 	s.True(onUI(s, func() bool { return settings.Global().MapNeighbors }), "the choice is not saved")
+
+	// waiting returns how full the bar is that the tab shows while maps to be shown beside its own are on their way,
+	// or -1 if it shows no such thing. It is for the UI thread.
+	waiting := func() float32 {
+		bars := uxtest.PanelsOfType[*unison.ProgressBar](tab)
+		if len(bars) != 1 || !slices.ContainsFunc(uxtest.PanelsOfType[*unison.Label](tab), func(l *unison.Label) bool {
+			return l.String() == "Generating the neighbors…"
+		}) {
+			return -1
+		}
+		return bars[0].Current()
+	}
+	// With room for all but one of them, none is on its way. Once there is room for that one too, the tab says how
+	// many of them there are, with no button to cancel, until none is in view or all of them are there.
+	s.Equal(float32(-1), onUI(s, waiting))
+	s.True(s.Do(func() {
+		*ux.RegionLimit = world.NodeSize(regionPath)
+		for _, path := range around[1:] {
+			*ux.RegionLimit += world.NodeSize(path)
+		}
+		ux.LimitRegions()
+	}))
+	s.Equal(around[1:], beside())
+	s.Equal(float32(-1), onUI(s, waiting))
+	var bar, unseen float32
+	var cancel bool
+	s.True(s.Do(func() {
+		*ux.RegionLimit = math.MaxInt64
+		ux.LimitRegions()
+		bar = waiting()
+		cancel = slices.ContainsFunc(uxtest.PanelsOfType[*unison.Button](tab), func(b *unison.Button) bool {
+			return b.Text.String() == "Cancel"
+		})
+		width := *ux.NeighborWidth
+		*ux.NeighborWidth = 1e9
+		ux.LimitRegions()
+		unseen = waiting()
+		*ux.NeighborWidth = width
+		ux.LimitRegions()
+	}))
+	s.Equal(float32(float64(len(around)-1)/float64(len(around))), bar)
+	s.False(cancel, "the maps of the neighbors have a button to cancel them")
+	s.Equal(float32(-1), unseen)
+	s.Equal(around, shown())
+	s.Equal(float32(-1), onUI(s, waiting))
 
 	// With room for the region's map alone and its tab behind another, the maps beside it go and its own stays.
 	first := onUI(s, func() weak.Pointer[gen.Map] { return weak.Make(world.NodeMap(around[0])) })

@@ -35,7 +35,7 @@ var regionLimit = max(int64(memory.Physical()/2), minRegionLimit)
 // had in view when it was last in front. Those that are left count against the limit too, and are let go before any
 // other: first those that no tab in front has in view, the one that was in view the longest ago first. While there is
 // room, it then has one more generated for each tab in front that has a node in view beside its own without a map.
-// Returns true if any map was let go.
+// Each tab in front then shows whether any such map is on its way. Returns true if any map was let go.
 func limitRegions() bool {
 	if Workspace.limiting {
 		return false
@@ -120,6 +120,10 @@ func limitRegions() bool {
 	for _, tab := range front {
 		total = tab.askNeighbor(total)
 		tab.showNeighbors()
+	}
+	// What a tab waits for may depend on what a later one asked for.
+	for _, tab := range front {
+		tab.showNeighborProgress()
 	}
 	return let
 }

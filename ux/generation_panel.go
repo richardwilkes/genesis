@@ -10,14 +10,17 @@
 package ux
 
 import (
+	"slices"
+
 	"github.com/richardwilkes/toolbox/v3/geom"
 	"github.com/richardwilkes/toolbox/v3/i18n"
 	"github.com/richardwilkes/unison"
 	"github.com/richardwilkes/unison/enums/align"
 )
 
-// generationPanel shows how a generation is going, with a button to cancel it, or that there is no up-to-date map, with
-// a button to generate one. It is empty when there is nothing to say.
+// generationPanel shows how a generation is going, with a button to cancel it, that there is no up-to-date map, with a
+// button to generate one, or that the maps to be shown beside the map are on their way. It is empty when there is
+// nothing to say.
 type generationPanel struct {
 	unison.Panel
 	label    *unison.Label
@@ -66,17 +69,27 @@ func (p *generationPanel) showStopped(reason string) {
 	p.show(reason, p.label, p.generate)
 }
 
+// showNeighbors shows that the maps to be shown beside the map are on their way, and how much of them there is, from 0
+// to 1. There is no button to cancel them, since the Neighbors box of the toolbar does that.
+func (p *generationPanel) showNeighbors(fraction float64) {
+	p.bar.SetCurrent(float32(fraction))
+	p.show(i18n.Text("Generating the neighbors…"), p.label, p.bar)
+}
+
 // clear empties the panel.
 func (p *generationPanel) clear() {
 	p.show("")
 }
 
 func (p *generationPanel) show(text string, children ...unison.Paneler) {
-	if p.label.String() == text && len(p.Children()) == len(children) {
+	same := slices.EqualFunc(p.Children(), children, func(has *unison.Panel, wanted unison.Paneler) bool {
+		return has == wanted.AsPanel()
+	})
+	if same && p.label.String() == text {
 		return
 	}
 	p.label.SetTitle(text)
-	if len(p.Children()) != len(children) {
+	if !same {
 		if wnd := p.Window(); wnd != nil && unison.AncestorOrSelf[*generationPanel](wnd.CurrentFocus()) == p {
 			p.focus.AsPanel().RequestFocus()
 		}

@@ -11,8 +11,6 @@ Ideas that are not scheduled in any phase. Move an item into a phase file when w
 - Neighbors with islands: a neighbor is asked for when the view shows any of the cap that its center and radius
   describe. A region with islands reaches beyond that cap, so its map may not be asked for while only an island of
   it is in view.
-- A sign that a neighbor is on its way: neighbors are generated one at a time in a world, so a tab fills in around
-  its own map over some seconds, with nothing to show that more is to come.
 - The contextual menu on a neighbor's land: it offers only a city there, not a town or a village as it does on the
   tab's own region, though it offers to remove a town or a village that is shown there.
 - The speed of drawing with neighbors on a world of the usual size: a pixel takes two searches where a map alone

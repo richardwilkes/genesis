@@ -102,10 +102,9 @@ func drawRegions(canvas *unison.Canvas, m *gen.Map, view *View) {
 	image := geom.NewRect(0, 0, float32(view.Width), float32(view.Height))
 	path := unison.NewPath()
 	one := unison.NewPath()
-	var line []spot
 	for _, border := range regionBorders(m) {
 		one.Reset()
-		line = spots.trace(one, border, line)
+		spots.trace(one, border)
 		// Dashes take as long to make out of sight as in it, so a line that does not come into the image is left out.
 		if one.Bounds().Inset(geom.NewUniformInsets(-borderWidth * size)).Intersects(image) {
 			path.Path(one, false)
@@ -232,33 +231,26 @@ func soften(line []sphere.Vec3, passes int) []sphere.Vec3 {
 
 // trace adds a line through the given points of the unit sphere to a path, as far as the view shows it. The line bends
 // around each point on its way from the middle of one step to the middle of the next, which rounds off the corners
-// that following the cells of a mesh gives it. scratch is used to work in and returned for the next call.
-func (s *spotter) trace(path *unison.Path, points []sphere.Vec3, scratch []spot) []spot {
-	line := scratch[:0]
-	for _, p := range points {
-		line = append(line, s.spot(p))
+// that following the cells of a mesh gives it. Nothing is added for fewer than two points, as for a road between two
+// places in the same cell.
+func (s *spotter) trace(path *unison.Path, points []sphere.Vec3) {
+	if len(points) < 2 {
+		return
 	}
-	last := len(line) - 1
-	for k := range last {
-		if !s.joined(line[k], line[k+1]) {
-			continue
+	line := pen{spots: s, path: path}
+	previous := s.spot(points[0])
+	start := previous
+	for i, p := range points[1:] {
+		next := s.spot(p)
+		middle := s.between(previous, next)
+		if i == 0 {
+			line.straight(previous, middle)
+		} else {
+			line.bend(start, previous, middle, lineHalvings)
 		}
-		middle := line[k].at.Add(line[k+1].at).Mul(0.5)
-		switch {
-		case k == 0:
-			path.MoveTo(line[0].at)
-			path.LineTo(middle)
-		case s.joined(line[k-1], line[k]):
-			path.QuadTo(line[k].at, middle)
-		default:
-			path.MoveTo(line[k].at)
-			path.LineTo(middle)
-		}
-		if k+1 == last {
-			path.LineTo(line[last].at)
-		}
+		previous, start = next, middle
 	}
-	return line
+	line.straight(start, previous)
 }
 
 // drawRoads draws a region's roads, the wider the more of a road each is, with the lesser ones beneath.
@@ -269,12 +261,11 @@ func drawRoads(canvas *unison.Canvas, m *gen.Map, view *View) {
 	size, _ := placeSize(view)
 	spots := newSpotter(view)
 	lines := roadLines(m)
-	var scratch []spot
 	for kind, width := range [...]float64{road.Track: roadTrack, road.Road: roadRoad, road.Highway: roadHighway} {
 		path := unison.NewPath()
 		for i := range m.Roads {
 			if int(m.Roads[i].Kind) == kind {
-				scratch = spots.trace(path, lines[i], scratch)
+				spots.trace(path, lines[i])
 			}
 		}
 		canvas.DrawPath(path, strokePaint(roadColor, width*float64(size)))

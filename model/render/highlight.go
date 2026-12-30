@@ -162,19 +162,13 @@ func DrawHighlight(canvas *unison.Canvas, view *View, highlight *Highlight) {
 	spots := newSpotter(view)
 	density := view.density()
 	path := unison.NewPath()
-	for _, line := range highlight.Lines {
-		previous := spot{}
-		drawing := false
-		for _, p := range line {
+	for _, points := range highlight.Lines {
+		line := pen{spots: &spots, path: path}
+		var previous spot
+		for i, p := range points {
 			next := spots.spot(p)
-			if spots.joined(previous, next) {
-				if !drawing {
-					path.MoveTo(previous.at)
-				}
-				path.LineTo(next.at)
-				drawing = true
-			} else {
-				drawing = false
+			if i != 0 {
+				line.straight(previous, next)
 			}
 			previous = next
 		}

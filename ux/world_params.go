@@ -176,7 +176,7 @@ func (m meshLevel) String() string {
 
 // meshLevels returns the levels of detail the world's map can be given.
 func meshLevels(s *spec.Spec) []meshLevel {
-	low, high := s.World.MeshLevel.WorldRange()
+	low, high := s.World.WorldMeshLevelRange()
 	levels := make([]meshLevel, 0, high-low+1)
 	for level := low; level <= high; level++ {
 		levels = append(levels, meshLevel(level))

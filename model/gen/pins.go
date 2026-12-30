@@ -52,6 +52,17 @@ type pins struct {
 	trunk []int32
 	// river holds the index in the parent's Rivers of the river whose course each cell is on, or None.
 	river []int32
+	// entry holds, for each cell outside the parent's lakes where water from beyond the edge enters the map, what the
+	// parent's map has running there.
+	entry map[int32]entry
+}
+
+// entry is the water that the parent's map has at a cell where water enters the map.
+type entry struct {
+	// flow is how much of it there is, in cubic meters a second, and area the area of the land that it has drained, in
+	// steradians.
+	flow float64
+	area float64
 }
 
 // pinnedLake is one of the parent's lakes as it lies on the map.
@@ -74,7 +85,7 @@ func lakeGate(lake int32) int32 {
 // pin works out what the parent's map settles about a map's water, and shapes the land to suit: a lake's cells are
 // leveled at its surface, and a course is cut down wherever the land along it would otherwise rise. The way that the
 // water of one of the parent's cells runs on is kept if it carries at least the given flow there. The map's Inflows are
-// the water that reaches the start of a course at the edge of the map, or a lake that the edge cuts, from beyond it.
+// the water that enters it from beyond its edge.
 func pin(ctx *StageCtx, course float64) *pins {
 	m := ctx.Map
 	parent := ctx.Parent
@@ -86,6 +97,7 @@ func pin(ctx *StageCtx, course float64) *pins {
 		trunk: make([]int32, count),
 		river: make([]int32, count),
 		bays:  make(map[int32][]int32),
+		entry: make(map[int32]entry),
 	}
 	lakeOf := make([]int32, count)
 	for i := range count {
@@ -309,10 +321,87 @@ func (p *pins) admit(ctx *StageCtx, lineage *sphere.Lineage, laid []bool, lakeOf
 	mesh := m.Mesh
 	drained := landDrained(parent)
 
-	// A course from the edge has all that the parent's map has running there, but for what other courses bring.
+	// entering holds the parent's own inflows, which the map must be given wherever it shows the whole of their cells.
+	entering := make(map[int32]Inflow, len(parent.Inflows))
+	for _, one := range parent.Inflows {
+		entering[one.Cell] = one
+	}
+	// crossing returns how much of the water that the parent's map has reaching one of its cells comes there straight
+	// from beyond the edge, and the area of the land that it has drained.
+	crossing := func(source int32) (flow, area float64) {
+		flow = entering[source].Flow
+		area = entering[source].Area
+		for _, neighbor := range parent.Mesh.Neighbors(source) {
+			if parent.Downhill[neighbor] != source {
+				continue
+			}
+			if cell := mesh.Carried(neighbor); cell == sphere.NoVertex || (!laid[cell] && !mesh.Complete(cell)) {
+				flow += parent.Flow[neighbor]
+				area += drained[neighbor]
+			}
+		}
+		return flow, area
+	}
+	// joining returns the same for all that comes from beyond the edge without having met a course or a lake on the
+	// map. Where such water crosses whole cells, the map itself gathers only what those add to it.
+	var joining func(source int32) (flow, area float64)
+	joining = func(source int32) (flow, area float64) {
+		flow, area = crossing(source)
+		for _, neighbor := range parent.Mesh.Neighbors(source) {
+			if parent.Downhill[neighbor] != source || parent.Lake[neighbor] != None {
+				continue
+			}
+			if cell := mesh.Carried(neighbor); cell != sphere.NoVertex && !laid[cell] && mesh.Complete(cell) {
+				moreFlow, moreArea := joining(neighbor)
+				flow += moreFlow
+				area += moreArea
+			}
+		}
+		return flow, area
+	}
+	// meets reports whether the way down from one of the parent's cells comes to a course on the map, or to a lake that
+	// spills there, before it leaves the map or ends.
+	meets := func(source int32) bool {
+		for ; source != None; source = parent.Downhill[source] {
+			cell := mesh.Carried(source)
+			switch {
+			case cell == sphere.NoVertex:
+				return false
+			case laid[cell]:
+				return true
+			case lakeOf[cell] != None:
+				return p.lakes[lakeOf[cell]].outlet != None
+			case !mesh.Complete(cell):
+				return false
+			}
+		}
+		return false
+	}
+
+	// Water that joins a course within the map from beyond the edge enters where it joins, and water that meets neither
+	// a course nor a lake that spills enters at the first whole cell it reaches. A course from the edge has all that
+	// the parent's map has running there, but for what other courses bring. What else the map gathers in any of these
+	// places is not known until its water is drained, when trim takes off what is too much.
 	for i, source := range mesh.Source {
 		a := int32(i)
-		if !laid[a] || mesh.Complete(a) || lakeOf[a] != None {
+		if lakeOf[a] != None || parent.Downhill[source] == None {
+			continue
+		}
+		if !laid[a] {
+			if !mesh.Complete(a) {
+				continue
+			}
+			if flow, area := crossing(source); area > 0 && !meets(source) {
+				m.Inflows = append(m.Inflows, Inflow{Cell: a, Flow: flow, Area: area})
+				p.entry[a] = entry{flow: parent.Flow[source], area: drained[source]}
+			}
+			continue
+		}
+		if mesh.Complete(a) {
+			if flow, area := joining(source); area > 0 {
+				m.Inflows = append(m.Inflows, Inflow{Cell: a, Flow: flow, Area: area})
+				p.entry[a] = entry{flow: parent.Flow[source], area: drained[source]}
+			}
 			continue
 		}
 		inflow := Inflow{Cell: a, Flow: parent.Flow[source], Area: drained[source]}
@@ -328,6 +417,7 @@ func (p *pins) admit(ctx *StageCtx, lineage *sphere.Lineage, laid []bool, lakeOf
 		inflow.Flow = max(inflow.Flow, 0)
 		inflow.Area = max(inflow.Area, 0)
 		m.Inflows = append(m.Inflows, inflow)
+		p.entry[a] = entry{flow: parent.Flow[source], area: drained[source]}
 	}
 
 	// shown holds the area of each of the parent's cells that is on the map.
@@ -339,8 +429,9 @@ func (p *pins) admit(ctx *StageCtx, lineage *sphere.Lineage, laid []bool, lakeOf
 			}
 		}
 	}
-	// A lake that spills has what the parent's map has reaching it other than across this map, and loses what the part
-	// of it beyond the edge gives up to the air.
+	// A lake that spills has what the parent's map has reaching it from beyond the edge, and loses what the part of it
+	// there, if any, gives up to the air. The water enters at the first of its cells that the edge cuts, or at the
+	// first of all if none is.
 	for k := range p.lakes {
 		lake := &p.lakes[k]
 		if lake.outlet == None {
@@ -361,27 +452,35 @@ func (p *pins) admit(ctx *StageCtx, lineage *sphere.Lineage, laid []bool, lakeOf
 				inflow.Flow += gain * hidden * flowPerRunoff
 				inflow.Area += hidden
 			}
-			for _, neighbor := range parent.Mesh.Neighbors(source) {
-				if parent.Downhill[neighbor] != source {
-					continue
-				}
-				if above := mesh.Carried(neighbor); above == sphere.NoVertex || (!laid[above] && !mesh.Complete(above)) {
-					inflow.Flow += parent.Flow[neighbor]
-					inflow.Area += drained[neighbor]
-				}
-			}
+			flow, area := joining(source)
+			inflow.Flow += flow
+			inflow.Area += area
 		}
 		if inflow.Cell == None {
-			continue
-		}
-		for _, one := range parent.Inflows {
-			if parent.Lake[one.Cell] == lake.parent {
-				inflow.Flow += one.Flow
-				inflow.Area += one.Area
+			if inflow.Area == 0 {
+				continue
 			}
+			inflow.Cell = mesh.Carried(parent.Lakes[lake.parent].Cells[0])
 		}
 		m.Inflows = append(m.Inflows, inflow)
 	}
+}
+
+// trim takes off the inflow at a cell whatever would give the cell more water, or more land drained, than the parent's
+// map has there, once the cell has all that the map itself brings it.
+func (p *pins) trim(m *Map, cell int32, drained []float64) {
+	most, ok := p.entry[cell]
+	if !ok {
+		return
+	}
+	at := slices.IndexFunc(m.Inflows, func(one Inflow) bool { return one.Cell == cell })
+	inflow := &m.Inflows[at]
+	flow := min(max(m.Flow[cell]-most.flow, 0), inflow.Flow)
+	inflow.Flow -= flow
+	m.Flow[cell] -= flow
+	area := min(max(drained[cell]-most.area, 0), inflow.Area)
+	inflow.Area -= area
+	drained[cell] -= area
 }
 
 // place tells a flood about the lakes and the sinks: it makes each lake a basin, returning the cells they spill from,

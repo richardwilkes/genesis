@@ -40,10 +40,15 @@ const (
 	MinWorldMeshLevel = 4
 	MaxWorldMeshLevel = 9
 	// MaxContinentMeshLevel and MaxRegionMeshLevel bound the memory a map takes, which each level multiplies by four.
-	// At these, the largest continent and region of an ordinary world have some 6 and 15 million cells, and generating
-	// such a region takes about 8 GB.
+	// At these, the largest continent of an ordinary world has some 8 million cells, or as many as 17 million, and the
+	// largest region some 15 million, which take up to about 8 GB to generate. The average size of a region does not
+	// depend on the world parameters, but the size of a continent does.
 	MaxContinentMeshLevel = 11
 	MaxRegionMeshLevel    = 14
+	// MinFinestContinentOcean is the least ocean fraction of a world whose continents may be at MaxContinentMeshLevel.
+	// With less, one continent can cover most of the planet, up to 42 million cells and some 18 GB at that level, so
+	// the limit is one level lower.
+	MinFinestContinentOcean = 0.6
 	// MaxMeshLevelStep is the most levels a continent's mesh may be finer than the world's, or a region's finer than
 	// its continent's. Each must be at least one level finer.
 	MaxMeshLevelStep = 4
@@ -103,27 +108,36 @@ func (w *World) resolve(worldSeed seed.Seed) Params {
 		TempOffsetC:   valueOr(w.TempOffsetC, 0),
 		Moisture:      valueOr(w.Moisture, DefaultMoisture),
 	}
-	p.WorldMeshLevel, p.ContinentMeshLevel, p.RegionMeshLevel = w.MeshLevel.resolve()
+	p.WorldMeshLevel, p.ContinentMeshLevel, p.RegionMeshLevel = w.MeshLevel.resolve(w.maxContinentMeshLevel())
 	return p
 }
 
-// resolve returns the mesh level of each level's maps. A level that was not given keeps its default distance from the
-// level above it, or as much of that as its limit allows.
-func (m *MeshLevel) resolve() (world, continent, region int) {
+// maxContinentMeshLevel returns the highest mesh level the world's ocean fraction allows its continents.
+func (w *World) maxContinentMeshLevel() int {
+	if valueOr(w.OceanFraction, DefaultOceanFraction) < MinFinestContinentOcean {
+		return MaxContinentMeshLevel - 1
+	}
+	return MaxContinentMeshLevel
+}
+
+// resolve returns the mesh level of each level's maps, where maxContinent is the limit for the continents'. A level
+// that was not given keeps its default distance from the level above it, or as much of that as its limit allows.
+func (m *MeshLevel) resolve(maxContinent int) (world, continent, region int) {
 	world = valueOr(m.World, DefaultWorldMeshLevel)
-	continent = valueOr(m.Continent, min(world+DefaultContinentMeshLevel-DefaultWorldMeshLevel, MaxContinentMeshLevel))
+	continent = valueOr(m.Continent, min(world+DefaultContinentMeshLevel-DefaultWorldMeshLevel, maxContinent))
 	region = valueOr(m.Region, min(continent+DefaultRegionMeshLevel-DefaultContinentMeshLevel, MaxRegionMeshLevel))
 	return world, continent, region
 }
 
-// WorldRange returns the lowest and highest levels the world's maps may be given with the other overrides as they are.
-// Valid overrides always allow at least one level.
-func (m *MeshLevel) WorldRange() (low, high int) {
+// WorldMeshLevelRange returns the lowest and highest levels the world's maps may be given with the other overrides as
+// they are. Valid overrides always allow at least one level.
+func (w *World) WorldMeshLevelRange() (low, high int) {
 	low, high = MaxWorldMeshLevel, MinWorldMeshLevel
-	with := *m
+	maxContinent := w.maxContinentMeshLevel()
+	with := w.MeshLevel
 	for level := MinWorldMeshLevel; level <= MaxWorldMeshLevel; level++ {
 		with.World = &level
-		if with.validate() == nil {
+		if with.validate(maxContinent) == nil {
 			low = min(low, level)
 			high = max(high, level)
 		}
@@ -160,13 +174,18 @@ func (w *World) validate() error {
 	if w.Plates != nil && (*w.Plates < MinPlates || *w.Plates > MaxPlates) {
 		return errs.New(i18n.Text("%s must be from %v to %v", "plates", MinPlates, MaxPlates))
 	}
-	return w.MeshLevel.validate()
+	maxContinent := w.maxContinentMeshLevel()
+	if level := w.MeshLevel.Continent; level != nil && *level > maxContinent && *level <= MaxContinentMeshLevel {
+		return errs.New(i18n.Text("%s must be at most %v where %s is below %v", "mesh_level.continent", maxContinent,
+			"ocean_fraction", MinFinestContinentOcean))
+	}
+	return w.MeshLevel.validate(maxContinent)
 }
 
-// validate returns an error if a level is out of range. The levels are checked as resolved, since one that was not given
-// depends on the one above it.
-func (m *MeshLevel) validate() error {
-	world, continent, region := m.resolve()
+// validate returns an error if a level is out of range, where maxContinent is the limit for the continents'. The levels
+// are checked as resolved, since one that was not given depends on the one above it.
+func (m *MeshLevel) validate(maxContinent int) error {
+	world, continent, region := m.resolve(maxContinent)
 	if world < MinWorldMeshLevel || world > MaxWorldMeshLevel {
 		return errs.New(i18n.Text("%s must be from %v to %v", "mesh_level.world", MinWorldMeshLevel, MaxWorldMeshLevel))
 	}
@@ -176,7 +195,7 @@ func (m *MeshLevel) validate() error {
 		above int
 		limit int
 	}{
-		{name: "mesh_level.continent", level: continent, above: world, limit: MaxContinentMeshLevel},
+		{name: "mesh_level.continent", level: continent, above: world, limit: maxContinent},
 		{name: "mesh_level.region", level: region, above: continent, limit: MaxRegionMeshLevel},
 	} {
 		high := min(one.above+MaxMeshLevelStep, one.limit)

@@ -16,12 +16,15 @@ import (
 	"testing"
 
 	"github.com/richardwilkes/genesis/model/enums/overlay"
+	"github.com/richardwilkes/genesis/model/enums/road"
 	"github.com/richardwilkes/genesis/model/enums/style"
 	"github.com/richardwilkes/genesis/model/gen"
 	"github.com/richardwilkes/genesis/model/render"
 	"github.com/richardwilkes/genesis/model/spec"
 	"github.com/richardwilkes/genesis/model/sphere"
 	"github.com/richardwilkes/toolbox/v3/check"
+	"github.com/richardwilkes/toolbox/v3/geom"
+	"github.com/richardwilkes/unison"
 )
 
 // picture returns the pixels of a map drawn with a set of overlays.
@@ -38,15 +41,41 @@ func picture(t *testing.T, m *gen.Map, view *render.View, which render.Overlays)
 	return pixels
 }
 
+// coastPoint returns the middle of the first stretch of coast that crosses one of the mesh's triangles.
+func coastPoint(t *testing.T, m *gen.Map) sphere.Vec3 {
+	t.Helper()
+	for _, tri := range m.Mesh.Tris {
+		var middle sphere.Vec3
+		crossings := 0
+		for k, from := range tri {
+			to := tri[(k+1)%3]
+			a, b := m.Elevation[from], m.Elevation[to]
+			if (a < 0) != (b < 0) {
+				p := m.Mesh.Pos[from]
+				middle = middle.Add(p.Add(m.Mesh.Pos[to].Sub(p).Scale(a / (a - b))))
+				crossings++
+			}
+		}
+		if crossings == 2 {
+			return middle.Normalize()
+		}
+	}
+	t.Fatal("the world has no coast")
+	return sphere.Vec3{}
+}
+
 func TestOverlays(t *testing.T) {
 	m := smallWorld(t)
 	// The line of 30 degrees south passes close to the point opposite the center of this map, and so runs along the rim
 	// there. Only the graticule is checked on it.
 	rim := render.NewLambert(sphere.FromLatLon(29.4, 45))
+	// So does a stretch of coast on this map. Only the coastline is checked on it.
+	coastRim := render.NewLambert(coastPoint(t, m).Add(sphere.Vec3{X: 0.001, Y: 0.002, Z: 0.003}).Scale(-1))
 	for _, projection := range []render.Projection{
 		render.Equirectangular{},
 		render.NewLambert(sphere.FromLatLon(20, 30)),
 		rim,
+		coastRim,
 		render.NewOrthographic(sphere.FromLatLon(20, 30)),
 	} {
 		view := render.Fit(projection, 256, 256)
@@ -55,8 +84,10 @@ func TestOverlays(t *testing.T) {
 			return projection.Inverse(view.Plane(float64(px)+0.5, float64(py)+0.5))
 		}
 		_, wraps := projection.(render.Equirectangular)
-		// A globe hides what is past its edge, which may be the other side of a coast that runs along the edge.
+		// A globe hides what is past its edge, which may be the other side of a coast that runs along the edge. The rim
+		// of coastRim squeezes that side into too little of a pixel to be found.
 		_, hides := projection.(*render.Orthographic)
+		hides = hides || projection == coastRim
 		// water reports whether a point of the sphere is under water, and returns the cells around it.
 		water := func(p sphere.Vec3) (wet bool, cells [3]int32) {
 			cells, weights, ok := m.Mesh.Locate(p, 0)
@@ -72,21 +103,34 @@ func TestOverlays(t *testing.T) {
 			}
 			return height < 0 || lake > 0.5, cells
 		}
-		// course holds each step of each river, as the pixel positions of its two ends. A step from one edge of the map
-		// to the other is left out, since nothing may be drawn across the map for it.
+		// course holds each step of each river, as the pixel positions of its two ends. A step that crosses an edge of
+		// the map, or that the map bends, is held as short pieces, without any that still do, since nothing may be
+		// drawn across the map for them.
 		var course [][4]float64
+		add := func(from, to sphere.Vec3) bool {
+			x1, y1, ok1 := projection.Forward(from.Normalize())
+			x2, y2, ok2 := projection.Forward(to.Normalize())
+			mx, my, ok3 := projection.Forward(from.Add(to).Normalize())
+			px1, py1 := view.Pixel(x1, y1)
+			px2, py2 := view.Pixel(x2, y2)
+			mpx, mpy := view.Pixel(mx, my)
+			if !ok1 || !ok2 || !ok3 || math.Hypot(mpx-(px1+px2)/2, mpy-(py1+py2)/2) > 0.5 {
+				return false
+			}
+			course = append(course, [4]float64{px1, py1, px2, py2})
+			return true
+		}
 		for i := range m.Rivers {
 			cells := m.Rivers[i].Cells
 			for k := range len(cells) - 1 {
-				x1, y1, ok1 := projection.Forward(m.Mesh.Pos[cells[k]])
-				x2, y2, ok2 := projection.Forward(m.Mesh.Pos[cells[k+1]])
-				if !ok1 || !ok2 {
+				from, to := m.Mesh.Pos[cells[k]], m.Mesh.Pos[cells[k+1]]
+				if add(from, to) {
 					continue
 				}
-				px1, py1 := view.Pixel(x1, y1)
-				px2, py2 := view.Pixel(x2, y2)
-				if math.Hypot(px2-px1, py2-py1) < float64(view.Width)/2 {
-					course = append(course, [4]float64{px1, py1, px2, py2})
+				const pieces = 16
+				piece := to.Sub(from).Scale(1.0 / pieces)
+				for n := range pieces {
+					add(from.Add(piece.Scale(float64(n))), from.Add(piece.Scale(float64(n+1))))
 				}
 			}
 		}
@@ -190,7 +234,8 @@ func TestOverlays(t *testing.T) {
 				},
 			},
 		} {
-			if projection == rim && tc.kind != overlay.Graticule {
+			if projection == rim && tc.kind != overlay.Graticule ||
+				projection == coastRim && tc.kind != overlay.Coastline {
 				continue
 			}
 			drawn := picture(t, m, &view, render.NewOverlays(tc.kind))
@@ -210,6 +255,143 @@ func TestOverlays(t *testing.T) {
 				t.Errorf("%T: the %v overlay changed nothing", projection, tc.kind)
 			}
 		}
+	}
+}
+
+// TestGraticuleReachesEdge pins that a line of the graticule is drawn up to the edge of the globe, not just up to the
+// last whole degree before it.
+func TestGraticuleReachesEdge(t *testing.T) {
+	c := check.New(t)
+	m := smallWorld(t)
+	const lat = 10.0
+	center := sphere.FromLatLon(20, 30.3)
+	// The line of latitude passes behind the globe this many degrees east of the center.
+	edge := 30.3 + math.Acos(-math.Tan(lat*math.Pi/180)*math.Tan(20*math.Pi/180))*180/math.Pi
+	c.True(edge-math.Floor(edge) > 0.9, "the edge, at %v degrees, is too near a whole degree", edge)
+	view := render.Globe(center, math.Pi/2, 1024)
+	view.Scale *= 64
+	at := func(lon float64) (x, y float64) {
+		x, y, ok := view.Projection.Forward(sphere.FromLatLon(lat, lon))
+		c.True(ok)
+		return x, y
+	}
+	view.X, view.Y = at((math.Floor(edge) + edge) / 2)
+	plain := picture(t, m, &view, 0)
+	drawn := picture(t, m, &view, render.NewOverlays(overlay.Graticule))
+	checked := 0
+	for lon := math.Floor(edge) + 0.02; lon < edge; lon += 0.02 {
+		x, y := at(lon)
+		px, py := view.Pixel(x, y)
+		// The outline of the globe covers what is nearer the edge than this.
+		if (1-math.Hypot(x, y))*view.Scale < 1.5 || px < 0 || py < 0 || px >= 1024 || py >= 1024 {
+			continue
+		}
+		checked++
+		c.NotEqual(plain.NRGBAAt(int(px), int(py)), drawn.NRGBAAt(int(px), int(py)),
+			"the line is missing at %v degrees, where the edge is at %v", lon, edge)
+	}
+	c.True(checked > 5, "only %d points are checked", checked)
+}
+
+// TestLinesNearRim pins that a line passing close to the point opposite the center of a Lambert map is drawn around the
+// rim there, not across the map.
+func TestLinesNearRim(t *testing.T) {
+	c := check.New(t)
+	s := spec.New("render", gen.Version)
+	s.World.MeshLevel.World = new(spec.MinWorldMeshLevel)
+	atlas := gen.NewAtlas(s)
+	continent, err := atlas.Node(t.Context(), "c1", nil)
+	c.NoError(err)
+	at := slices.IndexFunc(continent.Regions, func(region gen.Region) bool { return len(region.Cities) != 0 })
+	if at < 0 {
+		t.Fatal("no region has a city")
+	}
+	region, err := atlas.Node(t.Context(), spec.Path("c1").Child(continent.Regions[at].ID), nil)
+	c.NoError(err)
+	world := continent.Parent
+	rivers := make([][]sphere.Vec3, 0, len(world.Rivers))
+	for i := range world.Rivers {
+		line := make([]sphere.Vec3, len(world.Rivers[i].Cells))
+		for k, cell := range world.Rivers[i].Cells {
+			line[k] = world.Mesh.Pos[cell]
+		}
+		rivers = append(rivers, line)
+	}
+	outline := render.Outline(continent, func(cell int32) bool { return continent.Region[cell] == int32(at) })
+	overlaid := func(m *gen.Map, kind overlay.Overlay) func(view *render.View) *image.NRGBA {
+		return func(view *render.View) *image.NRGBA { return picture(t, m, view, render.NewOverlays(kind)) }
+	}
+	for _, tc := range []struct {
+		draw  func(view *render.View) *image.NRGBA
+		m     *gen.Map
+		name  string
+		lines [][]sphere.Vec3
+	}{
+		{name: "river", m: world, lines: rivers, draw: overlaid(world, overlay.Rivers)},
+		{name: "border", m: continent, lines: render.TraceBorders(continent), draw: overlaid(continent, overlay.Regions)},
+		{name: "road", m: region, lines: render.RoadLines(region), draw: overlaid(region, overlay.Roads)},
+		{name: "highlight", m: continent, lines: outline, draw: func(view *render.View) *image.NRGBA {
+			base, imgErr := render.Picture(continent, style.Elevation, view, 0)
+			c.NoError(imgErr)
+			img, imgErr := unison.NewImageFromDrawing(view.Width, view.Height, 72, func(canvas *unison.Canvas) {
+				canvas.DrawImage(base, geom.Point{}, nil, nil)
+				render.DrawHighlight(canvas, view, &render.Highlight{Lines: outline})
+			})
+			c.NoError(imgErr)
+			pixels, imgErr := img.ToNRGBA()
+			c.NoError(imgErr)
+			return pixels
+		}},
+	} {
+		// The point opposite the center is as far to the side of the middle step of the longest line as that step is
+		// long, so the step takes up about 53 degrees of the rim.
+		longest := slices.MaxFunc(tc.lines, func(a, b []sphere.Vec3) int { return len(a) - len(b) })
+		from, to := longest[len(longest)/2-1], longest[len(longest)/2]
+		view := render.Fit(render.NewLambert(from.Add(to).Scale(0.5).Add(from.Cross(to)).Scale(-1)), 512, 512)
+		pixel := func(p sphere.Vec3) (px, py float64) {
+			x, y, ok := view.Projection.Forward(p.Normalize())
+			c.True(ok)
+			return view.Pixel(x, y)
+		}
+		// Nothing may be drawn further than this from the rim or from where the lines are shown.
+		const reach = 5
+		allowed := make(map[[2]int]bool)
+		for _, line := range tc.lines {
+			for i := range len(line) - 1 {
+				for k := range 9 {
+					px, py := pixel(line[i].Add(line[i+1].Sub(line[i]).Scale(float64(k) / 8)))
+					for dy := -reach; dy <= reach; dy++ {
+						for dx := -reach; dx <= reach; dx++ {
+							allowed[[2]int{int(px) + dx, int(py) + dy}] = true
+						}
+					}
+				}
+			}
+		}
+		plain := picture(t, tc.m, &view, 0)
+		drawn := tc.draw(&view)
+		stray := 0
+		for py := range view.Height {
+			for px := range view.Width {
+				if drawn.NRGBAAt(px, py) != plain.NRGBAAt(px, py) && !allowed[[2]int{px, py}] &&
+					math.Hypot(float64(px)+0.5-256, float64(py)+0.5-256) < 256-reach {
+					stray++
+				}
+			}
+		}
+		c.Equal(0, stray, "%s: pixels drawn on away from the line", tc.name)
+		covered := 0
+		for k := range 20 {
+			px, py := pixel(from.Add(to.Sub(from).Scale((float64(k) + 0.5) / 20)))
+			// Half a pixel in from the rim is sure to be on the map.
+			px += (256 - px) / 512
+			py += (256 - py) / 512
+			if drawn.NRGBAAt(int(px), int(py)) != plain.NRGBAAt(int(px), int(py)) {
+				covered++
+			}
+		}
+		// A border is dashed, so it does not cover all of them.
+		c.True(covered >= 10, "%s: only %d of 20 points of the line along the rim are drawn on", tc.name, covered)
 	}
 }
 
@@ -427,6 +609,16 @@ func TestRegionOverlays(t *testing.T) {
 		}
 	}
 	c.True(marked > own/2, "%d of the region's %d settlements are marked", marked, own)
+
+	// A road between two places in the same cell goes nowhere, so nothing is drawn for it.
+	cell := m.Settlements[0].Cell
+	home := spot(m.Mesh.Pos[cell])
+	c.True(home[0] > 0 && home[1] > 0 && home[0] < float64(view.Width) && home[1] < float64(view.Height))
+	// The lines of a map's roads are kept once drawn, so the road goes on a copy of the map.
+	other := *m
+	other.Roads = []gen.Road{{Cells: []int32{cell}, Kind: road.Highway}}
+	c.True(slices.Equal(picture(t, m, &view, 0).Pix, picture(t, &other, &view, render.NewOverlays(overlay.Roads)).Pix),
+		"a road of one cell is drawn")
 }
 
 // TestOutline pins that the line around a region crosses every edge of the mesh that leaves the region, does so where

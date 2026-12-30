@@ -37,16 +37,12 @@ const (
 	// riverWidthStep is the step, in pixels, that river widths are rounded to, so that stretches of about the same
 	// width can be drawn together.
 	riverWidthStep = 0.25
-	// contourPiece is the longest piece, in pixels, that a contour is drawn in, and contourSeamPieces the number of
-	// pieces for a stretch of contour that crosses a seam in the projection.
-	contourPiece      = 4
-	contourSeamPieces = 16
 	// graticuleSpacing is the least distance, in pixels, between neighboring lines of the graticule.
 	graticuleSpacing = 90
-	// graticuleFlatness is how far, in pixels, the graticule may stray from where it belongs, and graticuleHalvings the
-	// most times that a degree of it is halved to keep it from doing so.
-	graticuleFlatness = 0.25
-	graticuleHalvings = 14
+	// lineFlatness is how far, in pixels, a line drawn by a pen may stray from where it belongs, and lineHalvings the
+	// most times that a stretch of it is halved to keep it from doing so.
+	lineFlatness = 0.25
+	lineHalvings = 14
 )
 
 var (
@@ -119,6 +115,8 @@ func strokePaint(color unison.Color, width float64) *unison.Paint {
 
 // spot is a point of the sphere as a view shows it.
 type spot struct {
+	// p is the point of the unit sphere.
+	p sphere.Vec3
 	// x and y are the point's position on the projection's plane.
 	x float64
 	y float64
@@ -140,13 +138,18 @@ func newSpotter(view *View) spotter {
 	return spotter{view: view, halfWidth: halfWidth, halfHeight: halfHeight}
 }
 
+// between returns the spot of the point of the sphere midway between two others.
+func (s *spotter) between(a, b spot) spot {
+	return s.spot(a.p.Add(b.p).Normalize())
+}
+
 func (s *spotter) spot(p sphere.Vec3) spot {
 	x, y, ok := s.view.Projection.Forward(p)
 	if !ok {
-		return spot{}
+		return spot{p: p}
 	}
 	px, py := s.view.Pixel(x, y)
-	return spot{x: x, y: y, at: geom.NewPoint(float32(px), float32(py)), shown: true}
+	return spot{p: p, x: x, y: y, at: geom.NewPoint(float32(px), float32(py)), shown: true}
 }
 
 // joined reports whether a line can be drawn straight from one spot to another. It cannot when either is not shown,
@@ -155,8 +158,8 @@ func (s *spotter) joined(a, b spot) bool {
 	return a.shown && b.shown && math.Abs(a.x-b.x) < s.halfWidth && math.Abs(a.y-b.y) < s.halfHeight
 }
 
-// inReach reports whether a line of latitude or longitude that starts at a spot that is shown may come into the image
-// within the given number of radians of longitude or latitude.
+// inReach reports whether a line of latitude or longitude that starts or ends at a spot that is shown may come into the
+// image within the given number of radians of longitude or latitude.
 func (s *spotter) inReach(from spot, radians float64) bool {
 	// Along such a line, the other projections cover no more of the plane than the longitude or latitude covered.
 	reach := radians
@@ -173,6 +176,86 @@ func (s *spotter) inReach(from spot, radians float64) bool {
 	reach = reach*s.view.Scale + 1
 	x, y := s.view.Pixel(from.x, from.y)
 	return x >= -reach && y >= -reach && x <= float64(s.view.Width)+reach && y <= float64(s.view.Height)+reach
+}
+
+// pen adds to a path lines that are smooth on the sphere but may be curved on the map, and sharply so near the point
+// opposite the center of a Lambert map. It halves each stretch of a line until the pieces are as good as straight, and
+// leaves out what the projection cannot show and what crosses a seam in it.
+type pen struct {
+	spots *spotter
+	path  *unison.Path
+	// at returns the point of the unit sphere at a position along the line that stretch follows.
+	at func(along float64) sphere.Vec3
+	// inReach reports whether a stretch of the line of the given length, one end of which is at a spot that is shown,
+	// may come into the image. The stretches that cannot are left out. If nil, none are.
+	inReach func(from spot, length float64) bool
+	// drawing is whether the path ends where the last stretch did.
+	drawing bool
+}
+
+// stretch adds the part of the line between two positions along it, shown at the spots a and b, halving it no more than
+// the given number of times. A stretch that starts where the last one ended carries its line on.
+func (p *pen) stretch(start, end float64, a, b spot, halvings int) {
+	shown := a
+	if !a.shown {
+		shown = b
+	}
+	if !shown.shown || p.inReach != nil && !p.inReach(shown, end-start) {
+		p.drawing = false
+		return
+	}
+	middle := (start + end) / 2
+	half := p.spots.spot(p.at(middle))
+	if p.spots.joined(a, b) && half.shown &&
+		math.Hypot(half.x-(a.x+b.x)/2, half.y-(a.y+b.y)/2)*p.spots.view.Scale <= lineFlatness {
+		if !p.drawing {
+			p.path.MoveTo(a.at)
+		}
+		p.path.LineTo(b.at)
+		p.drawing = true
+		return
+	}
+	if halvings == 0 {
+		p.drawing = false
+		return
+	}
+	p.stretch(start, middle, a, half, halvings-1)
+	p.stretch(middle, end, half, b, halvings-1)
+}
+
+// straight adds the line that runs straight on the sphere from one spot to another.
+func (p *pen) straight(a, b spot) {
+	p.at = func(along float64) sphere.Vec3 { return a.p.Add(b.p.Sub(a.p).Scale(along)).Normalize() }
+	p.stretch(0, 1, a, b, lineHalvings)
+}
+
+// bend adds the curve that leaves the spot a toward b and bends around to arrive at c from the direction of b, halving
+// it no more than the given number of times. It is a quadratic curve on the sphere, and each piece of it is drawn as
+// one on the map once the two are as good as the same. A curve that starts where the last line ended carries that line
+// on.
+func (p *pen) bend(a, b, c spot, halvings int) {
+	if !a.shown && !b.shown && !c.shown {
+		p.drawing = false
+		return
+	}
+	before := p.spots.between(a, b)
+	after := p.spots.between(b, c)
+	half := p.spots.between(before, after)
+	if p.spots.joined(a, b) && p.spots.joined(b, c) && half.shown &&
+		math.Hypot(half.x-(a.x+2*b.x+c.x)/4, half.y-(a.y+2*b.y+c.y)/4)*p.spots.view.Scale <= lineFlatness {
+		if !p.drawing {
+			p.path.MoveTo(a.at)
+		}
+		p.path.QuadTo(b.at, c.at)
+		p.drawing = true
+		return
+	}
+	if halvings == 0 {
+		p.drawing = false
+		return
+	}
+	p.bend(a, before, half, halvings-1)
+	p.bend(half, after, c, halvings-1)
 }
 
 // drawCoastline outlines the seas and the lakes, along the same lines that the base layer changes from land to water.
@@ -197,12 +280,13 @@ func drawCoastline(canvas *unison.Canvas, m *gen.Map, view *View) {
 func traceContour(path *unison.Path, mesh *sphere.Mesh, spots *spotter, layer []float64, level float64,
 	skip func(a, b, c int32) bool,
 ) {
+	// The line crosses a triangle straight from one of its sides to another.
+	var ends [2]sphere.Vec3
+	line := pen{spots: spots, path: path}
 	for _, tri := range mesh.Tris {
 		if skip(tri[0], tri[1], tri[2]) {
 			continue
 		}
-		// The line crosses a triangle straight from one of its sides to another.
-		var ends [2]sphere.Vec3
 		count := 0
 		for k, from := range tri {
 			to := tri[(k+1)%3]
@@ -218,32 +302,8 @@ func traceContour(path *unison.Path, mesh *sphere.Mesh, spots *spotter, layer []
 		if count != 2 {
 			continue
 		}
-		// What is straight on the sphere may be curved on the map, so a long crossing is drawn in short pieces, and so
-		// is one that the projection may have a seam across.
-		previous := spots.spot(ends[0].Normalize())
-		last := spots.spot(ends[1].Normalize())
-		pieces := contourSeamPieces
-		if spots.joined(previous, last) {
-			across := last.at.Sub(previous.at)
-			pieces = int(math.Hypot(float64(across.X), float64(across.Y))/contourPiece) + 1
-		}
-		drawing := false
-		for i := 1; i <= pieces; i++ {
-			next := last
-			if i < pieces {
-				next = spots.spot(ends[0].Add(ends[1].Sub(ends[0]).Scale(float64(i) / float64(pieces))).Normalize())
-			}
-			if spots.joined(previous, next) {
-				if !drawing {
-					path.MoveTo(previous.at)
-				}
-				path.LineTo(next.at)
-				drawing = true
-			} else {
-				drawing = false
-			}
-			previous = next
-		}
+		line.drawing = false
+		line.straight(spots.spot(ends[0].Normalize()), spots.spot(ends[1].Normalize()))
 	}
 }
 
@@ -256,6 +316,7 @@ func drawRivers(canvas *unison.Canvas, m *gen.Map, view *View) {
 	// Stretches of about the same width share a path.
 	var paths []*unison.Path
 	var course []spot
+	line := pen{spots: &spots}
 	var finer *gen.Map
 	for ; m != nil; m = m.Parent {
 		if m.Flow == nil {
@@ -275,7 +336,7 @@ func drawRivers(canvas *unison.Canvas, m *gen.Map, view *View) {
 			}
 			last := len(course) - 1
 			for k := range last {
-				if !spots.joined(course[k], course[k+1]) || skip(river.Cells[k], river.Cells[k+1], sphere.NoVertex) {
+				if skip(river.Cells[k], river.Cells[k+1], sphere.NoVertex) {
 					continue
 				}
 				width := riverWidth * zoom * math.Pow(m.Flow[river.Cells[k]]/riverWidthFlow, riverWidthPower)
@@ -289,24 +350,18 @@ func drawRivers(canvas *unison.Canvas, m *gen.Map, view *View) {
 				if paths[step] == nil {
 					paths[step] = unison.NewPath()
 				}
-				path := paths[step]
+				line.path = paths[step]
+				line.drawing = false
 				// The curve runs from the middle of one step between cells to the middle of the next, bending around
 				// the cell between them. The first and last steps are straight from and to the ends.
-				middle := course[k].at.Add(course[k+1].at).Mul(0.5)
-				switch {
-				case k == 0:
-					path.MoveTo(course[0].at)
-					path.LineTo(middle)
-				case spots.joined(course[k-1], course[k]):
-					path.MoveTo(course[k-1].at.Add(course[k].at).Mul(0.5))
-					path.QuadTo(course[k].at, middle)
-				default:
-					path.MoveTo(course[k].at)
-					path.LineTo(middle)
+				middle := spots.between(course[k], course[k+1])
+				if k == 0 {
+					line.straight(course[0], middle)
+				} else {
+					line.bend(spots.between(course[k-1], course[k]), course[k], middle, lineHalvings)
 				}
 				if k+1 == last {
-					path.MoveTo(middle)
-					path.LineTo(course[last].at)
+					line.straight(middle, course[last])
 				}
 			}
 		}
@@ -330,37 +385,16 @@ func drawGraticule(canvas *unison.Canvas, view *View) {
 	spots := newSpotter(view)
 	path := unison.NewPath()
 	line := func(from, to int, at func(degrees float64) sphere.Vec3) {
-		drawing := false
-		// What is straight on the sphere may be curved on the map, and sharply so near the point opposite the center of
-		// a Lambert map, so each degree is halved until its pieces are as good as straight or are out of sight.
-		var piece func(start, end float64, a, b spot, halvings int)
-		piece = func(start, end float64, a, b spot, halvings int) {
-			if !a.shown || !b.shown || !spots.inReach(a, (end-start)*math.Pi/180) {
-				drawing = false
-				return
-			}
-			middle := (start + end) / 2
-			half := spots.spot(at(middle))
-			if spots.joined(a, b) && half.shown &&
-				math.Hypot(half.x-(a.x+b.x)/2, half.y-(a.y+b.y)/2)*view.Scale <= graticuleFlatness {
-				if !drawing {
-					path.MoveTo(a.at)
-				}
-				path.LineTo(b.at)
-				drawing = true
-				return
-			}
-			if halvings == 0 {
-				drawing = false
-				return
-			}
-			piece(start, middle, a, half, halvings-1)
-			piece(middle, end, half, b, halvings-1)
+		one := pen{
+			spots:   &spots,
+			path:    path,
+			at:      at,
+			inReach: func(from spot, degrees float64) bool { return spots.inReach(from, degrees*math.Pi/180) },
 		}
 		previous := spots.spot(at(float64(from)))
 		for i := from; i < to; i++ {
 			next := spots.spot(at(float64(i + 1)))
-			piece(float64(i), float64(i+1), previous, next, graticuleHalvings)
+			one.stretch(float64(i), float64(i+1), previous, next, lineHalvings)
 			previous = next
 		}
 	}

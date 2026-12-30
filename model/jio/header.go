@@ -62,7 +62,7 @@ func ReadHeader(data []byte) (Header, error) {
 		return Header{}, errs.Wrap(err)
 	}
 	if tok.Kind() != '{' {
-		return Header{}, errs.New("the data is not a JSON object")
+		return Header{}, errs.New(i18n.Text("the data is not a JSON object"))
 	}
 	var h Header
 	var hasFileType, hasVersion bool

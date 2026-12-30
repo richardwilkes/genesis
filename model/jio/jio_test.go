@@ -15,6 +15,7 @@ import (
 
 	"github.com/richardwilkes/genesis/model/jio"
 	"github.com/richardwilkes/toolbox/v3/check"
+	"github.com/richardwilkes/toolbox/v3/i18n"
 )
 
 type sample struct {
@@ -51,6 +52,15 @@ func TestLoad(t *testing.T) {
 			c.Equal(tc.want, got.Name)
 		})
 	}
+
+	// The reason data that is not an object is refused can be translated.
+	const mark = "translated "
+	i18n.SetLocalizer(func(text string) string { return mark + text })
+	defer i18n.SetLocalizer(nil)
+	_, err := jio.ReadHeader([]byte(`[]`))
+	c := check.New(t)
+	c.HasError(err)
+	c.HasPrefix(err.Error(), mark)
 }
 
 func TestSaveToFileThenLoadFromFile(t *testing.T) {

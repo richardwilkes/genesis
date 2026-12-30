@@ -34,7 +34,7 @@ func names(ctx *StageCtx) error {
 	// afresh leaves the names of the others alone. For the same reason a name is only kept from being used twice
 	// within one continent.
 	seeds := make([]seed.Seed, len(m.Continents))
-	used := make([]map[string]bool, len(m.Continents))
+	namers := make([]nameGiver, len(m.Continents))
 	for i := range m.Continents {
 		continent := &m.Continents[i]
 		path := m.Path.Child(continent.ID)
@@ -42,19 +42,13 @@ func names(ctx *StageCtx) error {
 		continent.Language = naming.New(seeds[i].Derive("language"))
 		generated := continentName(continent.Language, seeds[i])
 		continent.Name = cmp.Or(ctx.Spec.Nodes[path].Name, generated)
-		used[i] = map[string]bool{continent.Name: true, generated: true}
+		namers[i] = nameGiver{language: continent.Language, used: map[string]bool{generated: true}}
 	}
 	// name returns a name for the feature of the given kind that starts at a cell, in the language of the continent
 	// the cell is part of. The cell's ID identifies the feature, so its name does not depend on what else there is.
 	name := func(kind string, cell int32) string {
 		i := m.Continent[cell]
-		from := seeds[i].Derive(kind).DeriveN(mesh.IDs[cell])
-		for attempt := uint64(0); ; attempt++ {
-			if one := m.Continents[i].Language.Name(from.DeriveN(attempt)); !used[i][one] {
-				used[i][one] = true
-				return one
-			}
-		}
+		return namers[i].name(seeds[i].Derive(kind).DeriveN(mesh.IDs[cell]))
 	}
 	for i := range m.Lakes {
 		m.Lakes[i].Name = name("lake", m.Lakes[i].Cells[0])
@@ -71,7 +65,52 @@ func names(ctx *StageCtx) error {
 // continentName returns the name that is generated for the continent with the given language and seed. It stays taken
 // on the continent's maps when the spec gives the continent another.
 func continentName(language *naming.Language, from seed.Seed) string {
-	return language.Name(from.Derive("name"))
+	from = from.Derive("name")
+	one := language.Name(from)
+	for attempt := uint64(0); reservedName(one); attempt++ {
+		one = language.Name(from.DeriveN(attempt))
+	}
+	return one
+}
+
+// reservedShare is how many names there are for each one that is set aside for the places that the spec adds. One in
+// 16 leaves over a thousand for them in the poorest of languages, and costs the rest few of the names they could have.
+const reservedShare = 16
+
+// reservedName returns whether a name is set aside for the places that the spec adds, which no map gives to anything
+// that is generated. It depends on nothing but the name, so that every map agrees on it.
+func reservedName(name string) bool {
+	return uint64(seed.New(name).Derive("added city"))%reservedShare == 0
+}
+
+// addedName returns the name for the place at path, which the spec adds without one. It depends on nothing but the
+// world's seed, the language and the path, so two such places can have the same name, but neither can change the
+// other's.
+func addedName(s *spec.Spec, language *naming.Language, path spec.Path) string {
+	from := s.NodeSeed(spec.WorldPath).Derive("added", string(path))
+	for attempt := uint64(0); ; attempt++ {
+		if one := language.Name(from.DeriveN(attempt)); reservedName(one) {
+			return one
+		}
+	}
+}
+
+// nameGiver gives out names in one language to what is generated, none of them twice.
+type nameGiver struct {
+	language *naming.Language
+	// used holds the generated names that are taken. The names that the spec gives are not among them, so that giving
+	// one changes no other name.
+	used map[string]bool
+}
+
+// name returns a name that is neither taken nor reserved, and takes it.
+func (n *nameGiver) name(from seed.Seed) string {
+	for attempt := uint64(0); ; attempt++ {
+		if one := n.language.Name(from.DeriveN(attempt)); !n.used[one] && !reservedName(one) {
+			n.used[one] = true
+			return one
+		}
+	}
 }
 
 // nameContinent names a continent's regions and cities, and those of its lakes and rivers that the world's map does not
@@ -88,71 +127,41 @@ func nameContinent(ctx *StageCtx) error {
 	}
 	language := parent.Continents[continent].Language
 
-	// No name is used twice on the continent, counting those the world's map has there and those the spec gives.
-	used := map[string]bool{m.Name: true, continentName(language, m.Seed): true}
+	// No generated name is used twice on the continent, counting those the world's map has there.
+	namer := nameGiver{language: language, used: map[string]bool{continentName(language, m.Seed): true}}
 	for i := range parent.Lakes {
 		if parent.Continent[parent.Lakes[i].Cells[0]] == continent {
-			used[parent.Lakes[i].Name] = true
+			namer.used[parent.Lakes[i].Name] = true
 		}
 	}
 	for i := range parent.Rivers {
 		if parent.Continent[parent.Rivers[i].Cells[0]] == continent {
-			used[parent.Rivers[i].Name] = true
-		}
-	}
-	given := func(region *Region, city *City) string {
-		path := m.Path.Child(region.ID)
-		if city != nil {
-			path = path.Child(city.ID)
-		}
-		return ctx.Spec.Nodes[path].Name
-	}
-	for i := range m.Regions {
-		used[given(&m.Regions[i], nil)] = true
-	}
-	for i := range m.Cities {
-		used[given(&m.Regions[m.Cities[i].Region], &m.Cities[i])] = true
-		// A city that the spec adds may come with its name.
-		used[m.Cities[i].Name] = true
-	}
-	name := func(from seed.Seed) string {
-		for attempt := uint64(0); ; attempt++ {
-			if one := language.Name(from.DeriveN(attempt)); !used[one] {
-				used[one] = true
-				return one
-			}
+			namer.used[parent.Rivers[i].Name] = true
 		}
 	}
 
-	// choose returns the name for a region or a city, which is the given one if the spec gives any. The place still
-	// takes up the name it would have had, here and on the maps of the regions, so that naming one frees no name for
-	// another.
-	choose := func(from seed.Seed, given string) string {
-		generated := name(from)
-		if given == "" {
-			return generated
-		}
-		m.Replaced = append(m.Replaced, generated)
-		return given
+	// take records a generated name that something on the map takes up. A region or a city does so even if the spec
+	// gives it another or removes it, so that no such change frees a name for something else, here or on the maps of
+	// the regions.
+	take := func(name string) string {
+		m.Taken = append(m.Taken, name)
+		return name
 	}
 	regions := ctx.Seed.Derive("region")
 	for i := range m.Regions {
 		region := &m.Regions[i]
-		region.Name = choose(regions.Derive(region.ID), given(region, nil))
+		region.Name = cmp.Or(ctx.Spec.Nodes[m.Path.Child(region.ID)].Name, take(namer.name(regions.Derive(region.ID))))
 	}
 	// A city, a lake or a river is known by the ID of the cell it stands in or starts at, so that its name does not
 	// depend on what else there is.
-	// The cities that were generated are named first, the ones that the spec removes among them, and the ones that the
-	// spec adds after everything else, so that no name generated for an added city is taken from another feature of the
-	// map.
 	towns := ctx.Seed.Derive("city")
 	order := make([]*City, 0, len(m.Cities)+len(m.Removed))
-	var added []*City
 	for i := range m.Cities {
-		if spec.PlacedID(m.Cities[i].ID) {
-			added = append(added, &m.Cities[i])
-		} else {
-			order = append(order, &m.Cities[i])
+		city := &m.Cities[i]
+		if !spec.PlacedID(city.ID) {
+			order = append(order, city)
+		} else if city.Name == "" {
+			city.Name = addedName(ctx.Spec, language, m.Path.Child(m.Regions[city.Region].ID).Child(city.ID))
 		}
 	}
 	for i := range m.Removed {
@@ -165,7 +174,8 @@ func nameContinent(ctx *StageCtx) error {
 		return cmp.Compare(mesh.IDs[a.Cell], mesh.IDs[b.Cell])
 	})
 	for _, city := range order {
-		city.Name = choose(towns.DeriveN(mesh.IDs[city.Cell]), given(&m.Regions[city.Region], city))
+		path := m.Path.Child(m.Regions[city.Region].ID).Child(city.ID)
+		city.Name = cmp.Or(ctx.Spec.Nodes[path].Name, take(namer.name(towns.DeriveN(mesh.IDs[city.Cell]))))
 	}
 	if err := ctx.Canceled(); err != nil {
 		return err
@@ -176,9 +186,9 @@ func nameContinent(ctx *StageCtx) error {
 		switch {
 		case m.Region[lake.Cells[0]] == None:
 		case lake.Parent != None:
-			lake.Name = parent.Lakes[lake.Parent].Name
+			lake.Name = take(parent.Lakes[lake.Parent].Name)
 		default:
-			lake.Name = name(lakes.DeriveN(mesh.IDs[lake.Cells[0]]))
+			lake.Name = take(namer.name(lakes.DeriveN(mesh.IDs[lake.Cells[0]])))
 		}
 	}
 	// Where the world's river has become more than one, the largest of them keeps its name.
@@ -190,26 +200,12 @@ func nameContinent(ctx *StageCtx) error {
 		case m.Region[river.Cells[0]] == None:
 		case river.Parent != None && !kept[river.Parent]:
 			kept[river.Parent] = true
-			river.Name = parent.Rivers[river.Parent].Name
+			river.Name = take(parent.Rivers[river.Parent].Name)
 		default:
-			river.Name = name(rivers.DeriveN(mesh.IDs[river.Cells[0]]))
+			river.Name = take(namer.name(rivers.DeriveN(mesh.IDs[river.Cells[0]])))
 		}
 	}
-	// Two added cities can stand in one cell, so their order must not depend on what the spec can change about them.
-	slices.SortFunc(added, func(a, b *City) int {
-		return cmp.Or(cmp.Compare(a.Region, b.Region), compareNumbers(a.ID, b.ID))
-	})
-	for _, city := range added {
-		// One that the spec named has that name already.
-		city.Name = choose(towns.DeriveN(mesh.IDs[city.Cell]), city.Name)
-	}
 	return nil
-}
-
-// compareNumbers compares the numbers of two IDs that start with the same letter. Having no leading zeros, the longer
-// number is the larger, and an ID from the spec may have more digits than an int holds.
-func compareNumbers(a, b string) int {
-	return cmp.Or(cmp.Compare(len(a), len(b)), cmp.Compare(a, b))
 }
 
 // nameRegion names a region's towns and villages, and those of its lakes and rivers that its continent's map does not
@@ -229,64 +225,35 @@ func nameRegion(ctx *StageCtx) error {
 	}
 	language := world.Continents[continent].Language
 
-	// No name on the continent's map is used again, nor any that the spec replaced there or gives a place in the
-	// region.
-	used := map[string]bool{parent.Name: true, continentName(language, parent.Seed): true}
-	for _, one := range parent.Replaced {
-		used[one] = true
-	}
-	for i := range parent.Regions {
-		used[parent.Regions[i].Name] = true
-	}
-	for i := range parent.Cities {
-		used[parent.Cities[i].Name] = true
-	}
-	for i := range parent.Removed {
-		used[parent.Removed[i].Name] = true
-	}
-	for i := range parent.Lakes {
-		used[parent.Lakes[i].Name] = true
-	}
-	for i := range parent.Rivers {
-		used[parent.Rivers[i].Name] = true
-	}
-	given := func(one *Settlement) string { return ctx.Spec.Nodes[m.Path.Child(one.ID)].Name }
-	for i := range m.Settlements {
-		used[given(&m.Settlements[i])] = true
-		// A place that the spec adds may come with its name.
-		used[m.Settlements[i].Name] = true
-	}
-	name := func(from seed.Seed) string {
-		for attempt := uint64(0); ; attempt++ {
-			if one := language.Name(from.DeriveN(attempt)); !used[one] {
-				used[one] = true
-				return one
-			}
-		}
+	// No generated name that the continent's map takes up is used again.
+	namer := nameGiver{language: language, used: map[string]bool{continentName(language, parent.Seed): true}}
+	for _, one := range parent.Taken {
+		namer.used[one] = true
 	}
 
 	// The towns and villages that were generated are named in the order of their numbers, the ones that were dropped
-	// among them, and the places that the spec adds after everything else. Each takes up a generated name even if the
-	// spec gives it another, so that naming one frees no name for another.
-	var order, added []*Settlement
+	// among them. Each takes up a generated name even if the spec gives it another, so that naming one frees no name
+	// for another.
+	var order []*Settlement
 	for i := range m.Settlements {
 		switch one := &m.Settlements[i]; {
 		case one.City != None:
-		case spec.PlacedID(one.ID):
-			added = append(added, one)
-		default:
+		case !spec.PlacedID(one.ID):
 			order = append(order, one)
+		case one.Name == "":
+			one.Name = addedName(ctx.Spec, language, m.Path.Child(one.ID))
 		}
 	}
 	for i := range m.Dropped {
 		order = append(order, &m.Dropped[i])
 	}
-	byNumber := func(a, b *Settlement) int { return compareNumbers(a.ID, b.ID) }
-	slices.SortFunc(order, byNumber)
-	slices.SortFunc(added, byNumber)
+	// The IDs differ only in their numbers, of which the longer is the larger.
+	slices.SortFunc(order, func(a, b *Settlement) int {
+		return cmp.Or(cmp.Compare(len(a.ID), len(b.ID)), cmp.Compare(a.ID, b.ID))
+	})
 	towns := ctx.Seed.Derive("settlement")
 	for _, one := range order {
-		one.Name = cmp.Or(given(one), name(towns.DeriveN(mesh.IDs[one.Cell])))
+		one.Name = cmp.Or(ctx.Spec.Nodes[m.Path.Child(one.ID)].Name, namer.name(towns.DeriveN(mesh.IDs[one.Cell])))
 	}
 	if err := ctx.Canceled(); err != nil {
 		return err
@@ -300,7 +267,7 @@ func nameRegion(ctx *StageCtx) error {
 		case lake.Parent != None:
 			lake.Name = parent.Lakes[lake.Parent].Name
 		case home[lake.Cells[0]] != None:
-			lake.Name = name(lakes.DeriveN(mesh.IDs[lake.Cells[0]]))
+			lake.Name = namer.name(lakes.DeriveN(mesh.IDs[lake.Cells[0]]))
 		}
 	}
 	// Where the continent's river has become more than one, the largest of them keeps its name.
@@ -313,12 +280,8 @@ func nameRegion(ctx *StageCtx) error {
 			kept[river.Parent] = true
 			river.Name = parent.Rivers[river.Parent].Name
 		case home[river.Cells[0]] != None:
-			river.Name = name(rivers.DeriveN(mesh.IDs[river.Cells[0]]))
+			river.Name = namer.name(rivers.DeriveN(mesh.IDs[river.Cells[0]]))
 		}
-	}
-	for _, one := range added {
-		// One that the spec named has that name already.
-		one.Name = cmp.Or(one.Name, name(towns.DeriveN(mesh.IDs[one.Cell])))
 	}
 	return nil
 }

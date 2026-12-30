@@ -311,15 +311,17 @@ func TestPinnedHydrology(t *testing.T) {
 			for _, inflow := range m.Inflows {
 				cell := inflow.Cell
 				if on := m.Lake[cell]; on != None {
-					c.True(!mesh.Complete(cell) && m.Lakes[on].Parent != None && m.Lakes[on].Outlet != None,
+					c.True(m.Lakes[on].Parent != None && m.Lakes[on].Outlet != None,
 						"water enters lake %d at cell %d", on, cell)
 					continue
 				}
-				if mesh.Complete(cell) || m.Elevation[cell] < 0 || m.Downhill[cell] == None {
-					t.Fatalf("water enters the map at cell %d, which is not on its edge with a way on", cell)
+				if m.Elevation[cell] < 0 || m.Downhill[cell] == None {
+					t.Fatalf("water enters the map at cell %d, which has no way on", cell)
 				}
 				c.True(inflow.Flow <= parent.Flow[mesh.Source[cell]], "%v enters at cell %d, where the parent has %v",
 					inflow.Flow, cell, parent.Flow[mesh.Source[cell]])
+				c.True(inflow.Flow == 0 || m.Flow[cell] <= parent.Flow[mesh.Source[cell]]*(1+1e-9),
+					"cell %d carries %v, where the parent has %v", cell, m.Flow[cell], parent.Flow[mesh.Source[cell]])
 				c.True(m.Flow[cell] >= inflow.Flow, "cell %d carries %v of the %v that enters there", cell, m.Flow[cell],
 					inflow.Flow)
 				if inflow.Flow >= least.flow && inflow.Area*kmPerRadian*kmPerRadian >= least.basin {

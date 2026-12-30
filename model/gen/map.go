@@ -94,9 +94,9 @@ type Map struct {
 	// the world, but the continent's regions are generated as if they were, so that removing a city leaves the towns
 	// and villages around it as they were.
 	Removed []City
-	// Replaced holds the names generated for a continent's regions and cities that the spec gives other names. Its
-	// regions' maps do not use them either, so that naming a region or a city changes no name there.
-	Replaced []string
+	// Taken holds the generated names that a continent's regions, cities, lakes and rivers take up, even those of the
+	// ones that the spec removes or gives other names. Its regions' maps generate none of them again.
+	Taken []string
 	// Settlements holds the places of a region where people live: its continent's cities that are in it, as they are
 	// numbered there, and then its towns and villages, largest first. Only a region's map has them.
 	Settlements []Settlement

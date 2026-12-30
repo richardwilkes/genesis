@@ -22,21 +22,33 @@ import (
 // TestSpecLeavesOtherNames checks that what the spec names, adds or changes leaves every other name as it was, even
 // where a river would be given the name that is generated for the place if that were free.
 func TestSpecLeavesOtherNames(t *testing.T) {
-	// The names of the region and of what is added at this place in it are short, which makes a rival quick to find.
+	// The name that is generated for each of the two places added to the region is the same one. It is short, which
+	// makes a rival quick to find, as are that of the renamed region and the next one for the village s3.
 	const (
-		region = spec.Path("c1/r2")
-		added  = region + "/p1"
+		region  = spec.Path("c1/r2")
+		added   = region + "/p5"
+		twin    = region + "/p128"
+		renamed = spec.Path("c1/r57")
 	)
 	continent := generateWithID(t, "c1", nil, None, 0)
+	language := continent.Parent.Continents[0].Language
+	if s := smallWorld("hydrology"); addedName(s, language, added) != addedName(s, language, twin) {
+		t.Fatalf("the names generated for %s and %s differ", added, twin)
+	}
 	at := slices.IndexFunc(continent.Regions, func(one Region) bool { return one.ID == region.ID() })
 	lat, lon := continent.Mesh.Pos[continent.Regions[at].Cells[5]].LatLon()
 	add := func(kind settlement.Kind, name string, populations ...int) map[spec.Path]spec.Node {
 		places := make([]spec.Placed, len(populations))
 		for i, population := range populations {
-			places[i] = spec.Placed{ID: "p" + strconv.Itoa(i+1), Lat: lat, Lon: lon, Kind: kind, Population: population}
+			id := []spec.Path{added, twin}[i].ID()
+			places[i] = spec.Placed{ID: id, Lat: lat, Lon: lon, Kind: kind, Population: population}
 		}
 		places[0].Name = name
 		return map[spec.Path]spec.Node{region: {Settlements: places}}
+	}
+	// alone returns what add does, but for the first of the places.
+	alone := func(kind settlement.Kind, populations ...int) map[spec.Path]spec.Node {
+		return map[spec.Path]spec.Node{region: {Settlements: add(kind, "", populations...)[region].Settlements[1:]}}
 	}
 	named := func(path spec.Path) map[spec.Path]spec.Node { return map[spec.Path]spec.Node{path: {Name: "Highgate"}} }
 	for _, one := range []struct {
@@ -48,14 +60,26 @@ func TestSpecLeavesOtherNames(t *testing.T) {
 		changed spec.Path
 		// rival is true to have one of the map's rivers offered the name that is generated for what changed.
 		rival bool
+		// own is true to have the spec give what changed the name that is generated for it, and to have one of the
+		// map's rivers offered the name that would come next.
+		own bool
+		// as is what has the name, before the change, that the spec gives what changed, if it is not in after.
+		as string
 	}{
 		{name: "naming a continent, on the world's map", after: named("c1"), changed: "c1", rival: true},
 		{name: "naming a continent, on its own map", path: "c1", after: named("c1"), changed: "c1", rival: true},
 		{name: "naming a continent, on a region's map", path: region, after: named("c1"), changed: "c1", rival: true},
-		{name: "naming a region, on its own map", path: region, after: named(region), changed: region, rival: true},
+		{name: "naming a region, on its own map", path: renamed, after: named(renamed), changed: renamed, rival: true},
 		{
 			name:    "adding a city, on its continent's map",
 			path:    "c1",
+			after:   add(settlement.City, "", 50000),
+			changed: added,
+			rival:   true,
+		},
+		{
+			name:    "adding a city, on its region's map",
+			path:    region,
 			after:   add(settlement.City, "", 50000),
 			changed: added,
 			rival:   true,
@@ -66,6 +90,20 @@ func TestSpecLeavesOtherNames(t *testing.T) {
 			after:   add(settlement.Village, "", 1000),
 			changed: added,
 			rival:   true,
+		},
+		{
+			name:    "adding a city beside one that is given the same name",
+			path:    "c1",
+			before:  alone(settlement.City, 60000, 50000),
+			after:   add(settlement.City, "", 60000, 50000),
+			changed: added,
+		},
+		{
+			name:    "adding a village beside one that is given the same name",
+			path:    region,
+			before:  alone(settlement.Village, 1000, 900),
+			after:   add(settlement.Village, "", 1000, 900),
+			changed: added,
 		},
 		{
 			name:   "changing which of two added cities in a cell is the larger",
@@ -87,17 +125,36 @@ func TestSpecLeavesOtherNames(t *testing.T) {
 			after:   add(settlement.Village, "Highgate", 1000, 900),
 			changed: added,
 		},
+		{name: "naming a region as it is named already", path: "c1", changed: "c1/r66", own: true},
+		{name: "naming a village as it is named already", path: region, changed: region + "/s3", own: true},
+		{name: "naming a continent as one of its regions is named", path: "c1", changed: "c1", as: "c1/r66"},
+		{name: "naming a region as a city is named", path: "c1", changed: "c1/r66", as: "c1/r11/s1"},
+		{name: "naming a region as a village in another is named", path: region, changed: renamed, as: "c1/r2/s3"},
+		{name: "naming a village as another is named", path: region, changed: region + "/s4", as: "c1/r2/s3"},
 	} {
 		t.Run(one.name, func(t *testing.T) {
 			before := generateWithID(t, one.path, one.before, None, 0)
-			after := generateWithID(t, one.path, one.after, None, 0)
+			river, id := None, uint64(0)
+			if one.own {
+				one.after = map[spec.Path]spec.Node{one.changed: {Name: allNames(before)[string(one.changed)]}}
+				river, id = rivalRiver(t, before, nextName(t, before, one.changed))
+				before = generateWithID(t, one.path, one.before, river, id)
+			}
+			if one.as != "" {
+				name := allNames(before)[one.as]
+				if name == "" {
+					t.Fatalf("%s has no name", one.as)
+				}
+				one.after = map[spec.Path]spec.Node{one.changed: {Name: name}}
+			}
+			after := generateWithID(t, one.path, one.after, river, id)
 			if one.rival {
 				// What is added has a name only after the change, and what is named has its generated one before it.
 				name := allNames(before)[string(one.changed)]
 				if name == "" {
 					name = allNames(after)[string(one.changed)]
 				}
-				river, id := rivalRiver(t, before, name)
+				river, id = rivalRiver(t, before, name)
 				before = generateWithID(t, one.path, one.before, river, id)
 				after = generateWithID(t, one.path, one.after, river, id)
 			}
@@ -161,6 +218,36 @@ func rivalRiver(t *testing.T, m *Map, name string) (river int, id uint64) {
 	}
 	t.Fatalf("no cell gives a river the name %q", name)
 	return None, 0
+}
+
+// nextName returns the name that a region of the map, or a town or village of it, would have if the one it has were
+// taken.
+func nextName(t *testing.T, m *Map, path spec.Path) string {
+	t.Helper()
+	from := m.Seed.Derive(namesStage)
+	world := m.Parent
+	if world.Parent != nil {
+		world = world.Parent
+	}
+	if slices.ContainsFunc(m.Regions, func(one Region) bool { return one.ID == path.ID() }) {
+		from = from.Derive("region").Derive(path.ID())
+	} else {
+		at := slices.IndexFunc(m.Settlements, func(one Settlement) bool { return one.ID == path.ID() })
+		if at < 0 {
+			t.Fatalf("the map has no %q", path)
+		}
+		from = from.Derive("settlement").DeriveN(m.Mesh.IDs[m.Settlements[at].Cell])
+	}
+	first := ""
+	for attempt := uint64(0); ; attempt++ {
+		switch name := world.Continents[0].Language.Name(from.DeriveN(attempt)); {
+		case reservedName(name):
+		case first == "":
+			first = name
+		default:
+			return name
+		}
+	}
 }
 
 // allNames returns the names on a map and those of the nodes that hold it, by what has them.

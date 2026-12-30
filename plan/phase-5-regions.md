@@ -57,7 +57,10 @@ one region afresh leaves the others as they were.
   counts as a river and which of the parent's flows keep their courses. The largest region of the seed "demo" takes
   0.7 s to refine and 0.6 s to drain.
 - Water now enters a map where a course of the parent's crosses its edge. Continents gain from this too, where the
-  land of another continent lies against them.
+  land of another continent lies against them. A stream from beyond the edge that is too small for a course enters where
+  it meets a course or a lake that spills, or at the first of the parent's cells it reaches that is whole on the map if
+  it meets neither. In 1,070 regions of small worlds that brought the streams that reach the sea from 0.78 to 1.2
+  times the water that the parent's map has there, and changed the courses by 0.01%.
 - A river of a region can end where its continent's map has a dry hollow, since the least river of a region is much
   smaller than the least of a continent, and so carries on to where a continent's stream had already given out. Two
   rivers can end in the same such cell.
@@ -86,6 +89,11 @@ one region afresh leaves the others as they were.
   are named with the rest, in the order of their numbers, so that dropping one cannot hand its name to another.
 - Two regions can each have a village of the same name. A region knows the names on its continent's map, not those on
   the maps of the regions beside it.
+- Names were kept unique by naming in an order that the spec could add to, so an addition or a name that the spec gave
+  could rename something else. One generated name in 16 is now set aside for the places that the spec adds, each of
+  which draws from those by its path alone, and a name that the spec gives reserves nothing. Two unnamed additions can
+  share a name, and a given name can match another. In worlds that exist already, the generated names that were among
+  those set aside, on any map, and the names of unnamed additions have changed once.
 - Which settlements a road joins is settled by where they are and not by tiers: the Gabriel graph of the places, in
   which two are joined unless a third is nearer than either to the point halfway. It joins every place to those
   around it and has few crossings. The largest region of the seed "demo" gets 156 roads for its 76 places and the

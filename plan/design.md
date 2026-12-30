@@ -166,11 +166,12 @@ backlog.
 - A region's water is pinned to its continent's in the same way, with courses kept for flows of 20 m³/s or more. A
   river counts from 60 m³/s and 3,000 km² drained on a continent's map, and from 5 m³/s and 200 km² on a region's.
 - Where a course starts at the edge of a map, on land that the map does not show, the water that the parent's map has
-  running there enters the map with it, less what a course within the map already brings there, and is recorded as one
-  of the map's inflows along with the area it has drained. A lake that the edge cuts is given what reaches it beyond
-  the edge, less what it loses to the air there, in the same way. A river that rises beyond a region therefore carries
-  what it should within it. A river may also leave by the edge of the map, or end in a hollow that the parent's map
-  has as dry.
+  running there enters the map with it, less what the map itself gathers there, and is recorded as one of the map's
+  inflows along with the area it has drained. What is too little there for a course enters where it meets one within the
+  map, or, if it meets neither a course nor a lake that spills, at the first of the parent's cells it reaches that the
+  map shows whole. A lake that spills is given what reaches it from beyond the edge, less what it loses to the air
+  there, in the same way. A river that rises beyond a region therefore carries what it should within it. A river may
+  also leave by the edge of the map, or end in a hollow that the parent's map has as dry.
 - Regions: each grows from one place over the land around it until it meets its neighbors, by distances that count high
   ground, climbs, lakes and the crossing of a large river as further than they are, so that the borders settle on
   ridges and rivers. The largest is `r1`. Islands too small for a region of their own join the nearest.
@@ -182,8 +183,14 @@ backlog.
 - Names: regions, cities and the lakes and rivers that the world's map lacks are named in the continent's language. A
   lake or river of the world's keeps its name. Whatever the map shows of another continent goes unnamed. A region's
   towns and villages, and the lakes and rivers that its continent's map lacks, are named the same way, in the same
-  language, with no name that the continent's map uses. A lake or river that a region's map has on land that is not
-  the region's goes unnamed, since the map of the region whose land it is has that land differently.
+  language, with no generated name that the continent's map takes up. A lake or river that a region's map has on land
+  that is not the region's goes unnamed, since the map of the region whose land it is has that land differently. Nothing
+  that the spec names, adds or removes changes any name but its own. What is generated takes up a name that depends on
+  the seed alone, even if the spec gives it another or removes it. One name in 16, by a hash of the name, is set aside
+  for the places that the spec adds: one added without a name takes the first of those drawn from its own path, and
+  nothing that is generated takes any. A name that the spec gives is used as given and is not kept from anything else.
+  Two unnamed additions can therefore share a name, about one pair in 600 on a continent, and a given name can match
+  another.
 - Region: refine again and fit the climate, water and biomes as for a continent, then place the settlements. The
   continent's cities that are in the region come first, with the names, numbers and people they have there. The
   continent's map places a city only to the nearest of its cells, so each takes the best site about that cell or one

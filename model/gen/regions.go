@@ -312,6 +312,11 @@ func regionSeats(ctx *StageCtx, world *Map, continent int32) ([]int32, error) {
 	}
 	slices.SortStableFunc(order, func(a, b int) int { return cmp.Compare(areas[b], areas[a]) })
 
+	// distance holds how far each cell is from the nearest of the places on its stretch of land.
+	distance := make([]float64, len(mesh.Pos))
+	for i := range distance {
+		distance[i] = math.Inf(1)
+	}
 	var seats []int32
 	var before float64
 	for rank, i := range order {
@@ -322,25 +327,30 @@ func regionSeats(ctx *StageCtx, world *Map, continent int32) ([]int32, error) {
 		within := func(cell int32) bool { return piece[cell] == int32(i) && world.Continent[cell] == continent }
 		wanted := max(int(areas[i]/regionArea+0.5), 1)
 		own := []int32{members[rnd.Intn(len(members))]}
+		reach(mesh, own[0], distance, within, cost)
+		// remote holds the cells by how far each was, when last looked at, from the places there were, farthest first.
+		// A new place only brings cells nearer, so the first that is as far as it was is the farthest.
+		var remote cellQueue
+		remoteness := func(cell int32) float64 { return distance[cell] * lowland(cell) }
+		for _, cell := range members {
+			remote.push(-remoteness(cell), cell, 0)
+		}
 		for len(own) < min(wanted, len(members)) {
 			if err := ctx.Canceled(); err != nil {
 				return nil, err
 			}
 			ctx.Progress(seatsDone * (before + areas[i]*float64(len(own))/float64(wanted)) / total)
 			// The next goes where the going from those there are is longest.
-			distance := reach(mesh, own, within, cost)
-			best := None
-			var most float64
-			for _, cell := range members {
-				if far := distance[cell] * lowland(cell); far > most {
-					most = far
-					best = int(cell)
-				}
+			next := remote.pop()
+			for far := remoteness(next.cell); -next.key != far; far = remoteness(next.cell) {
+				remote.push(-far, next.cell, 0)
+				next = remote.pop()
 			}
-			if best == None {
+			if next.key == 0 {
 				break
 			}
-			own = append(own, int32(best))
+			own = append(own, next.cell)
+			reach(mesh, next.cell, distance, within, cost)
 		}
 		for range regionRounds {
 			if err := ctx.Canceled(); err != nil {
@@ -369,30 +379,30 @@ func regionSeats(ctx *StageCtx, world *Map, continent int32) ([]int32, error) {
 	return seats, ctx.Canceled()
 }
 
-// reach returns how far each cell is from the nearest of the given cells by the distances that cost gives between
-// neighbors, going only over the cells that within reports. Cells that cannot be reached are infinitely far.
-func reach(mesh *sphere.Mesh, from []int32, within func(cell int32) bool, cost func(from, to int32) float64) []float64 {
-	distance := make([]float64, len(mesh.Pos))
-	for i := range distance {
-		distance[i] = math.Inf(1)
-	}
+// reach updates distance, which holds how far each cell is from the nearest of some places, or infinity if there is no
+// way there, for one more place. Distances are those that cost gives between neighbors, going only over the cells that
+// within reports. Only the cells that the new place is the nearest to are searched.
+func reach(mesh *sphere.Mesh, from int32, distance []float64, within func(cell int32) bool,
+	cost func(from, to int32) float64,
+) {
 	var queue cellQueue
-	for _, cell := range from {
-		queue.push(0, cell, 0)
-	}
+	distance[from] = 0
+	queue.push(0, from, 0)
 	for queue.len() > 0 {
 		item := queue.pop()
-		if !math.IsInf(distance[item.cell], 1) {
+		if item.key > distance[item.cell] {
 			continue
 		}
-		distance[item.cell] = item.key
 		for _, neighbor := range mesh.Neighbors(item.cell) {
-			if math.IsInf(distance[neighbor], 1) && within(neighbor) {
-				queue.push(item.key+cost(item.cell, neighbor), neighbor, 0)
+			if !within(neighbor) {
+				continue
+			}
+			if far := item.key + cost(item.cell, neighbor); far < distance[neighbor] {
+				distance[neighbor] = far
+				queue.push(far, neighbor, 0)
 			}
 		}
 	}
-	return distance
 }
 
 // attachIslands gives each stretch of the continent's land that no region grew over to the region nearest to it,

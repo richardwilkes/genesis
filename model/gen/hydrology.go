@@ -75,8 +75,10 @@ type River struct {
 	Parent int32
 }
 
-// Inflow is the water that runs into a map at one of the cells of its edge, from land that the map does not show. What
-// reaches a lake beyond the edge, less what the lake loses to the air there, enters at one of the lake's cells.
+// Inflow is the water that runs into a map from land that the map does not show. It enters where a course of the
+// parent's starts at the edge of the map, or where it joins one farther in. What reaches a lake from beyond the edge,
+// less what the lake loses to the air there, enters at one of the lake's cells. What meets neither enters at the first
+// of the parent's cells it reaches that the map shows whole.
 type Inflow struct {
 	// Cell is the cell the water enters at.
 	Cell int32
@@ -196,6 +198,9 @@ func drain(ctx *StageCtx, fixed *pins, least riverLimits) error {
 	for _, cell := range slices.Backward(order) {
 		m.Flow[cell] += runoff[cell]
 		drained[cell] += mesh.Area[cell]
+		if fixed != nil {
+			fixed.trim(m, cell, drained)
+		}
 		basin := m.Lake[cell]
 		if basin == None {
 			if down := m.Downhill[cell]; bed[down] >= 0 {
@@ -408,7 +413,7 @@ func flood(mesh *sphere.Mesh, height []float64, sources []int32, reached []bool,
 }
 
 // landDrained returns the area of the land that drains through each cell of a map whose water has been worked out, in
-// steradians. A lake's outlet has what drains into any of the lake's cells.
+// steradians. A lake's outlet has what drains into any of the lake's cells, or none if the lake spills nothing.
 func landDrained(m *Map) []float64 {
 	next := slices.Clone(m.Downhill)
 	drained := make([]float64, len(next))
@@ -435,9 +440,13 @@ func landDrained(m *Map) []float64 {
 	}
 	for len(ready) > 0 {
 		last := len(ready) - 1
-		down := next[ready[last]]
-		area := drained[ready[last]]
+		cell := ready[last]
 		ready = ready[:last]
+		if on := m.Lake[cell]; on != None && m.Lakes[on].Outlet == cell && m.Flow[cell] <= 0 {
+			drained[cell] = 0
+		}
+		down := next[cell]
+		area := drained[cell]
 		if down == None {
 			continue
 		}

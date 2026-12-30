@@ -122,6 +122,7 @@ func TestLoadRefusals(t *testing.T) {
 		{name: "region mesh too fine", rest: `, "world": {"mesh_level": {"region": 15}}`},
 		{name: "continent mesh too fine for any world", rest: `, "world": {"mesh_level": {"world": 9, "continent": 12}}`},
 		{name: "region mesh too fine for any world", rest: `, "world": {"mesh_level": {"world": 8, "continent": 11, "region": 15}}`},
+		{name: "continent mesh too fine for so little ocean", rest: `, "world": {"ocean_fraction": 0.59, "mesh_level": {"world": 8, "continent": 11}}`},
 		{name: "bad path", rest: `, "nodes": {"x1": {"name": "x"}}`},
 		{name: "negative reroll", rest: `, "nodes": {"c1": {"reroll": -1}}`},
 		{name: "world reroll", rest: `, "nodes": {"": {"reroll": 1}}`},
@@ -197,24 +198,39 @@ func TestParams(t *testing.T) {
 	c.NoError(s.Validate())
 	p := s.Params()
 	c.Equal([]int{9, 11, 14}, []int{p.WorldMeshLevel, p.ContinentMeshLevel, p.RegionMeshLevel})
+
+	// One with little ocean can have a continent that covers most of the planet, so its continents stop sooner.
+	s.World.OceanFraction = new(spec.MinFinestContinentOcean)
+	c.Equal(11, s.Params().ContinentMeshLevel)
+	s.World.OceanFraction = new(0.0)
+	c.NoError(s.Validate())
+	p = s.Params()
+	c.Equal([]int{9, 10, 13}, []int{p.WorldMeshLevel, p.ContinentMeshLevel, p.RegionMeshLevel})
 }
 
-func TestMeshLevelWorldRange(t *testing.T) {
+func TestWorldMeshLevelRange(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
-		level spec.MeshLevel
+		world spec.World
 		low   int
 		high  int
 	}{
 		{name: "no overrides", low: 4, high: 9},
-		{name: "own override does not matter", level: spec.MeshLevel{World: new(5)}, low: 4, high: 9},
-		{name: "continent", level: spec.MeshLevel{Continent: new(10)}, low: 6, high: 9},
+		{name: "own override does not matter", world: spec.World{MeshLevel: spec.MeshLevel{World: new(5)}}, low: 4, high: 9},
+		{name: "continent", world: spec.World{MeshLevel: spec.MeshLevel{Continent: new(10)}}, low: 6, high: 9},
 		// The continent's level follows the world's, three levels finer.
-		{name: "region", level: spec.MeshLevel{Region: new(11)}, low: 4, high: 7},
+		{name: "region", world: spec.World{MeshLevel: spec.MeshLevel{Region: new(11)}}, low: 4, high: 7},
+		// With little ocean, the continents of the finest worlds stop at level 10, which leaves room for the regions.
+		{
+			name:  "region with little ocean",
+			world: spec.World{OceanFraction: new(0.0), MeshLevel: spec.MeshLevel{Region: new(11)}},
+			low:   4,
+			high:  9,
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c := check.New(t)
-			low, high := tc.level.WorldRange()
+			low, high := tc.world.WorldMeshLevelRange()
 			c.Equal(tc.low, low)
 			c.Equal(tc.high, high)
 		})
@@ -293,8 +309,6 @@ func TestPath(t *testing.T) {
 	}
 }
 
-// TestClone checks that a clone equals the original yet shares none of its pointers, its map or its lists, whichever
-// fields the world parameters have.
 // TestSettlementEdits pins how settlements are added to a region and taken out of it again.
 func TestSettlementEdits(t *testing.T) {
 	c := check.New(t)
@@ -343,6 +357,8 @@ func TestSettlementEdits(t *testing.T) {
 	c.NoError(s.Validate())
 }
 
+// TestClone checks that a clone equals the original yet shares none of its pointers, its map or its lists, whichever
+// fields the world parameters have.
 func TestClone(t *testing.T) {
 	c := check.New(t)
 	s := spec.New("demo", 1)

@@ -59,4 +59,5 @@ Each task is one commit and includes the tests named for its package in the desi
   continent or a region: for the world, change the seed instead. A mesh level that is not given keeps its default
   distance from the level above it, and each level must be one to four levels finer than the one above. No continent's
   map may be finer than level 11 and no region's than level 14, which bounds the memory a map takes, and a level that
-  is not given stops there: the finest world, of level 9, has its continents at 11 and its regions at 14.
+  is not given stops there: the finest world, of level 9, has its continents at 11 and its regions at 14. Where
+  `ocean_fraction` is below 0.6, one continent can cover most of the planet, so the limit for continents is 10.

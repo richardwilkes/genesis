@@ -24,11 +24,15 @@ type shading struct {
 	light      []float64
 	lakes      []float64
 	covers     []bool
+	reach      []uint8
+	roots      []int32
 	borders    [][]sphere.Vec3
 	roads      [][]sphere.Vec3
 	lightOnce  sync.Once
 	lakesOnce  sync.Once
 	coverOnce  sync.Once
+	reachOnce  sync.Once
+	rootOnce   sync.Once
 	borderOnce sync.Once
 	roadOnce   sync.Once
 }
@@ -90,6 +94,76 @@ func covered(m *gen.Map) []bool {
 		}
 	})
 	return s.covers
+}
+
+// unreached is what reach gives a cell that a map does not have.
+const unreached = 255
+
+// reach returns, for each cell of the map above m, how many steps it is from the cells of the node that m is the map
+// of, going by way of the cells that m has the whole of, or unreached if m does not have it.
+func reach(m *gen.Map) []uint8 {
+	s := shadingOf(m)
+	s.reachOnce.Do(func() {
+		above := m.Parent
+		whole := covered(m)
+		s.reach = make([]uint8, len(above.Mesh.Pos))
+		for i := range s.reach {
+			s.reach[i] = unreached
+		}
+		var frontier []int32
+		id := m.Path.ID()
+		for i := range above.Continents {
+			if above.Continents[i].ID == id {
+				frontier = above.Continents[i].Cells
+			}
+		}
+		for i := range above.Regions {
+			if above.Regions[i].ID == id {
+				frontier = above.Regions[i].Cells
+			}
+		}
+		for _, cell := range frontier {
+			s.reach[cell] = 0
+		}
+		for steps := uint8(1); len(frontier) != 0 && steps < unreached; steps++ {
+			var next []int32
+			for _, cell := range frontier {
+				if !whole[cell] {
+					continue
+				}
+				for _, neighbor := range above.Mesh.Neighbors(cell) {
+					if s.reach[neighbor] == unreached && m.Mesh.Carried(neighbor) != sphere.NoVertex {
+						s.reach[neighbor] = steps
+						next = append(next, neighbor)
+					}
+				}
+			}
+			frontier = next
+		}
+	})
+	return s.reach
+}
+
+// rooted returns, for each cell of a map, the index of the first of the triangles that the map's mesh started with that
+// the cell is in or on the edge of. Those are in the order that the mesh they were taken from has them in.
+func rooted(m *gen.Map) []int32 {
+	s := shadingOf(m)
+	s.rootOnce.Do(func() {
+		mesh := m.Mesh
+		_, each := mesh.Roots()
+		s.roots = make([]int32, len(mesh.Pos))
+		for i := range s.roots {
+			s.roots[i] = gen.None
+		}
+		for i, tri := range mesh.Tris {
+			for _, cell := range tri {
+				if s.roots[cell] == gen.None {
+					s.roots[cell] = int32(i / each)
+				}
+			}
+		}
+	})
+	return s.roots
 }
 
 // regionBorders returns the lines along which the regions of a continent's map meet, as traceBorders has them.

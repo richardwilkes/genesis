@@ -139,4 +139,28 @@ func TestLineage(t *testing.T) {
 	// Three levels of subdivision put 21 vertices inside each triangle.
 	c.Equal(21*len(patch.Tris)/(1<<(2*levels)), inside)
 	c.Equal(int32(sphere.NoVertex), patch.Carried(int32(len(whole.Pos)-1)))
+
+	// The triangles that the patch started with are triangles of the whole sphere's, and each of the patch's triangles
+	// lies in the one that its place among them gives it.
+	roots, each := patch.Roots()
+	c.Equal(len(patch.Tris), len(roots)*each)
+	for i, tri := range patch.Tris {
+		root := roots[i/each]
+		if slices.ContainsFunc(root[:], func(vertex int32) bool { return int(vertex) >= len(patch.Source) }) ||
+			!adjacent(root[0], root[1]) || !adjacent(root[1], root[2]) || !adjacent(root[2], root[0]) {
+			t.Fatalf("%v is not a triangle that the patch started with", root)
+		}
+		for _, vertex := range tri {
+			for _, corner := range lineage.Corners[vertex] {
+				if corner != sphere.NoVertex && !slices.Contains(root[:], corner) {
+					t.Fatalf("triangle %d is not in %v, which it is given as being part of", i, root)
+				}
+			}
+		}
+	}
+	// A patch that is not subdivided started with the triangles it has.
+	plain := whole.Refine([]int32{0}, 1, 0)
+	roots, each = plain.Roots()
+	c.Equal(plain.Tris, roots)
+	c.Equal(1, each)
 }

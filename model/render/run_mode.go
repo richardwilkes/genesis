@@ -230,7 +230,7 @@ func Render(opts *Options, files []string, stats io.Writer) error {
 		view = Frame(one.Center, framedRadius(one.Radius, one.Area, len(one.Cells)), opts.Size)
 	default:
 	}
-	img, err := Picture(m, look, &view, which)
+	img, err := Picture(NewScene(m), look, &view, which)
 	if err != nil {
 		return err
 	}

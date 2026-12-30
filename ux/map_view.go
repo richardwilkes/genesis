@@ -105,7 +105,7 @@ type picturing struct {
 }
 
 func (p *picturing) draw() (*unison.Image, error) {
-	return render.Picture(p.m, p.look, &p.view, p.overlays)
+	return render.Picture(render.NewScene(p.m), p.look, &p.view, p.overlays)
 }
 
 // drawPicture draws the picture that a map view shows. It is a variable so that a test can hold a picture back.

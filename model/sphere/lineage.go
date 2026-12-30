@@ -68,6 +68,25 @@ func (m *Mesh) Lineage() *Lineage {
 	return l
 }
 
+// Roots returns the triangles that the mesh started with, as vertex indexes, and how many of the triangles in Tris each
+// of them has become. Tris holds those of the first of them, then those of the second, and so on.
+func (m *Mesh) Roots() (roots [][3]int32, each int) {
+	levels := m.Level - m.baseLevel
+	if levels == 0 {
+		return slices.Clone(m.Tris), 1
+	}
+	each = 1 << (2 * levels)
+	roots = make([][3]int32, len(m.Tris)/each)
+	for i := range roots {
+		// Each subdivision puts the part of a triangle at each of its corners first, in the order of the corners,
+		// with that corner as the first of the part's own.
+		for k := range 3 {
+			roots[i][k] = m.Tris[i*each+k*each/4][0]
+		}
+	}
+	return roots, each
+}
+
 // Carried returns the vertex of a mesh made by Refine that was carried over from the given vertex of the mesh it was
 // made from, or NoVertex if that one was left out.
 func (m *Mesh) Carried(source int32) int32 {

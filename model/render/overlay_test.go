@@ -30,7 +30,7 @@ import (
 // picture returns the pixels of a map drawn with a set of overlays.
 func picture(t *testing.T, m *gen.Map, view *render.View, which render.Overlays) *image.NRGBA {
 	t.Helper()
-	img, err := render.Picture(m, style.Elevation, view, which)
+	img, err := render.Picture(render.NewScene(m), style.Elevation, view, which)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -333,7 +333,7 @@ func TestLinesNearRim(t *testing.T) {
 		{name: "border", m: continent, lines: render.TraceBorders(continent), draw: overlaid(continent, overlay.Regions)},
 		{name: "road", m: region, lines: roads, draw: overlaid(region, overlay.Roads)},
 		{name: "highlight", m: continent, lines: outline, draw: func(view *render.View) *image.NRGBA {
-			base, imgErr := render.Picture(continent, style.Elevation, view, 0)
+			base, imgErr := render.Picture(render.NewScene(continent), style.Elevation, view, 0)
 			c.NoError(imgErr)
 			img, imgErr := unison.NewImageFromDrawing(view.Width, view.Height, 72, func(canvas *unison.Canvas) {
 				canvas.DrawImage(base, geom.Point{}, nil, nil)
@@ -644,7 +644,7 @@ func TestRegionOverlays(t *testing.T) {
 			}
 		}
 	}
-	c.Equal(own+elsewhere, len(render.Places(m)))
+	c.Equal(own+elsewhere, len(render.Places(render.NewScene(m))))
 	marks := changed(overlay.Cities, near(places, 110, 26))
 	marked := 0
 	for _, one := range places[:own] {

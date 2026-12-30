@@ -16,8 +16,9 @@ kept the neighbors count against, and [phase 12](phase-12-cache.md), whose cache
   the one gives way to that of the other. Only the outermost ring of a map's halo differs, where the detail fades out.
   The shores of the parent's lakes and the courses of its rivers follow the parent's seed, so they too come out
   alike. What a map works out for itself, its smaller streams and lakes, may still differ from its neighbor's.
-- Drawing. A picture is drawn from a map, the siblings given with it and the maps above. Each part of the parent
-  is drawn from the sibling whose own it is or, failing that, from the one that reaches furthest over it.
+- Drawing. A picture is drawn from a scene: a map, the maps of the siblings given with it and the maps above them.
+  Each triangle of the parent's cells is drawn from the map that is nearest to it, and from the parent's map if none
+  of them has it.
 - The app. A view asks for the maps of the siblings that it shows, nearest the middle first, when the Neighbors
   check box of its toolbar is on. They count against the limit on the regions kept, and none is asked for that
   there is no room for.
@@ -25,9 +26,10 @@ kept the neighbors count against, and [phase 12](phase-12-cache.md), whose cache
 ## Tasks
 
 - [x] `model/gen`: heights and pinned water that the maps of siblings have alike where they overlap.
-- [ ] `model/render`: a picture, its overlays and what is said of a point drawn from a map and its siblings.
-- [ ] `ux`, `model/settings`: the siblings in view asked for on demand, within the limit, and the Neighbors check
-      box.
+- [x] `model/render`: a picture and its overlays drawn from a map and its siblings, and a finder of the map that a
+      point is drawn from.
+- [ ] `ux`, `model/settings`: the siblings in view asked for on demand, within the limit, what is said of a point of
+      one, and the Neighbors check box.
 
 ## Notes and deviations
 
@@ -67,10 +69,34 @@ kept the neighbors count against, and [phase 12](phase-12-cache.md), whose cache
 - Two choices have no test: that detail blended from more than one sibling is made as rough as that of one alone,
   and that the sea takes after the sibling beside it. Neither bears on whether siblings agree, and a test of either
   would have to work the heights out again as the stage does.
+- Which map draws a triangle of the parent's cells goes by the steps from each map's own cells to its three
+  corners, taken together, and the map given first where two are as near. So the map of the view draws its own
+  region and the nearer half of what lies between it and a neighbor, and a neighbor that is given draws the rest in
+  place of the view's own halo.
+- The finder looks a point up in the parent's map first when there are siblings, to learn which map draws it, and
+  then in that map: two searches for a pixel, where a map alone needs one. A picture 1100 pixels square with every
+  overlay took 38 ms of a map alone and 150 ms with thirty neighbors, on a world of the least mesh level.
+- A highway is the one thing drawn from a map beyond the triangles that are its own: as far as the continent's cell
+  where the next map's stretch starts, since the two stretches meet only there. Where a region between two others
+  has no map in the scene, their two stretches of a highway that crosses it need not meet.
+- A continent's map draws the border between its land and that of another continent that lies against it, so two
+  such continents side by side each draw that border.
+- `sphere.Mesh.Roots` gives the triangles that a mesh started with, each of which is a run of its triangles. What
+  a map of a scene draws is worked out for those, not for each of its triangles, so a scene that gains or loses a
+  map costs little to draw again. A cell on the line between two of them goes with the first.
+- A scene leaves out a map that does not have the parent that its own map has, as a map made before the parent was
+  last generated would be.
 
 ## Verification
 
-- Part 1: `./build.sh -a` passes.
+- Parts 1 and 2: `./build.sh -a` passes.
 - With each of these taken out in turn, a test fails: the detail of a sibling's cells coming from that sibling's
   seed, the courses of pinned rivers following the parent's seed, the fade in the outermost ring of the halo, a
   hollow beside a pinned lake joining it, and a map noting the seeds of only the siblings with a say in it.
+- Likewise for the drawing: the nearest map drawing a triangle, the steps that say which is nearest, the coastline
+  and the rivers going by what a map draws, a highway stopping where the next map's stretch starts and nowhere
+  before, the settlements and the cities of every map being among the places, the parent's map being left out
+  where any of the maps is drawn, a map of another parent being left out, and the numbering of the triangles that
+  a mesh started with.
+- Looked at in pictures of a region of the least mesh level alone, with one neighbor and with thirty: the land, the
+  coast and the rivers run on from one map to the next with no seam to be seen.

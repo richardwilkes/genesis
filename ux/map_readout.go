@@ -47,12 +47,12 @@ type mapReadout struct {
 func newMapReadout(m *gen.Map) *mapReadout {
 	r := &mapReadout{
 		m:      m,
-		find:   render.NewFinder(m),
-		places: render.Places(m),
+		find:   render.NewFinder(render.NewScene(m)),
+		places: render.Places(render.NewScene(m)),
 		rivers: make(map[*gen.Map]map[int32]int),
 	}
 	if m.Parent != nil && len(m.Parent.Region) != 0 {
-		r.above = render.NewFinder(m.Parent)
+		r.above = render.NewFinder(render.NewScene(m.Parent))
 	}
 	for one := m; one != nil; one = one.Parent {
 		r.world = one

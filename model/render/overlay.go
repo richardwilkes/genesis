@@ -78,27 +78,27 @@ func (o Overlays) With(kind overlay.Overlay, on bool) Overlays {
 	return o &^ (1 << kind)
 }
 
-// DrawOverlays draws the overlays in the set for the part of the map the view shows, and of the maps above it where
-// the view reaches past it. The canvas must have the top left corner of the view's image at its origin and one pixel
-// of that image to the unit.
-func DrawOverlays(canvas *unison.Canvas, m *gen.Map, view *View, which Overlays) {
+// DrawOverlays draws the overlays in the set for the part of a scene the view shows, and of the maps above the scene's
+// where the view reaches past them. The canvas must have the top left corner of the view's image at its origin and
+// one pixel of that image to the unit.
+func DrawOverlays(canvas *unison.Canvas, s *Scene, view *View, which Overlays) {
 	if which.Has(overlay.Coastline) {
-		drawCoastline(canvas, m, view)
+		drawCoastline(canvas, s, view)
 	}
 	if which.Has(overlay.Rivers) {
-		drawRivers(canvas, m, view)
+		drawRivers(canvas, s, view)
 	}
 	if which.Has(overlay.Graticule) {
 		drawGraticule(canvas, view)
 	}
 	if which.Has(overlay.Regions) {
-		drawRegions(canvas, m, view)
+		drawRegions(canvas, s, view)
 	}
 	if which.Has(overlay.Roads) {
-		drawRoads(canvas, m, view)
+		drawRoads(canvas, s, view)
 	}
 	if which.Has(overlay.Cities) {
-		drawCities(canvas, m, view)
+		drawCities(canvas, s, view)
 	}
 }
 
@@ -260,31 +260,36 @@ func (p *pen) bend(a, b, c spot, halvings int) {
 
 // drawCoastline outlines the seas and the lakes, along the same lines that the base layer changes from land to water.
 // Each part of the world is outlined from the map that the base layer draws it from.
-func drawCoastline(canvas *unison.Canvas, m *gen.Map, view *View) {
+func drawCoastline(canvas *unison.Canvas, s *Scene, view *View) {
 	spots := newSpotter(view)
 	path := unison.NewPath()
-	var finer *gen.Map
-	for ; m != nil; m = m.Parent {
-		skip := coveredBy(finer)
-		traceContour(path, m.Mesh, &spots, m.Elevation, 0, skip)
+	trace := func(m *gen.Map, tris [][3]int32, skip func(a, b, c int32) bool) {
+		traceContour(path, m.Mesh, tris, &spots, m.Elevation, 0, skip)
 		if len(m.Lakes) != 0 {
-			traceContour(path, m.Mesh, &spots, lakeCover(m), 0.5, skip)
+			traceContour(path, m.Mesh, tris, &spots, lakeCover(m), 0.5, skip)
 		}
-		finer = m
 	}
+	for i, m := range s.maps {
+		for _, run := range s.triangles(i) {
+			trace(m, m.Mesh.Tris[run[0]:run[1]], nil)
+		}
+	}
+	s.above(func(_ *gen.Map) bool { return true }, func(m *gen.Map, skip func(a, b, c int32) bool) {
+		trace(m, m.Mesh.Tris, skip)
+	})
 	canvas.DrawPath(path, strokePaint(coastColor, max(math.Sqrt(view.Scale/referenceScale), 0.75)))
 }
 
-// traceContour adds to the path the line along which a layer's value, interpolated between cells, crosses a level,
-// leaving out the triangles that skip reports.
-func traceContour(path *unison.Path, mesh *sphere.Mesh, spots *spotter, layer []float64, level float64,
-	skip func(a, b, c int32) bool,
+// traceContour adds to the path the line along which a layer's value, interpolated between cells, crosses a level in
+// the given triangles of a mesh, leaving out those that skip reports, if it is not nil.
+func traceContour(path *unison.Path, mesh *sphere.Mesh, tris [][3]int32, spots *spotter, layer []float64,
+	level float64, skip func(a, b, c int32) bool,
 ) {
 	// The line crosses a triangle straight from one of its sides to another.
 	var ends [2]sphere.Vec3
 	line := pen{spots: spots, path: path}
-	for _, tri := range mesh.Tris {
-		if skip(tri[0], tri[1], tri[2]) {
+	for _, tri := range tris {
+		if skip != nil && skip(tri[0], tri[1], tri[2]) {
 			continue
 		}
 		count := 0
@@ -308,22 +313,17 @@ func traceContour(path *unison.Path, mesh *sphere.Mesh, spots *spotter, layer []
 }
 
 // drawRivers draws each river as a curve through the cells it crosses, wider the more water it carries there. Rivers
-// too small to see at the view's scale are left out. Each part of the world has the rivers of the finest map that
-// covers it, among those whose rivers have been worked out.
-func drawRivers(canvas *unison.Canvas, m *gen.Map, view *View) {
+// too small to see at the view's scale are left out. Each part of the world has the rivers of the map that the base
+// layer draws it from, or of the finest map that covers it among those whose rivers have been worked out.
+func drawRivers(canvas *unison.Canvas, s *Scene, view *View) {
 	spots := newSpotter(view)
 	zoom := math.Sqrt(view.Scale / referenceScale)
 	// Stretches of about the same width share a path.
 	var paths []*unison.Path
 	var course []spot
 	line := pen{spots: &spots}
-	var finer *gen.Map
-	for ; m != nil; m = m.Parent {
-		if m.Flow == nil {
-			continue
-		}
-		skip := coveredBy(finer)
-		finer = m
+	// rivers draws the rivers of a map, leaving out each step between two cells that skip reports.
+	rivers := func(m *gen.Map, skip func(from, to int32) bool) {
 		for i := range m.Rivers {
 			river := &m.Rivers[i]
 			if riverWidth*zoom*math.Pow(river.Flow/riverWidthFlow, riverWidthPower) < thinnestRiver {
@@ -336,7 +336,7 @@ func drawRivers(canvas *unison.Canvas, m *gen.Map, view *View) {
 			}
 			last := len(course) - 1
 			for k := range last {
-				if skip(river.Cells[k], river.Cells[k+1], sphere.NoVertex) {
+				if skip(river.Cells[k], river.Cells[k+1]) {
 					continue
 				}
 				width := riverWidth * zoom * math.Pow(m.Flow[river.Cells[k]]/riverWidthFlow, riverWidthPower)
@@ -366,6 +366,17 @@ func drawRivers(canvas *unison.Canvas, m *gen.Map, view *View) {
 			}
 		}
 	}
+	worked := func(m *gen.Map) bool { return m.Flow != nil }
+	for i, m := range s.maps {
+		if worked(m) {
+			// A step is drawn from the map that draws the cell it leaves, which is the one the curve bends around.
+			draws := s.draws(i)
+			rivers(m, func(from, _ int32) bool { return !draws(from) })
+		}
+	}
+	s.above(worked, func(m *gen.Map, skip func(a, b, c int32) bool) {
+		rivers(m, func(from, to int32) bool { return skip(from, to, sphere.NoVertex) })
+	})
 	for step, path := range paths {
 		if path != nil {
 			canvas.DrawPath(path, strokePaint(riverColor, float64(step)*riverWidthStep))
@@ -408,19 +419,19 @@ func drawGraticule(canvas *unison.Canvas, view *View) {
 	canvas.DrawPath(path, strokePaint(graticuleColor, 1))
 }
 
-// Picture returns an image of the part of the map the view shows, colored in the given style, with the overlays in the
+// Picture returns an image of the part of a scene the view shows, colored in the given style, with the overlays in the
 // set drawn over it. It is drawn from the maps that Raster draws from. A globe is given an outline, which also smooths
 // its edge.
-func Picture(m *gen.Map, look style.Style, view *View, which Overlays) (*unison.Image, error) {
-	m = drawnFrom(m, look)
-	base, err := unison.NewImageFromPixels(view.Width, view.Height, Raster(m, look, view).Pix, geom.NewPoint(1, 1))
+func Picture(s *Scene, look style.Style, view *View, which Overlays) (*unison.Image, error) {
+	s = s.drawnFrom(look)
+	base, err := unison.NewImageFromPixels(view.Width, view.Height, Raster(s, look, view).Pix, geom.NewPoint(1, 1))
 	_, globe := view.Projection.(*Orthographic)
 	if err != nil || which == 0 && !globe {
 		return base, err
 	}
 	return unison.NewImageFromDrawing(view.Width, view.Height, 72, func(canvas *unison.Canvas) {
 		canvas.DrawImage(base, geom.Point{}, nil, nil)
-		DrawOverlays(canvas, m, view, which)
+		DrawOverlays(canvas, s, view, which)
 		if globe {
 			x, y := view.Pixel(0, 0)
 			canvas.DrawCircle(geom.NewPoint(float32(x), float32(y)), float32(view.Scale), strokePaint(coastColor, 1.5))

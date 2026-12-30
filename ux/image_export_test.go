@@ -52,7 +52,7 @@ func TestWritePNG(t *testing.T) {
 		draw.Draw(rgba, rgba.Bounds(), img, image.Point{}, draw.Src)
 		return rgba
 	}
-	base := render.Raster(m, style.Elevation, &view)
+	base := render.Raster(render.NewScene(m), style.Elevation, &view)
 	got := export()
 	c.Equal(base.Bounds(), got.Bounds())
 	c.True(bytes.Equal(base.Pix, got.Pix), "the image differs from the map in the style and view asked for")

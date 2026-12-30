@@ -95,7 +95,7 @@ func TestRaster(t *testing.T) {
 	for _, look := range style.Styles {
 		// A map of the whole world has no gaps.
 		view := render.Fit(render.Equirectangular{}, 64, 64)
-		img := render.Raster(m, look, &view)
+		img := render.Raster(render.NewScene(m), look, &view)
 		for i := 3; i < len(img.Pix); i += 4 {
 			if img.Pix[i] != 255 {
 				t.Fatalf("%v: pixel %d of the world map is not opaque", look, i/4)
@@ -104,14 +104,14 @@ func TestRaster(t *testing.T) {
 
 		// A Lambert map is a disc, with nothing outside it.
 		view = render.Fit(render.NewLambert(sphere.FromLatLon(20, 30)), 64, 64)
-		img = render.Raster(m, look, &view)
+		img = render.Raster(render.NewScene(m), look, &view)
 		c.Equal(uint8(255), img.RGBAAt(32, 32).A, "%v", look)
 		c.Equal(uint8(0), img.RGBAAt(0, 0).A, "%v", look)
 		c.Equal(uint8(0), img.RGBAAt(63, 63).A, "%v", look)
 
 		// The image does not depend on how many goroutines drew it.
 		previous := runtime.GOMAXPROCS(1)
-		alone := render.Raster(m, look, &view)
+		alone := render.Raster(render.NewScene(m), look, &view)
 		runtime.GOMAXPROCS(previous)
 		c.Equal(img.Pix, alone.Pix, "%v", look)
 	}
@@ -172,7 +172,8 @@ func TestRasterOfPatch(t *testing.T) {
 	c.True(beyond > 0, "the view shows nothing beyond the continent's map")
 
 	// The continent's map has no plates.
-	c.Equal(render.Raster(world, style.Plates, &view).Pix, render.Raster(m, style.Plates, &view).Pix)
+	c.Equal(render.Raster(render.NewScene(world), style.Plates, &view).Pix,
+		render.Raster(render.NewScene(m), style.Plates, &view).Pix)
 }
 
 // TestRegionRelief pins that a region's map is shaded much as its continent's map shades the same ground, and not by

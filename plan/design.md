@@ -275,6 +275,13 @@ backlog.
   interpolated, the coastline at the interpolated sea-level contour, and hillshade. Outside a patch it falls back to
   the parent map, so a continent is never drawn in a void, and so do the overlays. A style whose layers a node's map
   lacks, such as the plates, is drawn from the nearest map above it that has them.
+- A picture is drawn from a scene: a map, the maps of any of its siblings that are to be drawn beside it, and the maps
+  above them. Each triangle of the parent's cells is drawn from the map that is nearest to it, going by the steps from
+  the map's own cells to the triangle's three corners, and from the parent's map if none of them has it. The coastline
+  goes by the same triangles, and a stretch of a river by the map that draws the cell it bends around. Each map has
+  all of the roads between its own places and all of its settlements. The stretches of a highway on the maps of two
+  regions go the same way only through the continent's cells on either side of the border, so a map has its stretch
+  as far as the first of those cells that another map is nearer to, where that map's stretch takes the highway up.
 - A region's roads are drawn in three widths, and its settlements in place of the continent's cities that are in it.
   A continent's highways are drawn on its own map and, on a region's, beyond the region's own stretch of each.
 - Overlays are drawn as paths on a `*unison.Canvas`: rivers by flux, the coastline, the graticule, the borders of a
@@ -379,7 +386,8 @@ Each test pins a stated guarantee:
   before the last change generates nothing; an atlas counts once the memory that a node's maps share; maps taken
   from a cache are those that are generated, and only what a change to the spec bears on is generated again.
 - `render`: projection forward then inverse returns the input; north at the middle of a globe lies along the meridian
-  there however the globe is turned, and in no direction at a pole.
+  there however the globe is turned, and in no direction at a pole; a scene of two regions' maps is drawn from each
+  where its own cells are, and shows nothing of one where the other is drawn.
 
 Model behavior is tested in `model`. `ux` tests start a headless workspace through `ux/uxtest` only where the behavior
 needs the real UI, and never call `t.Parallel`.

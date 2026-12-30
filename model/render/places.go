@@ -91,23 +91,23 @@ func placed(m *gen.Map) *gen.Map {
 	return m
 }
 
-// drawRegions draws the borders between a continent's regions as dashed lines, and the border between the continent
-// and the land of another that lies against it.
-func drawRegions(canvas *unison.Canvas, m *gen.Map, view *View) {
-	if m = placed(m); m == nil {
-		return
-	}
+// drawRegions draws the borders between the regions of each continent that a scene has the map of as dashed lines,
+// and the border between the continent and the land of another that lies against it.
+func drawRegions(canvas *unison.Canvas, s *Scene, view *View) {
 	spots := newSpotter(view)
 	size, _ := placeSize(view)
 	image := geom.NewRect(0, 0, float32(view.Width), float32(view.Height))
 	path := unison.NewPath()
 	one := unison.NewPath()
-	for _, border := range regionBorders(m) {
-		one.Reset()
-		spots.trace(one, border)
-		// Dashes take as long to make out of sight as in it, so a line that does not come into the image is left out.
-		if one.Bounds().Inset(geom.NewUniformInsets(-borderWidth * size)).Intersects(image) {
-			path.Path(one, false)
+	for _, m := range s.continents() {
+		for _, border := range regionBorders(m) {
+			one.Reset()
+			spots.trace(one, border)
+			// Dashes take as long to make out of sight as in it, so a line that does not come into the image is left
+			// out.
+			if one.Bounds().Inset(geom.NewUniformInsets(-borderWidth * size)).Intersects(image) {
+				path.Path(one, false)
+			}
 		}
 	}
 	paint := strokePaint(borderColor, borderWidth*float64(size))
@@ -253,32 +253,54 @@ func (s *spotter) trace(path *unison.Path, points []sphere.Vec3) {
 	line.straight(start, previous)
 }
 
-// drawRoads draws a map's roads, the wider the more of a road each is, with the lesser ones beneath. Each part of the
+// drawRoads draws a scene's roads, the wider the more of a road each is, with the lesser ones beneath. Each part of the
 // world has the roads of the finest map that covers it, among those that have any: a region's own, and beyond them the
-// highways of the rest of its continent.
-func drawRoads(canvas *unison.Canvas, m *gen.Map, view *View) {
+// highways of the rest of its continent. Where the maps of several regions lie side by side, each has all of the roads
+// between its own places, and of a highway what kept gives it.
+func drawRoads(canvas *unison.Canvas, s *Scene, view *View) {
 	size, _ := placeSize(view)
 	spots := newSpotter(view)
 	var paths [road.Highway + 1]*unison.Path
-	var finer *gen.Map
-	var points []sphere.Vec3
-	for ; m != nil; m = m.Parent {
-		if len(m.Roads) == 0 {
+	path := func(kind road.Kind) *unison.Path {
+		if paths[kind] == nil {
+			paths[kind] = unison.NewPath()
+		}
+		return paths[kind]
+	}
+	has := func(m *gen.Map) bool { return len(m.Roads) != 0 }
+	finest := true
+	for i, m := range s.maps {
+		if !has(m) {
 			continue
 		}
-		skip := coveredBy(finer)
-		var lines [][]sphere.Vec3
-		if finer == nil {
-			lines = roadLines(m)
+		finest = false
+		lines := roadLines(m)
+		for k := range m.Roads {
+			one := &m.Roads[k]
+			if s.alone() || one.Parent == gen.None {
+				spots.trace(path(one.Kind), lines[k])
+				continue
+			}
+			for _, part := range s.kept(i, one) {
+				if len(part) == len(one.Cells) {
+					spots.trace(path(one.Kind), lines[k])
+				} else {
+					spots.trace(path(one.Kind), soften(part, roadPasses))
+				}
+			}
 		}
-		finer = m
+	}
+	var points []sphere.Vec3
+	s.above(has, func(m *gen.Map, skip func(a, b, c int32) bool) {
+		var lines [][]sphere.Vec3
+		if finest {
+			lines = roadLines(m)
+			finest = false
+		}
 		for i := range m.Roads {
 			one := &m.Roads[i]
-			if paths[one.Kind] == nil {
-				paths[one.Kind] = unison.NewPath()
-			}
 			if lines != nil {
-				spots.trace(paths[one.Kind], lines[i])
+				spots.trace(path(one.Kind), lines[i])
 				continue
 			}
 			// What is left of a road that a finer map covers a part of is drawn a stretch at a time. The ends of a
@@ -287,7 +309,7 @@ func drawRoads(canvas *unison.Canvas, m *gen.Map, view *View) {
 			for k, cell := range one.Cells {
 				if k > 0 && skip(one.Cells[k-1], cell, sphere.NoVertex) {
 					if len(points) > 1 {
-						spots.trace(paths[one.Kind], soften(points, roadPasses))
+						spots.trace(path(one.Kind), soften(points, roadPasses))
 					}
 					points = points[:0]
 					continue
@@ -298,15 +320,51 @@ func drawRoads(canvas *unison.Canvas, m *gen.Map, view *View) {
 				points = append(points, m.Mesh.Pos[cell])
 			}
 			if len(points) > 1 {
-				spots.trace(paths[one.Kind], soften(points, roadPasses))
+				spots.trace(path(one.Kind), soften(points, roadPasses))
 			}
 		}
-	}
+	})
 	for kind, width := range [...]float64{road.Track: roadTrack, road.Road: roadRoad, road.Highway: roadHighway} {
 		if paths[kind] != nil {
 			canvas.DrawPath(paths[kind], strokePaint(roadColor, width*float64(size)))
 		}
 	}
+}
+
+// kept returns the parts of a stretch of a highway on one of a scene's maps that are drawn from that map, each as the
+// points of the unit sphere it passes through. The maps of regions that lie side by side each have a stretch of a
+// highway that crosses them, and those go the same way only through the cells of the continent's that the highway
+// runs through at a border. So a stretch is drawn as far as the first such cell that another map is nearer to, where
+// that map's stretch takes the highway up, and again from the next that this map is the nearest to.
+func (s *Scene) kept(i int, stretch *gen.Road) [][]sphere.Vec3 {
+	m := s.maps[i]
+	mesh := m.Mesh
+	highway := m.Parent.Roads[stretch.Parent].Cells
+	var parts [][]sphere.Vec3
+	var part []sphere.Vec3
+	by := i
+	for k, cell := range stretch.Cells {
+		switch {
+		case k == 0:
+		case by == i:
+			if len(part) == 0 {
+				part = append(part, mesh.Pos[stretch.Cells[k-1]])
+			}
+			part = append(part, mesh.Pos[cell])
+		case len(part) != 0:
+			parts = append(parts, part)
+			part = nil
+		}
+		if int(cell) < len(mesh.Source) && slices.Contains(highway, mesh.Source[cell]) {
+			if nearest := s.keeper(mesh.Source[cell]); nearest >= 0 {
+				by = nearest
+			}
+		}
+	}
+	if len(part) != 0 {
+		parts = append(parts, part)
+	}
+	return parts
 }
 
 // Place is somewhere that people live, as the cities overlay shows it.
@@ -323,28 +381,37 @@ type Place struct {
 	Kind settlement.Kind
 }
 
-// Places returns the places that the cities overlay marks on a map, the largest first: a continent's cities, and the
-// settlements of a region in place of those of its cities that are in it.
-func Places(m *gen.Map) []Place {
+// Places returns the places that the cities overlay marks on a scene, the largest first: the cities of each continent
+// that the scene has the map of, and the settlements of each region that it has the map of in place of those of the
+// continent's cities that are in the region.
+func Places(s *Scene) []Place {
 	var places []Place
-	for i := range m.Settlements {
-		one := &m.Settlements[i]
-		places = append(places, Place{
-			Path:   m.Path.Child(one.ID),
-			Name:   one.Name,
-			At:     m.Mesh.Pos[one.Cell],
-			People: one.Population,
-			Kind:   one.Kind,
-		})
+	for _, m := range s.maps {
+		for i := range m.Settlements {
+			one := &m.Settlements[i]
+			places = append(places, Place{
+				Path:   m.Path.Child(one.ID),
+				Name:   one.Name,
+				At:     m.Mesh.Pos[one.Cell],
+				People: one.Population,
+				Kind:   one.Kind,
+			})
+		}
 	}
-	if continent := placed(m); continent != nil {
+	for _, continent := range s.continents() {
 		// The cities of a region that has its own map drawn are among its settlements.
-		within := gen.None
-		if continent == m.Parent && len(m.Settlements) != 0 {
-			within = slices.IndexFunc(continent.Regions, func(region gen.Region) bool { return region.ID == m.Path.ID() })
+		var within []int
+		if continent == s.maps[0].Parent {
+			for _, m := range s.maps {
+				if len(m.Settlements) != 0 {
+					within = append(within, slices.IndexFunc(continent.Regions, func(region gen.Region) bool {
+						return region.ID == m.Path.ID()
+					}))
+				}
+			}
 		}
 		for i := range continent.Cities {
-			if city := &continent.Cities[i]; int(city.Region) != within {
+			if city := &continent.Cities[i]; !slices.Contains(within, int(city.Region)) {
 				places = append(places, Place{
 					Path:   continent.Path.Child(continent.Regions[city.Region].ID).Child(city.ID),
 					Name:   city.Name,
@@ -361,8 +428,8 @@ func Places(m *gen.Map) []Place {
 
 // drawCities marks the places where people live, larger the more of them there are, and names them, the largest
 // first. A place whose mark there is no room for is left out, as is a name that there is no room for.
-func drawCities(canvas *unison.Canvas, m *gen.Map, view *View) {
-	places := Places(m)
+func drawCities(canvas *unison.Canvas, s *Scene, view *View) {
+	places := Places(s)
 	if len(places) == 0 {
 		return
 	}

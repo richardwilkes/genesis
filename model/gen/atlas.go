@@ -442,6 +442,25 @@ func (a *Atlas) ready(node *atlasNode) *tiers {
 	return &got
 }
 
+// Size returns roughly how many bytes of memory the atlas holds for the node at path alone: its map as far as that has
+// been generated, and what the atlas keeps of the map it had before the spec was last changed, counting once what the
+// two share.
+func (a *Atlas) Size(path spec.Path) int64 {
+	var held []*Map
+	a.lock.Lock()
+	if node := a.nodes[path]; node != nil {
+		for _, set := range append([]tiers{node.tiers}, node.earlier...) {
+			for _, one := range set {
+				if one != nil && one.finished() {
+					held = append(held, one.m)
+				}
+			}
+		}
+	}
+	a.lock.Unlock()
+	return measure(held)
+}
+
 // settle returns the making that the atlas has for a tier of a node's map, given the making of the tier before, which
 // is done, and the makings of the node's parent, either of which is nil if there is none. That is the one it settled
 // on before, if it still stands, or the first that stands of those that the atlases it was revised from had, or

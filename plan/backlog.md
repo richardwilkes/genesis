@@ -12,5 +12,3 @@ Ideas that are not scheduled in any phase. Move an item into a phase file when w
 - Sea routes.
 - Resources.
 - App packaging.
-- A limit on the regions kept: each open region's tab holds a map of up to a gigabyte, and nothing stops any number
-  of them from being open at once.

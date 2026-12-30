@@ -16,11 +16,13 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
+	"weak"
 
 	"github.com/richardwilkes/genesis/model/enums/overlay"
 	"github.com/richardwilkes/genesis/model/enums/settlement"
@@ -716,6 +718,60 @@ func TestSettlementsAreAddedRemovedAndRenamed(t *testing.T) {
 	s.press(unison.KeyZ)
 	_, shown = s.waitForMap()
 	s.Nil(find("p1"))
+}
+
+// TestRegionsOverTheLimitAreLetGo pins that the maps of the regions whose tabs are behind others are let go, the one
+// that was in front the longest ago first, until those that are left take no more memory than the limit, that nothing
+// then keeps such a map from being freed, that the tab stays open and has the map again once it is in front, and that
+// the map of the region in front is kept even when it alone is over the limit.
+func TestRegionsOverTheLimitAreLetGo(t *testing.T) {
+	// The limit is changed on the UI thread, and put back once the session has ended.
+	uxtest.Swap(t, ux.RegionLimit, *ux.RegionLimit)
+	s := start(t, writeWorld(t, "world"))
+	d, m := s.waitForMap()
+	world := d.World()
+	continentPath := spec.WorldPath.Child(m.Continents[0].ID)
+	s.True(s.Do(func() { world.OpenNode(continentPath) }))
+	_, own := s.waitForMap()
+	if len(own.Regions) < 3 {
+		t.Fatalf("the continent has %d regions", len(own.Regions))
+	}
+	var paths [3]spec.Path
+	var tabs [3]ux.MapDockable
+	for i := range paths {
+		paths[i] = continentPath.Child(own.Regions[i].ID)
+		s.True(s.Do(func() { world.OpenNode(paths[i]) }))
+		tabs[i], _ = s.waitForMap()
+	}
+	kept := func() [3]bool {
+		return onUI(s, func() (has [3]bool) {
+			for i, path := range paths {
+				has[i] = world.NodeMap(path) != nil
+			}
+			return has
+		})
+	}
+	limit := func(bytes func() int64) { s.True(s.Do(func() { *ux.RegionLimit = bytes() })) }
+	s.Equal([3]bool{true, true, true}, kept())
+	first := onUI(s, func() weak.Pointer[gen.Map] { return weak.Make(world.NodeMap(paths[0])) })
+
+	// With room for two of the maps and none of the tabs in front, the one that was in front first goes.
+	limit(func() int64 { return world.NodeSize(paths[1]) + world.NodeSize(paths[2]) })
+	s.activate(d)
+	s.Equal([3]bool{false, true, true}, kept())
+	runtime.GC()
+	runtime.GC()
+	s.True(first.Value() == nil, "something still holds the map that was let go")
+
+	limit(func() int64 { return 1 })
+	s.activate(tabs[1])
+	s.Equal([3]bool{false, true, false}, kept())
+
+	s.activate(tabs[0])
+	_, shown := s.waitForMap()
+	s.Equal(paths[0], shown.Path)
+	s.Equal([3]bool{true, false, false}, kept())
+	s.Equal(5, len(s.titles()))
 }
 
 // TestContinentTabsFollowTheirWorld pins that the tab of a continent comes to show the continent's own map, which

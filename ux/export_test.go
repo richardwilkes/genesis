@@ -37,6 +37,17 @@ func (d *WorldDockable) NodeMap(path spec.Path) *gen.Map {
 	return d.nodeMap(path)
 }
 
+// RegionLimit is the most memory that the maps of the regions of the open worlds may take between them, in bytes.
+var RegionLimit = &regionLimit
+
+// NodeSize returns how much memory the world takes the map of one of its regions to hold, in bytes.
+func (d *WorldDockable) NodeSize(path spec.Path) int64 {
+	if node := d.nodes[path]; node != nil {
+		return node.size
+	}
+	return 0
+}
+
 // SelectNode selects the row for a node of a world, if there is one.
 func (n *Navigator) SelectNode(world *WorldDockable, path spec.Path) {
 	n.selectNode(world, path)

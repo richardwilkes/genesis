@@ -345,6 +345,40 @@ func TestReviseWhileGenerating(t *testing.T) {
 	c.True(again.Parent == m.Parent)
 }
 
+// TestAtlasSize checks that an atlas counts once what the tiers of a node's map share with each other and with the map
+// it had before the spec was last changed, and counts both maps where the change left them nothing to share.
+func TestAtlasSize(t *testing.T) {
+	c := check.New(t)
+	const land = 8 << 20
+	s := testSpec()
+	a := newAtlas(s, map[level.Level][]Stage{level.World: {
+		{Name: "land", Run: func(ctx *StageCtx) error {
+			ctx.Map.Elevation = make([]float64, land/8)
+			return nil
+		}},
+		{Name: namesStage, tier: namesTier, Run: func(ctx *StageCtx) error {
+			ctx.Map.Name = ctx.Name(ctx.Map.Path)
+			return nil
+		}},
+	}})
+	c.Equal(int64(0), a.Size(spec.WorldPath))
+	generated := func() int64 {
+		_, err := a.Node(t.Context(), spec.WorldPath, nil)
+		c.NoError(err)
+		return a.Size(spec.WorldPath)
+	}
+	first := generated()
+	c.True(first >= land && first < 2*land, "a map with %d bytes of land is said to take %d", land, first)
+	s.SetName(spec.WorldPath, "Renamed")
+	a = a.Revise(s)
+	named := generated()
+	c.True(named < first+land/8, "a map and the same one by another name are said to take %d bytes", named)
+	s.Seed = "other"
+	a = a.Revise(s)
+	other := generated()
+	c.True(other >= 2*land && other < 3*land, "two maps with %d bytes of land each are said to take %d", land, other)
+}
+
 // watched returns the pipelines with each stage made to add the path of its node and its name to ran when it is run.
 func watched(ran *[]string) map[level.Level][]Stage {
 	all := make(map[level.Level][]Stage, len(pipelines))

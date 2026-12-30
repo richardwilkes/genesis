@@ -42,7 +42,9 @@ var Workspace struct {
 	activeContainer *unison.DockContainer
 	activeDocument  unison.Dockable // What ActiveDocument last returned to followActiveDocument
 	pendingFiles    []string        // Files to open once ready is true
+	shown           int             // How many times limitRegions has looked for the tabs in front
 	ready           bool            // True once the layout has been restored
+	limiting        bool            // True while limitRegions is at work
 }
 
 // KeyedDockable is a unison.Dockable that can be put back where it was when the workspace's layout is restored.
@@ -81,6 +83,7 @@ func InitWorkspace(wnd *unison.Window) {
 	Workspace.Inspector = NewInspector()
 	Workspace.activeContainer = nil
 	Workspace.activeDocument = nil
+	Workspace.limiting = false
 	wnd.RegisterForDragTypes(unison.DockDragTypes()...)
 	wnd.SetContent(Workspace.TopDock)
 	Workspace.TopDock.DockTo(Workspace.Navigator, nil, side.Left)
@@ -90,6 +93,10 @@ func InitWorkspace(wnd *unison.Window) {
 		side.Right)
 	Workspace.TopDock.FocusChangeInHierarchyCallback = func(from, to *unison.Panel) {
 		Workspace.TopDock.DefaultFocusChangeInHierarchy(from, to)
+		// The focus moves when another tab is brought to the front, which may be one whose region's map was let go.
+		if limitRegions() {
+			documentsChanged()
+		}
 		// Going back to a document from another part of the workspace selects what it shows again.
 		returned := focusedDocumentContainer() != nil && (from == nil || !isWithinDocumentDock(from))
 		if followActiveDocument(returned) {
@@ -129,6 +136,7 @@ func finishInit() {
 // documentsChanged brings the rest of the workspace up to date after a document has been opened or closed, or its
 // title, spec or map has changed.
 func documentsChanged() {
+	limitRegions()
 	Workspace.Navigator.sync()
 	followActiveDocument(false)
 	Workspace.Inspector.sync()

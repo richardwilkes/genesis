@@ -22,6 +22,7 @@ model/gen               stage pipeline + stages (one file per stage), Map data, 
 model/naming            seeded phonotactic name generator
 model/render            projections, styles, software rasterizer, vector overlays; registers the -render run mode
 model/settings          app preferences
+model/memory            how much memory the machine has
 ux/                     workspace, navigator, document dock, map dockable, inspector, menus, actions, file types
 ux/uxtest               headless workspace helpers for ux tests (pattern: ../gcs/ux/uxtest)
 plan/                   this plan
@@ -154,6 +155,7 @@ an `id` of `p` and a number, a `lat` and `lon`, and optionally a `name`, a `type
 - An atlas keeps what the atlas it was revised from had of each node as well as what it has itself, until the node is
   forgotten or it is revised in turn. Going back to the spec as it was before the last change, as undoing or redoing
   it does, therefore generates nothing. What the specs before that one had is let go.
+- `Atlas.Size(path)` returns how much memory the atlas holds for a node, with what its maps share counted once.
 
 ## World stages (phase 2)
 
@@ -281,11 +283,11 @@ One workspace window, as in `../gcs/ux/workspace.go`: a navigator, a document do
 
 - Navigator: open worlds, each expanding to continents → regions → settlements as they are generated. The world's
   document generates the map of each continent that has been opened, and keeps it up to date with the spec. It does the
-  same for a region, but only while the region's tab is open, since a region's map can take a gigabyte. Selecting a row
-  brings what it is for into view on the map of the active document, which moves or shrinks only if it has to, and draws
-  attention to it on every map of its world: a continent or a region by a line around it in a color no style uses, and a
-  settlement by a ring. A new view and the line show together, once there is a picture of that view. A tab draws no line
-  around the node it is itself for.
+  same for a region, but only while the region's tab is open and the limit below allows. Selecting a row brings what it
+  is for into view on the map of the active document, which moves or shrinks only if it has to, and draws attention to
+  it on every map of its world: a continent or a region by a line around it in a color no style uses, and a settlement
+  by a ring. A new view and the line show together, once there is a picture of that view. A tab draws no line around the
+  node it is itself for.
 - Map dockable: one tab per opened node, so drilling into a continent opens a tab beside the world. Drag to pan, wheel
   to zoom, hover readout (lat/long, elevation, temperature, rainfall, biome, river or lake, city, town or village,
   region, continent), double-click to open a child, and a menu that adds a settlement where the mouse is or removes the
@@ -304,6 +306,11 @@ One workspace window, as in `../gcs/ux/workspace.go`: a navigator, a document do
 - A continent's tab generates the continent's own map, with its own progress and cancel, and shows the world's map
   framed on the continent until that is ready. A region's tab does the same with the region's map, and shows its
   continent's framed on the region until that is ready.
+- A region's map can take most of a gigabyte, so the maps of the regions of every open world may take no more than
+  half of the machine's memory between them, or 2 GB if that is more. A region whose tab is in front of the others
+  it is stacked with is always kept. While the limit is exceeded, the others are let go, starting with the one whose
+  tab was in front the longest ago. Such a tab stays open, shows the continent's map, and has the region's map
+  generated again when it is next in front.
 
 ## Reuse
 
@@ -341,7 +348,7 @@ Each test pins a stated guarantee:
   `ocean_fraction`; rivers only run downhill and end in sea or lake; every land cell belongs to exactly one continent;
   an atlas revised for an edit runs only the stages the edit bears on and has the maps that a new atlas generates;
   a stage that is running when an atlas is revised goes on if the edit does not bear on it; going back to the spec
-  before the last change generates nothing.
+  before the last change generates nothing; an atlas counts once the memory that a node's maps share.
 - `render`: projection forward then inverse returns the input.
 
 Model behavior is tested in `model`. `ux` tests start a headless workspace through `ux/uxtest` only where the behavior

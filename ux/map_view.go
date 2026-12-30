@@ -168,6 +168,11 @@ func (v *MapView) SetMap(m *gen.Map) {
 		v.pictured = picturing{}
 	} else {
 		v.readout = newMapReadout(m)
+		if m != v.pictured.m {
+			// The picture of the other map stays until there is one of this one, but must not keep that map from
+			// being let go.
+			v.pictured.m = nil
+		}
 	}
 	v.updateHover()
 	v.MarkForRedraw()

@@ -50,7 +50,8 @@ type WorldDockable struct {
 	generator generator
 	atlas     *gen.Atlas // Holds the maps of the world as the spec describes it now
 	// nodes holds the continents and regions whose maps are wanted, which are brought up to date whenever the spec
-	// changes. A continent's is wanted from when it is first opened and a region's for as long as its tab is open.
+	// changes. A continent's is wanted from when it is first opened. A region's is wanted while its tab is open, other
+	// than for as long as limitRegions has it let go.
 	nodes     map[spec.Path]*nodeMap
 	highlight highlighting // What the world's maps draw attention to
 	status    *generationPanel
@@ -313,6 +314,11 @@ type nodeMap struct {
 	m *gen.Map
 	// stopped says why no map is on its way, if there is no up-to-date one.
 	stopped string
+	// size is how much memory the world's atlas held for a region when m was generated, in bytes. It is 0 for a
+	// continent, whose map is kept however much that is.
+	size int64
+	// shown is what Workspace.shown was when a region's tab was last found to be in front.
+	shown int
 }
 
 // wantNode has the world keep the map of one of its continents or regions generated from here on, starting now.
@@ -323,13 +329,17 @@ func (d *WorldDockable) wantNode(path spec.Path) {
 	if d.nodes == nil {
 		d.nodes = make(map[spec.Path]*nodeMap)
 	}
-	d.nodes[path] = &nodeMap{generator: generator{
-		post: unison.InvokeTask,
-		progress: func(stage string, fraction float64) {
-			d.eachTabOf(path, func(tab *NodeDockable) { tab.status.showProgress(stage, fraction) })
+	d.nodes[path] = &nodeMap{
+		generator: generator{
+			post: unison.InvokeTask,
+			progress: func(stage string, fraction float64) {
+				d.eachTabOf(path, func(tab *NodeDockable) { tab.status.showProgress(stage, fraction) })
+			},
+			done: func(m *gen.Map, err error) { d.nodeGenerated(path, m, err) },
 		},
-		done: func(m *gen.Map, err error) { d.nodeGenerated(path, m, err) },
-	}}
+		// A map is wanted for a tab that is in front, or is about to be.
+		shown: Workspace.shown,
+	}
 	d.generateNode(path)
 }
 
@@ -340,6 +350,16 @@ func (d *WorldDockable) dropNode(path spec.Path) {
 		delete(d.nodes, path)
 		d.atlas.Forget(path)
 	}
+}
+
+// letGoRegion has the world let go of the map of a region whose tab stays open, and which shows the map of the
+// region's continent from here on.
+func (d *WorldDockable) letGoRegion(path spec.Path) {
+	d.dropNode(path)
+	d.eachTabOf(path, func(tab *NodeDockable) {
+		tab.update()
+		d.showNodeStatus(tab)
+	})
 }
 
 // generateNode brings the map of a node that wantNode has been called for up to date with the spec as it is now.
@@ -398,6 +418,9 @@ func (d *WorldDockable) nodeGenerated(path spec.Path, m *gen.Map, err error) {
 		return
 	}
 	node.m = m
+	if path.Level() == level.Region {
+		node.size = d.atlas.Size(path)
+	}
 	d.eachTabOf(path, d.showNodeStatus)
 	// The tab of a region frames what its continent's map says is the region.
 	d.updateTabs(func(tab *NodeDockable) bool { return tab.path == path || tab.path.Parent() == path })
@@ -406,12 +429,10 @@ func (d *WorldDockable) nodeGenerated(path spec.Path, m *gen.Map, err error) {
 
 // showNodeStatus has a node's tab show how the generation of its map is going.
 func (d *WorldDockable) showNodeStatus(tab *NodeDockable) {
-	node := d.nodes[tab.path]
-	switch {
-	case node == nil:
-	case node.generator.current != nil:
+	switch node := d.nodes[tab.path]; {
+	case node != nil && node.generator.current != nil:
 		tab.status.showProgress("", 0)
-	case node.stopped != "":
+	case node != nil && node.stopped != "":
 		tab.status.showStopped(node.stopped)
 	default:
 		tab.status.clear()

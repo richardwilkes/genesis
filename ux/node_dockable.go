@@ -47,6 +47,7 @@ type NodeDockable struct {
 	mapView *MapView
 	status  *generationPanel
 	place   nodePlace // What the map view frames
+	closed  bool      // True once the tab is being closed
 }
 
 // newNodeDockable creates a NodeDockable, or returns nil if the maps the world has generated have no such node.
@@ -141,6 +142,7 @@ func (d *NodeDockable) Generating() bool {
 
 // closing implements closeObserver. The map of a region is too large to keep once nothing shows it.
 func (d *NodeDockable) closing() {
+	d.closed = true
 	if d.path.Level() == level.Region {
 		d.world.dropNode(d.path)
 	}

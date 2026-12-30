@@ -204,12 +204,13 @@ backlog.
 - Roads: two of a region's settlements are joined if no third lies between them, which is to say nearer than either
   to the point halfway. Each road takes the cheapest way over the land, by a search over the region's cells in which
   a slope, wetland or ice and the crossing of a river cost more than level ground, the sea and the lakes cannot be
-  crossed, and a cell that already has a road costs a third of what it would. A road may be no longer than 1.7 times
-  the straight line between its ends plus 12 km: where the cheapest way is longer, the road takes a shorter way that
-  costs more, and it is not built if there is none. The busiest links are laid first, so the lesser roads join them.
-  What two places have to do with each other, the product of their populations over the road distance between them,
-  is then sent the shortest way by road, and a road is a track, a road or a highway by how much it carries, against
-  the region's other roads.
+  crossed, and a cell that already has a road costs a third of what it would. What a stretch costs also varies for no
+  reason that the map shows, from one patch of country to the next and from cell to cell, so that a road across a
+  plain wanders rather than running straight. A road may be no longer than 1.7 times the straight line between its
+  ends plus 12 km: where the cheapest way is longer, the road takes a shorter way that costs more, and it is not built
+  if there is none. The busiest links are laid first, so the lesser roads join them. What two places have to do with
+  each other, the product of their populations over the road distance between them, is then sent the shortest way by
+  road, and a road is a track, a road or a highway by how much it carries, against the region's other roads.
 
 ## Rendering
 

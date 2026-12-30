@@ -148,7 +148,7 @@ four: deserts, a polar coast, an archipelago, river plains and mountains.
 - Left alone: the settlements and the roads read well at the size a tab opens at, with the highways, the roads and
   the tracks told apart and the names of the larger places kept where they crowd.
 - Left alone: on a plain a road runs dead straight between two places, since nothing there costs it anything. It
-  looks drawn with a ruler where several meet.
+  looks drawn with a ruler where several meet. [Phase 7](phase-7-roads.md) changed it.
 - Left alone: a road may run for a way on the land of the next region, where that is the easier ground. A border is
   no wall.
 - Left alone: zoomed far in, a low coast is a lace of small bays and points, each a few cells across. That is the

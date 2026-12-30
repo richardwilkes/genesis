@@ -909,9 +909,9 @@ func TestRoads(t *testing.T) {
 	c.True(float64(shared) > 0.1*float64(len(uses)), "%d of the %d cells with a road have more than one", shared, len(uses))
 }
 
-// levelLand returns a map that is level grassland all over, and a router for the roads across it.
-func levelLand() (*Map, *roadRouter) {
-	mesh := sphere.NewIcosphere(5)
+// levelLand returns a map of the mesh that is level grassland all over, and a router for the roads across it, to
+// which the going is the same everywhere.
+func levelLand(mesh *sphere.Mesh) (*Map, *roadRouter) {
 	count := len(mesh.Pos)
 	m := &Map{
 		Mesh:      mesh,
@@ -920,7 +920,13 @@ func levelLand() (*Map, *roadRouter) {
 		Lake:      make([]int32, count),
 		Biome:     make([]biome.Biome, count),
 	}
-	router := &roadRouter{m: m, cost: make([]float64, count), from: make([]int32, count), worn: make([]bool, count)}
+	router := &roadRouter{
+		m:     m,
+		going: slices.Repeat([]float64{1}, count),
+		cost:  make([]float64, count),
+		from:  make([]int32, count),
+		worn:  make([]bool, count),
+	}
 	for i := range count {
 		m.Lake[i] = None
 		m.Biome[i] = biome.Grassland
@@ -932,7 +938,7 @@ func levelLand() (*Map, *roadRouter) {
 // TestRoadsGoAround checks that a road goes around a hill that stands in its way rather than over it.
 func TestRoadsGoAround(t *testing.T) {
 	c := check.New(t)
-	m, router := levelLand()
+	m, router := levelLand(sphere.NewIcosphere(5))
 	route := func() []int32 {
 		clear(router.worn)
 		// The road runs from one cell to another eight steps away.
@@ -957,7 +963,7 @@ func TestRoadsGoAround(t *testing.T) {
 // built the shorter way instead.
 func TestRoadsKeepToLimit(t *testing.T) {
 	c := check.New(t)
-	m, router := levelLand()
+	m, router := levelLand(sphere.NewIcosphere(5))
 	mesh := m.Mesh
 	const from = 100
 	to := int32(slices.Index(rings(mesh, []int32{from}, 8), 8))
@@ -977,6 +983,50 @@ func TestRoadsKeepToLimit(t *testing.T) {
 	c.True(winding > limit, "the winding way is only %v km long", winding)
 	cells, length := router.route(from, to)
 	c.True(len(cells) != 0, "no road is built")
+	c.True(length <= limit, "the road is %v km long, where %v is allowed", length, limit)
+}
+
+// TestRoadsWander checks that a road across a plain does not keep to the straight line between its ends, even where
+// that is a line of the mesh, and is still no longer than a road may be.
+func TestRoadsWander(t *testing.T) {
+	c := check.New(t)
+	// The plain is as finely divided as a region is, and the road runs for 95 cells along a line of its mesh.
+	world := sphere.NewIcosphere(5)
+	m, router := levelLand(world.Refine([]int32{100}, 1, 7))
+	mesh := m.Mesh
+	from := mesh.Carried(100)
+	before, to := from, mesh.Neighbors(from)[0]
+	for range 94 {
+		around := mesh.Neighbors(to)
+		before, to = to, around[(slices.Index(around, before)+3)%len(around)]
+	}
+	apart := mesh.Pos[from].AngleTo(mesh.Pos[to]) * kmPerRadian
+	// straight returns the length of the longest stretch of the road that keeps to one line, and the length of the
+	// road, in kilometers.
+	straight := func() (longest, length float64) {
+		cells, length := router.route(from, to)
+		var run float64
+		var heading sphere.Vec3
+		for i, cell := range cells[1:] {
+			step := mesh.Pos[cell].Sub(mesh.Pos[cells[i]])
+			if step.Dot(heading) < 0.9*step.Length()*heading.Length() {
+				run = 0
+			}
+			run += step.Length() * kmPerRadian
+			heading = step
+			longest = max(longest, run)
+		}
+		return longest, length
+	}
+	longest, length := straight()
+	c.True(longest > 0.99*apart && length < 1.01*apart, "where the going is the same everywhere, the road is %v km long",
+		length)
+
+	clear(router.worn)
+	router.going = roadGoing(m, seed.New("wander"))
+	longest, length = straight()
+	c.True(longest < apart/2, "the road runs straight for %v of the %v km between its ends", longest, apart)
+	limit := roadStray*apart + roadMargin
 	c.True(length <= limit, "the road is %v km long, where %v is allowed", length, limit)
 }
 

@@ -16,6 +16,8 @@ import (
 
 	"github.com/richardwilkes/genesis/model/enums/biome"
 	"github.com/richardwilkes/genesis/model/enums/road"
+	"github.com/richardwilkes/genesis/model/noise"
+	"github.com/richardwilkes/genesis/model/seed"
 )
 
 const (
@@ -30,6 +32,13 @@ const (
 	roadBridge = 4.0
 	// roadWorn is what a kilometer along a road that is already there costs, as a share of what it would otherwise.
 	roadWorn = 0.35
+	// A stretch of road can cost more for no reason that the map shows, which is what makes a road across a plain
+	// wander: up to roadWander times as much again in patches of country up to roadWanderWidth kilometers wide, and up
+	// to roadRough times as much again from one cell to the next. Without the second, a road that wanders keeps to the
+	// lines of the mesh.
+	roadWander      = 2.0
+	roadWanderWidth = 60.0
+	roadRough       = 3.0
 	// roadStray is how much longer than the straight line between two places a road between them may be, as a
 	// multiple of it, and roadMargin the kilometers allowed on top of that. A road that would have to be longer is not
 	// built.
@@ -62,9 +71,9 @@ type Road struct {
 // roads joins each of a region's settlements to those around it. Two places are joined if no third lies between
 // them. Each road takes the cheapest way over the land, which keeps to level ground, goes around the sea and the
 // lakes, crosses rivers where it must and follows a road that is already there where it can, unless that makes it too
-// long, when it takes a shorter way that costs more. The busiest roads are laid first, so that the lesser ones join
-// them. A road is then a track, a road or a highway by how much of the coming and going between all the region's places
-// would use it, against the region's other roads.
+// long, when it takes a shorter way that costs more. Where the land is all the same to it, it wanders. The busiest
+// roads are laid first, so that the lesser ones join them. A road is then a track, a road or a highway by how much of
+// the coming and going between all the region's places would use it, against the region's other roads.
 func roads(ctx *StageCtx) error {
 	m := ctx.Map
 	mesh := m.Mesh
@@ -109,10 +118,11 @@ func roads(ctx *StageCtx) error {
 	ctx.Progress(0.2)
 
 	router := &roadRouter{
-		m:    m,
-		cost: make([]float64, len(mesh.Pos)),
-		from: make([]int32, len(mesh.Pos)),
-		worn: make([]bool, len(mesh.Pos)),
+		m:     m,
+		going: roadGoing(m, ctx.Seed),
+		cost:  make([]float64, len(mesh.Pos)),
+		from:  make([]int32, len(mesh.Pos)),
+		worn:  make([]bool, len(mesh.Pos)),
 	}
 	for i := range router.cost {
 		router.cost[i] = math.Inf(1)
@@ -208,9 +218,33 @@ func roads(ctx *StageCtx) error {
 	return nil
 }
 
+// roadGoing returns how many times as much a stretch of road costs in each cell of a map's dry land as the land there
+// accounts for, which is at least once. It differs from one patch of country to the next and from cell to cell. A
+// cell under water has none.
+func roadGoing(m *Map, from seed.Seed) []float64 {
+	mesh := m.Mesh
+	patches := noise.New(from.Derive("patches"))
+	fractal := noise.Fractal{Octaves: 3, Frequency: 1, Lacunarity: 2, Gain: 0.5}
+	rough := from.Derive("rough")
+	going := make([]float64, len(mesh.Pos))
+	parallel(len(going), func(start, end int) {
+		for i := start; i < end; i++ {
+			if m.Elevation[i] < 0 || m.Lake[i] != None {
+				continue
+			}
+			at := mesh.Pos[i].Scale(kmPerRadian / roadWanderWidth)
+			own := rough.DeriveN(mesh.IDs[i]).Rand()
+			going[i] = 1 + roadWander*(patches.FBM(fractal, at.X, at.Y, at.Z)+1)/2 + roadRough*own.Float64()
+		}
+	})
+	return going
+}
+
 // roadRouter finds the ways that roads take from one cell to another.
 type roadRouter struct {
 	m *Map
+	// going holds what roadGoing returns for the map.
+	going []float64
 	// cost holds the cost of the cheapest way found to each cell, which is infinite between searches, and from the
 	// cell before it on that way.
 	cost    []float64
@@ -250,7 +284,7 @@ func (r *roadRouter) search(a, b int32, most, haste float64) (cells []int32, len
 	mesh := m.Mesh
 	goal := mesh.Pos[b]
 	straight := mesh.Pos[a].AngleTo(goal) * kmPerRadian
-	// The least that a kilometer can cost.
+	// The least that a kilometer can cost, which is along a road where the going is as easy as it gets.
 	least := (1-haste)*roadWorn + haste
 	r.cost[a] = 0
 	r.touched = append(r.touched[:0], a)
@@ -286,6 +320,7 @@ func (r *roadRouter) search(a, b int32, most, haste float64) (cells []int32, len
 			if flow := m.Flow[next]; flow >= roadStream {
 				step += roadFord + roadBridge*math.Log(flow/roadStream)
 			}
+			step *= r.going[next]
 			if r.worn[next] && r.worn[item.cell] {
 				step *= roadWorn
 			}

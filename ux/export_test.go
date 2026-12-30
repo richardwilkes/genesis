@@ -11,6 +11,7 @@ package ux
 
 import (
 	"github.com/richardwilkes/genesis/model/gen"
+	"github.com/richardwilkes/genesis/model/render"
 	"github.com/richardwilkes/genesis/model/spec"
 	"github.com/richardwilkes/unison"
 )
@@ -25,6 +26,16 @@ func (n *Navigator) Table() *unison.Table[*navigatorRow] {
 // Drawn returns true if the panel shows a picture of its map as it is now, rather than an earlier one.
 func (v *MapView) Drawn() bool {
 	return v.picture != nil && v.pictured == v.shown() && v.revealing == nil && v.highlight == v.wantedHighlight
+}
+
+// Compass returns the panel that shows which way north lies, which is hidden when the map view has none.
+func (v *MapView) Compass() *unison.Panel {
+	return v.compass.AsPanel()
+}
+
+// CompassNorth returns which way the compass has north lie.
+func (v *MapView) CompassNorth() render.North {
+	return v.compass.north
 }
 
 // Path returns the path of the node the row is for.

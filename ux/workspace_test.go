@@ -887,15 +887,21 @@ func globeBox(s *session, d unison.Paneler) *unison.CheckBox {
 	return panel(s, d, func(b *unison.CheckBox) bool { return b.Text.String() == "Globe" })
 }
 
-// TestGlobeTurnsAndTurnsBack pins that a globe follows the mouse that drags it, and that fitting it puts it back as it
-// started. The screen is dense enough that the pictures drawn while the globe turns are coarse ones, which the one
-// drawn afterward is not.
+// TestGlobeTurnsAndTurnsBack pins that a globe follows the mouse that drags it, that its compass then shows north as
+// no longer straight up, that a click on the compass turns the globe about its middle until it is, and that fitting
+// the globe puts it back as it started. A flat map of the world has no compass. The screen is dense enough that the
+// pictures drawn while the globe turns are coarse ones, which the one drawn afterward is not.
 func TestGlobeTurnsAndTurnsBack(t *testing.T) {
 	s := startScaled(t, 2, writeWorld(t, "world"))
 	d, _ := s.waitForMap()
 	view := d.MapView()
+	compass := view.Compass()
+	hidden := func() bool { return compass.Hidden }
+	s.True(onUI(s, hidden), "a flat map of the world has a compass")
 	s.click(globeBox(s, d))
 	s.waitForMap()
+	s.False(onUI(s, hidden), "a globe has no compass")
+	s.Equal(render.North{}, onUI(s, view.CompassNorth))
 	fitted := onUI(s, view.View)
 	_, ok := fitted.Projection.(*render.Orthographic)
 	s.True(ok, "the map is not on a globe")
@@ -918,7 +924,16 @@ func TestGlobeTurnsAndTurnsBack(t *testing.T) {
 	s.MouseUp(s.PanelPoint(view, to), unison.ButtonLeft, mod.None)
 	s.waitForMap()
 	s.False(bytes.Equal(started.Pix, s.pixels(view).Pix), "the globe looks the same after being turned")
+	s.True(math.Abs(onUI(s, view.CompassNorth).Angle) > 0.01, "the compass has north straight up on the turned globe")
 	uxtest.Capture(t, s.HeadlessScreen, "globe")
+
+	middle := geom.NewPoint(float32(fitted.Width), float32(fitted.Height)).Div(2 * s.Scale())
+	faced := under(middle)
+	s.click(compass)
+	s.True(under(middle).Sub(faced).Length() < 1e-6, "the click on the compass moved what is at the middle of the globe")
+	s.waitForMap()
+	s.True(math.Abs(onUI(s, view.CompassNorth).Angle) < 1e-9, "the click on the compass left north leaning")
+	uxtest.Capture(t, s.HeadlessScreen, "globe-north-up")
 
 	s.click(panel(s, d, func(b *unison.Button) bool { return b.Text.String() == "Fit" }))
 	s.Equal(fitted, onUI(s, view.View))

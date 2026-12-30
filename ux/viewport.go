@@ -129,6 +129,22 @@ func (v *viewport) drag(px, py float64) {
 	}
 }
 
+// upright turns a globe about the point of it that faces the viewer until north is straight up there. It returns true
+// if that turned the globe, which it does not if a pole faces the viewer.
+func (v *viewport) upright() bool {
+	globe, ok := v.view.Projection.(*render.Orthographic)
+	if !ok {
+		return false
+	}
+	north, ok := v.view.NorthAt(float64(v.view.Width)/2, float64(v.view.Height)/2)
+	if !ok || north.Pole != 0 || math.Abs(north.Angle) < 1e-9 {
+		return false
+	}
+	v.view.Projection = render.NewOrthographic(globe.At(0, 0))
+	v.constrain()
+	return true
+}
+
 // hold pans the map to put the position (x, y) of the projection's plane at a position in the panel, or as near to it
 // as the limits on panning allow.
 func (v *viewport) hold(x, y, px, py float64) {

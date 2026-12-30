@@ -302,6 +302,10 @@ One workspace window, as in `../gcs/ux/workspace.go`: a navigator, a document do
   one there. Pan and zoom handling borrows from `../maptics/internal/battlemap`.
 - Toolbar on the dockable: style popup, a toggle between the flat map and a globe that dragging turns, overlay toggles,
   zoom.
+- Compass at the top right of the map: a needle that points the way north lies at the middle of the view, or an N or
+  an S in place of the needle when a pole is there. Every globe has one, and so does the flat map of a continent or a
+  region, where north is straight up only at the map's middle. The flat map of the world has none, since north is
+  straight up all over it. A click on a globe's compass turns the globe about its middle until north is up.
 - Inspector dockable: seed with a randomize button, world parameters, the selected node's overrides. A region can have a
   settlement added, a settlement that was generated can be removed, and one that was added can be given a type, a
   population and a place. Edits go through undo, as GCS settings dockables do.
@@ -361,7 +365,8 @@ Each test pins a stated guarantee:
   a stage that is running when an atlas is revised goes on if the edit does not bear on it; going back to the spec
   before the last change generates nothing; an atlas counts once the memory that a node's maps share; maps taken
   from a cache are those that are generated, and only what a change to the spec bears on is generated again.
-- `render`: projection forward then inverse returns the input.
+- `render`: projection forward then inverse returns the input; north at the middle of a globe lies along the meridian
+  there however the globe is turned, and in no direction at a pole.
 
 Model behavior is tested in `model`. `ux` tests start a headless workspace through `ux/uxtest` only where the behavior
 needs the real UI, and never call `t.Parallel`.

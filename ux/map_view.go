@@ -48,7 +48,8 @@ type MapFrames struct {
 }
 
 // MapView is a panel that shows a map, either flat or on a globe. Dragging a flat map moves it and dragging a globe
-// turns it, and the mouse wheel zooms either.
+// turns it, and the mouse wheel zooms either. A compass at its top right shows which way north lies, unless the map is
+// one that always has north straight up.
 type MapView struct {
 	unison.Panel
 	// HoverCallback is called with a line that describes the point of the map under the mouse, each time that may have
@@ -62,6 +63,7 @@ type MapView struct {
 	// there is nothing to offer there.
 	menuCallback func(readout *mapReadout, p sphere.Vec3, reach float64) unison.Menu
 	readout      *mapReadout
+	compass      *compass
 	// highlight is what the map draws attention to, or nil, and wantedHighlight what it should. The two differ while
 	// a view waits to be shown, since what is selected and the view that shows it appear together.
 	highlight       *render.Highlight
@@ -119,6 +121,9 @@ func NewMapView(frames *MapFrames, globe bool, look style.Style, overlays render
 	}
 	v.port = newViewport(v.frame())
 	v.Self = v
+	v.compass = newCompass(v)
+	v.AddChild(v.compass)
+	v.FrameChangeCallback = v.compass.place
 	v.SetFocusable(true)
 	v.SetSizer(func(_ geom.Size) (minSize, prefSize, maxSize geom.Size) {
 		prefSize = geom.NewSize(800, 400)
@@ -207,6 +212,7 @@ func (v *MapView) frame() *render.View {
 func (v *MapView) showFrame() {
 	v.settle()
 	v.port.setFrame(v.frame())
+	v.compass.describe()
 	v.updateHover()
 	v.MarkForRedraw()
 }
@@ -289,6 +295,15 @@ func (v *MapView) ZoomToFit() {
 	v.port.fit()
 	v.updateHover()
 	v.MarkForRedraw()
+}
+
+// FaceNorth turns a globe about its middle until north is straight up there. It does nothing to a flat map.
+func (v *MapView) FaceNorth() {
+	v.settle()
+	if v.port.upright() {
+		v.updateHover()
+		v.MarkForRedraw()
+	}
 }
 
 // shown returns what a picture of the map has to show to match the panel. While a globe is being turned, that is a
@@ -418,6 +433,8 @@ func (v *MapView) updateHover() {
 
 func (v *MapView) draw(gc *unison.Canvas, dirty geom.Rect) {
 	gc.DrawRect(dirty, unison.ThemeSurface.Paint(gc, dirty, paintstyle.Fill))
+	// The compass is of the picture, so there is none until that is drawn.
+	v.compass.Hidden = true
 	v.syncSize()
 	if v.revealing != nil {
 		v.awaited = nil
@@ -453,13 +470,14 @@ func (v *MapView) draw(gc *unison.Canvas, dirty geom.Rect) {
 		nil, nil)
 	// The highlight is drawn each time, rather than into the picture, so that it need not wait for a new picture when
 	// the view stays as it is. It is drawn where the picture has what it is for, which on a globe that has since been
-	// turned is not where the view does.
+	// turned is not where the view does. The compass is of the picture in the same way.
+	view := v.port.view
+	view.Projection = was.Projection
+	view.Density = v.port.density
 	if v.highlight != nil {
-		view := v.port.view
-		view.Projection = was.Projection
-		view.Density = v.port.density
 		render.DrawHighlight(gc, &view, v.highlight)
 	}
+	v.compass.show(&view)
 }
 
 // refreshPicture starts another goroutine drawing a new picture if the one there is does not show what it should. Only

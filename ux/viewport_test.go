@@ -132,8 +132,8 @@ func TestViewportResize(t *testing.T) {
 }
 
 // TestViewportTurnsAGlobe pins that dragging a globe turns it to keep what was grabbed under the mouse, wherever the
-// mouse went on the way, that zooming leaves it turned as it is and in the middle of the panel, and that fitting turns
-// it back.
+// mouse went on the way, that zooming leaves it turned as it is and in the middle of the panel, that fitting turns it
+// back, and that it can be turned about its middle until north is straight up there.
 func TestViewportTurnsAGlobe(t *testing.T) {
 	c := check.New(t)
 	frame := render.Globe(sphere.FromLatLon(40, 100), 0.4, 500)
@@ -171,6 +171,19 @@ func TestViewportTurnsAGlobe(t *testing.T) {
 	c.Equal(scale, port.view.Scale)
 	port.resize(900, 600, 1)
 	c.Equal(2*scale, port.view.Scale, "still fits when resized")
+
+	port = dragged([2]float64{700, 250}, [2]float64{520, 180})
+	middle := under(port, 450, 150)
+	north, ok := port.view.NorthAt(450, 150)
+	c.True(ok)
+	c.True(math.Abs(north.Angle) > 0.01, "the drag left north straight up")
+	c.True(port.upright())
+	c.True(under(port, 450, 150).Sub(middle).Length() < 1e-9, "what was at the middle is no longer there")
+	north, ok = port.view.NorthAt(450, 150)
+	c.True(ok)
+	c.Equal(0, north.Pole)
+	c.True(math.Abs(north.Angle) < 1e-9, "north is %v clockwise of up once the globe is upright", north.Angle)
+	c.False(port.upright(), "a globe that has north straight up was turned")
 }
 
 // TestViewportReveal pins that revealing a part of the sphere leaves a view that shows all of it as it is, and

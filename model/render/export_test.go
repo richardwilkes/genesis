@@ -20,7 +20,7 @@ import (
 // TraceBorders returns the lines along which the regions of a continent's map meet.
 var TraceBorders = traceBorders
 
-// RoadLines returns the lines that a region's roads are drawn along.
+// RoadLines returns the lines that a map's roads are drawn along.
 var RoadLines = roadLines
 
 // Hillshade returns how brightly each cell of a map is lit.

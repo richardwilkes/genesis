@@ -78,6 +78,7 @@ var pipelines = map[level.Level][]Stage{
 	level.Continent: append(refined(refineContinent),
 		Stage{Name: "regions", Run: regions},
 		Stage{Name: "cities", Run: cities},
+		Stage{Name: "highways", Run: highways},
 		Stage{Name: namesStage, Run: nameContinent},
 	),
 	level.Region: append(refined(refineRegion),

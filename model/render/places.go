@@ -253,22 +253,59 @@ func (s *spotter) trace(path *unison.Path, points []sphere.Vec3) {
 	line.straight(start, previous)
 }
 
-// drawRoads draws a region's roads, the wider the more of a road each is, with the lesser ones beneath.
+// drawRoads draws a map's roads, the wider the more of a road each is, with the lesser ones beneath. Each part of the
+// world has the roads of the finest map that covers it, among those that have any: a region's own, and beyond them the
+// highways of the rest of its continent.
 func drawRoads(canvas *unison.Canvas, m *gen.Map, view *View) {
-	if len(m.Roads) == 0 {
-		return
-	}
 	size, _ := placeSize(view)
 	spots := newSpotter(view)
-	lines := roadLines(m)
-	for kind, width := range [...]float64{road.Track: roadTrack, road.Road: roadRoad, road.Highway: roadHighway} {
-		path := unison.NewPath()
+	var paths [road.Highway + 1]*unison.Path
+	var finer *gen.Map
+	var points []sphere.Vec3
+	for ; m != nil; m = m.Parent {
+		if len(m.Roads) == 0 {
+			continue
+		}
+		skip := coveredBy(finer)
+		var lines [][]sphere.Vec3
+		if finer == nil {
+			lines = roadLines(m)
+		}
+		finer = m
 		for i := range m.Roads {
-			if int(m.Roads[i].Kind) == kind {
-				spots.trace(path, lines[i])
+			one := &m.Roads[i]
+			if paths[one.Kind] == nil {
+				paths[one.Kind] = unison.NewPath()
+			}
+			if lines != nil {
+				spots.trace(paths[one.Kind], lines[i])
+				continue
+			}
+			// What is left of a road that a finer map covers a part of is drawn a stretch at a time. The ends of a
+			// stretch stay where they are, which is where the finer map takes the road up.
+			points = points[:0]
+			for k, cell := range one.Cells {
+				if k > 0 && skip(one.Cells[k-1], cell, sphere.NoVertex) {
+					if len(points) > 1 {
+						spots.trace(paths[one.Kind], soften(points, roadPasses))
+					}
+					points = points[:0]
+					continue
+				}
+				if len(points) == 0 && k > 0 {
+					points = append(points, m.Mesh.Pos[one.Cells[k-1]])
+				}
+				points = append(points, m.Mesh.Pos[cell])
+			}
+			if len(points) > 1 {
+				spots.trace(paths[one.Kind], soften(points, roadPasses))
 			}
 		}
-		canvas.DrawPath(path, strokePaint(roadColor, width*float64(size)))
+	}
+	for kind, width := range [...]float64{road.Track: roadTrack, road.Road: roadRoad, road.Highway: roadHighway} {
+		if paths[kind] != nil {
+			canvas.DrawPath(paths[kind], strokePaint(roadColor, width*float64(size)))
+		}
 	}
 }
 

@@ -318,6 +318,8 @@ func TestLinesNearRim(t *testing.T) {
 		rivers = append(rivers, line)
 	}
 	outline := render.Outline(continent, func(cell int32) bool { return continent.Region[cell] == int32(at) })
+	// A region's map shows the continent's highways beyond its own roads.
+	roads := slices.Concat(render.RoadLines(region), render.RoadLines(continent))
 	overlaid := func(m *gen.Map, kind overlay.Overlay) func(view *render.View) *image.NRGBA {
 		return func(view *render.View) *image.NRGBA { return picture(t, m, view, render.NewOverlays(kind)) }
 	}
@@ -329,7 +331,7 @@ func TestLinesNearRim(t *testing.T) {
 	}{
 		{name: "river", m: world, lines: rivers, draw: overlaid(world, overlay.Rivers)},
 		{name: "border", m: continent, lines: render.TraceBorders(continent), draw: overlaid(continent, overlay.Regions)},
-		{name: "road", m: region, lines: render.RoadLines(region), draw: overlaid(region, overlay.Roads)},
+		{name: "road", m: region, lines: roads, draw: overlaid(region, overlay.Roads)},
 		{name: "highlight", m: continent, lines: outline, draw: func(view *render.View) *image.NRGBA {
 			base, imgErr := render.Picture(continent, style.Elevation, view, 0)
 			c.NoError(imgErr)
@@ -551,9 +553,17 @@ func TestRegionOverlays(t *testing.T) {
 		px, py := view.Pixel(x, y)
 		return [2]float64{px, py}
 	}
-	// changed returns the pixels that an overlay draws on, which must not be empty, having checked that each is
-	// within reach of one of the spots.
-	changed := func(kind overlay.Overlay, spots [][2]float64, reachX, reachY float64) map[[2]int]bool {
+	// near returns a function that reports whether a pixel is within reach of one of the spots.
+	near := func(spots [][2]float64, reachX, reachY float64) func(px, py int) bool {
+		return func(px, py int) bool {
+			return slices.ContainsFunc(spots, func(one [2]float64) bool {
+				return math.Abs(float64(px)+0.5-one[0]) < reachX && math.Abs(float64(py)+0.5-one[1]) < reachY
+			})
+		}
+	}
+	// changed returns the pixels that an overlay draws on, which must not be empty, having checked that each is one
+	// that the overlay has something to show at.
+	changed := func(kind overlay.Overlay, shown func(px, py int) bool) map[[2]int]bool {
 		plain := picture(t, m, &view, 0)
 		drawn := picture(t, m, &view, render.NewOverlays(kind))
 		pixels := make(map[[2]int]bool)
@@ -563,9 +573,7 @@ func TestRegionOverlays(t *testing.T) {
 					continue
 				}
 				pixels[[2]int{px, py}] = true
-				if !slices.ContainsFunc(spots, func(one [2]float64) bool {
-					return math.Abs(float64(px)+0.5-one[0]) < reachX && math.Abs(float64(py)+0.5-one[1]) < reachY
-				}) {
+				if !shown(px, py) {
 					t.Fatalf("the %v overlay draws on pixel %d, %d, where it has nothing to show", kind, px, py)
 				}
 			}
@@ -574,14 +582,45 @@ func TestRegionOverlays(t *testing.T) {
 		return pixels
 	}
 
-	// A road is drawn along the cells it runs through.
-	var along [][2]float64
+	// A road is drawn along the cells it runs through. So are the continent's highways, but only where the region's
+	// map has the whole of neither cell of a step, which is where its own stretch of the highway leaves off. The steps
+	// of those are longer, and evening out the turns of a line can move it by half a step.
+	var along, highways [][2]float64
 	for i := range m.Roads {
 		for _, cell := range m.Roads[i].Cells {
 			along = append(along, spot(m.Mesh.Pos[cell]))
 		}
 	}
-	changed(overlay.Roads, along, 6, 6)
+	whole := func(cell int32) bool {
+		held := m.Mesh.Carried(cell)
+		return held != sphere.NoVertex && m.Mesh.Complete(held)
+	}
+	var step float64
+	for i := range continent.Roads {
+		cells := continent.Roads[i].Cells
+		for k := 1; k < len(cells); k++ {
+			if whole(cells[k-1]) || whole(cells[k]) {
+				continue
+			}
+			from, to := continent.Mesh.Pos[cells[k-1]], continent.Mesh.Pos[cells[k]]
+			for part := range 8 {
+				highways = append(highways, spot(from.Add(to.Sub(from).Scale(float64(part)/8)).Normalize()))
+			}
+			a, b := spot(from), spot(to)
+			if a[0] >= 0 && a[1] >= 0 && a[0] < float64(view.Width) && a[1] < float64(view.Height) {
+				step = max(step, math.Hypot(b[0]-a[0], b[1]-a[1]))
+			}
+		}
+	}
+	local := near(along, 6, 6)
+	beyond := near(highways, step/2, step/2)
+	left := 0
+	for pixel := range changed(overlay.Roads, func(px, py int) bool { return local(px, py) || beyond(px, py) }) {
+		if !local(pixel[0], pixel[1]) {
+			left++
+		}
+	}
+	c.True(left > 0, "no highway is drawn beyond the region's own roads")
 
 	// The region's settlements are marked where its own map has them, and the cities of the rest of the continent
 	// where the continent's has them. Nothing else is drawn but their names.
@@ -601,7 +640,7 @@ func TestRegionOverlays(t *testing.T) {
 		}
 	}
 	c.Equal(own+elsewhere, len(render.Places(m)))
-	marks := changed(overlay.Cities, places, 110, 26)
+	marks := changed(overlay.Cities, near(places, 110, 26))
 	marked := 0
 	for _, one := range places[:own] {
 		if marks[[2]int{int(one[0]), int(one[1])}] {
@@ -614,8 +653,12 @@ func TestRegionOverlays(t *testing.T) {
 	cell := m.Settlements[0].Cell
 	home := spot(m.Mesh.Pos[cell])
 	c.True(home[0] > 0 && home[1] > 0 && home[0] < float64(view.Width) && home[1] < float64(view.Height))
-	// The lines of a map's roads are kept once drawn, so the road goes on a copy of the map.
+	// The lines of a map's roads are kept once drawn, so the road goes on a copy of the map, and the continent above
+	// the copy has no highways to draw.
+	above := *continent
+	above.Roads = nil
 	other := *m
+	other.Parent = &above
 	other.Roads = []gen.Road{{Cells: []int32{cell}, Kind: road.Highway}}
 	c.True(slices.Equal(picture(t, m, &view, 0).Pix, picture(t, &other, &view, render.NewOverlays(overlay.Roads)).Pix),
 		"a road of one cell is drawn")

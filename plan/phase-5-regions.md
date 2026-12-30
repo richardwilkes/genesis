@@ -103,9 +103,9 @@ one region afresh leaves the others as they were.
 - The class of a road goes by how its traffic ranks among the region's roads, with a floor under each class, and not
   by fixed amounts alone: regions differ so much in how many people they have that fixed amounts made every road of
   one region a highway and every road of another a track.
-- Roads stop at the settlements of their own region. Nothing yet joins a region's roads to the next region's, which
-  needs the continent to say where the highways between its cities cross from one region to the next. It is in the
-  backlog.
+- Roads stop at the settlements of their own region. Nothing joined a region's roads to the next region's, which
+  needs the continent to say where the highways between its cities cross from one region to the next.
+  [Phase 8](phase-8-highways.md) added that.
 - There is a new overlay for the roads, which is on unless turned off, and none for the settlements: the overlay for
   the cities marks a region's settlements where a region's own map is drawn, in place of the cities that the
   continent's map has there, and the continent's cities around it. A town has a smaller mark than a city and a

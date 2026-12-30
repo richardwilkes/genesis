@@ -157,7 +157,8 @@ backlog.
 ## Continent and region stages (phases 4–5)
 
 - Continent: refine the patch, downscale climate onto fine elevation, recompute hydrology with the world's rivers pinned
-  in place, recompute biomes, split into regions bounded by ridges, large rivers and coasts, and place major cities.
+  in place, recompute biomes, split into regions bounded by ridges, large rivers and coasts, place major cities and
+  join them by highways.
 - Pinned water, here for a continent under the world: a world lake covers the fine cells nearest its world cells, at
   its level. The way the world's water runs from one world cell to the next is kept for its rivers, for what its lakes
   spill and for any flow of 150 m³/s or more, as a course of fine cells between the two. A course finds its own way
@@ -182,6 +183,8 @@ backlog.
   ground add. The best site is taken first, and each city after it is the best of the sites far enough from those
   chosen. Populations follow a rank-size curve from the continent's total. A city is numbered within its region,
   largest first, so the largest city of `c2/r5` is `c2/r5/s1`.
+- Highways: two of a continent's cities are joined if no third lies between them, by a highway that takes the cheapest
+  way over the continent's cells as a region's road does over the region's, below. None crosses the sea.
 - Names: regions, cities and the lakes and rivers that the world's map lacks are named in the continent's language. A
   lake or river of the world's keeps its name. Whatever the map shows of another continent goes unnamed. A region's
   towns and villages, and the lakes and rivers that its continent's map lacks, are named the same way, in the same
@@ -211,6 +214,12 @@ backlog.
   if there is none. The busiest links are laid first, so the lesser roads join them. What two places have to do with
   each other, the product of their populations over the road distance between them, is then sent the shortest way by
   road, and a road is a track, a road or a highway by how much it carries, against the region's other roads.
+- Held highways: before its own roads, a region's map lays the stretches of the continent's highways that it shows.
+  A stretch passes through the cells that the continent's map has it in at each end and on either side of each border
+  between regions, so the maps of two regions agree on where a highway crosses from the one to the other, and ends at
+  the settlement that its city is on the region's map. Between those cells it finds its own way among the cells nearest
+  to the highway's own on the continent's map or to the ones beside those. The region's roads join the highways, two
+  cities that a highway already joins get no other road, and a stretch of a highway is a highway whatever it carries.
 
 ## Rendering
 
@@ -222,6 +231,7 @@ backlog.
   the parent map, so a continent is never drawn in a void, and so do the overlays. A style whose layers a node's map
   lacks, such as the plates, is drawn from the nearest map above it that has them.
 - A region's roads are drawn in three widths, and its settlements in place of the continent's cities that are in it.
+  A continent's highways are drawn on its own map and, on a region's, beyond the region's own stretch of each.
 - Overlays are drawn as paths on a `*unison.Canvas`: rivers by flux, the coastline, the graticule, the borders of a
   continent's regions as dashed lines, and its cities as marks with their names, largest first, wherever a name fits
   without covering another. A view carries the density of the display it is for, which sizes what has no size on the

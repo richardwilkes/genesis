@@ -112,8 +112,8 @@ func coveredBy(m *gen.Map) func(a, b, c int32) bool {
 	}
 }
 
-// roadLines returns the line of each of a region's roads, as the points of the unit sphere it passes through, with
-// the turns it makes from one cell to the next evened out.
+// roadLines returns the line of each of a map's roads, as the points of the unit sphere it passes through, with the
+// turns it makes from one cell to the next evened out.
 func roadLines(m *gen.Map) [][]sphere.Vec3 {
 	s := shadingOf(m)
 	s.roadOnce.Do(func() {

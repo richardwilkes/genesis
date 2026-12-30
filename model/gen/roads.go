@@ -18,6 +18,7 @@ import (
 	"github.com/richardwilkes/genesis/model/enums/road"
 	"github.com/richardwilkes/genesis/model/noise"
 	"github.com/richardwilkes/genesis/model/seed"
+	"github.com/richardwilkes/genesis/model/sphere"
 )
 
 const (
@@ -54,83 +55,108 @@ const (
 	roadTrunkShare = 0.12
 )
 
-// Road is a way between two of a region's settlements.
+// Road is a way between two places. On a continent's map it is a highway between two of the continent's cities. On a
+// region's map it is either a stretch of one of those, as far as the map shows it, or a way between two of the
+// region's settlements.
 type Road struct {
-	// Cells holds the cells the road runs through, from the one settlement to the other. Where roads share a stretch
-	// of country they share its cells.
+	// Cells holds the cells the road runs through, from the one end to the other. Where roads share a stretch of
+	// country they share its cells.
 	Cells []int32
-	// From and To are the indexes in the map's Settlements of the places at its ends.
+	// From and To are the indexes of the places at its ends, in the map's Cities on a continent's map and in its
+	// Settlements on a region's. Either is None for an end of a stretch of a highway that is not at one of the
+	// region's settlements.
 	From int32
 	To   int32
 	// Length is how long the road is, in kilometers.
 	Length float64
-	// Kind says how much of a road it is, which goes by how much it has to carry.
+	// Kind says how much of a road it is, which goes by how much it has to carry. A continent's are all highways.
 	Kind road.Kind
+	// Parent is the index in the parent map's Roads of the highway that this is a stretch of, or None.
+	Parent int32
 }
 
-// roads joins each of a region's settlements to those around it. Two places are joined if no third lies between
-// them. Each road takes the cheapest way over the land, which keeps to level ground, goes around the sea and the
-// lakes, crosses rivers where it must and follows a road that is already there where it can, unless that makes it too
-// long, when it takes a shorter way that costs more. Where the land is all the same to it, it wanders. The busiest
-// roads are laid first, so that the lesser ones join them. A road is then a track, a road or a highway by how much of
-// the coming and going between all the region's places would use it, against the region's other roads.
-func roads(ctx *StageCtx) error {
-	m := ctx.Map
-	mesh := m.Mesh
-	places := m.Settlements
-	count := len(places)
-	if count < 2 {
-		return nil
-	}
-	at := make([]int32, count)
-	for i := range places {
-		at[i] = places[i].Cell
-	}
-	apartKm := func(a, b int) float64 { return mesh.Pos[at[a]].AngleTo(mesh.Pos[at[b]]) * kmPerRadian }
+// roadLink is two places for a road to join.
+type roadLink struct {
+	a, b int
+	// worth is what the two have to do with each other: the product of their populations over the kilometers between
+	// them.
+	worth float64
+}
 
-	// Two places are neighbors if no other is nearer to the point halfway between them than they are.
-	type link struct {
-		a, b  int
-		worth float64
-	}
-	var links []link
-	for a := range count {
-		for b := a + 1; b < count; b++ {
+// roadLinks returns the pairs of places that are neighbors, which two are if no other is nearer to the point halfway
+// between them than they are. Those with the most to do with each other come first. at holds the cell that each place
+// stands in, and people how many live there.
+func roadLinks(mesh *sphere.Mesh, at []int32, people []int) []roadLink {
+	var links []roadLink
+	for a := range at {
+		for b := a + 1; b < len(at); b++ {
 			middle := mesh.Pos[at[a]].Add(mesh.Pos[at[b]]).Normalize()
 			reach := middle.Dot(mesh.Pos[at[a]])
 			between := false
-			for k := range count {
+			for k := range at {
 				if k != a && k != b && middle.Dot(mesh.Pos[at[k]]) > reach {
 					between = true
 					break
 				}
 			}
 			if !between {
-				worth := float64(places[a].Population) * float64(places[b].Population) / max(apartKm(a, b), 1)
-				links = append(links, link{a: a, b: b, worth: worth})
+				km := mesh.Pos[at[a]].AngleTo(mesh.Pos[at[b]]) * kmPerRadian
+				links = append(links, roadLink{a: a, b: b, worth: float64(people[a]) * float64(people[b]) / max(km, 1)})
 			}
 		}
 	}
-	slices.SortStableFunc(links, func(x, y link) int { return cmp.Compare(y.worth, x.worth) })
+	slices.SortStableFunc(links, func(x, y roadLink) int { return cmp.Compare(y.worth, x.worth) })
+	return links
+}
+
+// roads lays a region's roads. The stretches of its continent's highways that cross its map come first, held to
+// where the continent's map has them. Then each of the region's settlements is joined to those around it: two places
+// are joined if no third lies between them. Each road takes the cheapest way over the land, which keeps to level
+// ground, goes around the sea and the lakes, crosses rivers where it must and follows a road that is already there
+// where it can, unless that makes it too long, when it takes a shorter way that costs more. Where the land is all the
+// same to it, it wanders. The busiest roads are laid first, so that the lesser ones join them. A road between
+// settlements is then a track, a road or a highway by how much of the coming and going between all the region's places
+// would use it, against the region's other roads.
+func roads(ctx *StageCtx) error {
+	m := ctx.Map
+	places := m.Settlements
+	count := len(places)
+	if count < 2 && len(ctx.Parent.Roads) == 0 {
+		return nil
+	}
+	router := newRoadRouter(m, ctx.Seed)
+	holdHighways(ctx, router)
 	if err := ctx.Canceled(); err != nil {
 		return err
 	}
 	ctx.Progress(0.2)
 
-	router := &roadRouter{
-		m:     m,
-		going: roadGoing(m, ctx.Seed),
-		cost:  make([]float64, len(mesh.Pos)),
-		from:  make([]int32, len(mesh.Pos)),
-		worn:  make([]bool, len(mesh.Pos)),
+	// Two cities that a highway joins have their road already.
+	type pair struct{ a, b int32 }
+	joined := make(map[pair]bool)
+	for i := range m.Roads {
+		if one := &m.Roads[i]; one.From != None && one.To != None {
+			joined[pair{a: min(one.From, one.To), b: max(one.From, one.To)}] = true
+		}
 	}
-	for i := range router.cost {
-		router.cost[i] = math.Inf(1)
+	at := make([]int32, count)
+	people := make([]int, count)
+	for i := range places {
+		at[i] = places[i].Cell
+		people[i] = places[i].Population
 	}
+	links := roadLinks(m.Mesh, at, people)
 	for i, one := range links {
-		cells, length := router.route(at[one.a], at[one.b])
-		if cells != nil {
-			m.Roads = append(m.Roads, Road{Cells: cells, From: int32(one.a), To: int32(one.b), Length: length})
+		if !joined[pair{a: int32(one.a), b: int32(one.b)}] {
+			if cells, length := router.route(at[one.a], at[one.b]); cells != nil {
+				m.Roads = append(m.Roads, Road{
+					Cells:  cells,
+					From:   int32(one.a),
+					To:     int32(one.b),
+					Length: length,
+					Parent: None,
+				})
+			}
 		}
 		if i%16 == 0 {
 			if err := ctx.Canceled(); err != nil {
@@ -147,9 +173,11 @@ func roads(ctx *StageCtx) error {
 	}
 	ways := make([][]way, count)
 	for i := range m.Roads {
-		one := &m.Roads[i]
-		ways[one.From] = append(ways[one.From], way{to: one.To, road: int32(i)})
-		ways[one.To] = append(ways[one.To], way{to: one.From, road: int32(i)})
+		// A stretch of a highway that leaves the region is of no use for getting about within it.
+		if one := &m.Roads[i]; one.From != None && one.To != None {
+			ways[one.From] = append(ways[one.From], way{to: one.To, road: int32(i)})
+			ways[one.To] = append(ways[one.To], way{to: one.From, road: int32(i)})
+		}
 	}
 	carried := make([]float64, len(m.Roads))
 	far := make([]float64, count)
@@ -197,22 +225,29 @@ func roads(ctx *StageCtx) error {
 			}
 		}
 	}
-	if len(carried) == 0 {
+	// The continent's highways are highways whatever they carry here, and the rest are ranked among themselves.
+	var ranked []float64
+	for i := range m.Roads {
+		if m.Roads[i].Parent == None {
+			ranked = append(ranked, carried[i])
+		}
+	}
+	if len(ranked) == 0 {
 		return nil
 	}
-	ranked := slices.Clone(carried)
 	slices.Sort(ranked)
 	least := func(share float64) float64 { return ranked[int((1-share)*float64(len(ranked)-1)+0.5)] }
 	trunk := max(roadTrunk, least(roadTrunkShare))
 	busy := max(roadBusy, least(roadBusyShare))
 	for i := range m.Roads {
-		switch {
+		switch one := &m.Roads[i]; {
+		case one.Parent != None:
 		case carried[i] >= trunk:
-			m.Roads[i].Kind = road.Highway
+			one.Kind = road.Highway
 		case carried[i] >= busy:
-			m.Roads[i].Kind = road.Road
+			one.Kind = road.Road
 		default:
-			m.Roads[i].Kind = road.Track
+			one.Kind = road.Track
 		}
 	}
 	return nil
@@ -240,6 +275,22 @@ func roadGoing(m *Map, from seed.Seed) []float64 {
 	return going
 }
 
+// newRoadRouter returns a router for the roads of a map, with the going that the seed gives it.
+func newRoadRouter(m *Map, from seed.Seed) *roadRouter {
+	count := len(m.Mesh.Pos)
+	router := &roadRouter{
+		m:     m,
+		going: roadGoing(m, from),
+		cost:  make([]float64, count),
+		from:  make([]int32, count),
+		worn:  make([]bool, count),
+	}
+	for i := range router.cost {
+		router.cost[i] = math.Inf(1)
+	}
+	return router
+}
+
 // roadRouter finds the ways that roads take from one cell to another.
 type roadRouter struct {
 	m *Map
@@ -262,28 +313,46 @@ func (r *roadRouter) route(a, b int32) (cells []int32, length float64) {
 	most := roadStray*straight + roadMargin
 	// The last of these finds the shortest way there is.
 	for _, haste := range []float64{0, 0.5, 0.75, 0.9, 1} {
-		cells, length = r.search(a, b, most, haste)
+		cells, length = r.search(a, b, most, haste, nil)
 		if cells == nil {
 			return nil, 0
 		}
 		if length <= most {
-			for _, cell := range cells {
-				r.worn[cell] = true
-			}
+			r.wear(cells)
 			return cells, length
 		}
 	}
 	return nil, 0
 }
 
+// along returns the cells of the cheapest way for a road from cell a to cell b that enters only cells that within
+// reports as open to it, and its length in kilometers, or nil if there is none.
+func (r *roadRouter) along(a, b int32, within func(cell int32) bool) (cells []int32, length float64) {
+	cells, length = r.search(a, b, math.Inf(1), 0, within)
+	r.wear(cells)
+	return cells, length
+}
+
+// wear records that a road runs through the cells.
+func (r *roadRouter) wear(cells []int32) {
+	for _, cell := range cells {
+		r.worn[cell] = true
+	}
+}
+
 // search returns the cells of the best way from cell a to cell b and its length in kilometers, or nil if there is none
 // that keeps to the cells through which a way of at most the given length could run. haste says what the best way is,
-// from 0 for the cheapest to 1 for the shortest.
-func (r *roadRouter) search(a, b int32, most, haste float64) (cells []int32, length float64) {
+// from 0 for the cheapest to 1 for the shortest. Where within is not nil, the way enters only the cells that it
+// reports as open.
+func (r *roadRouter) search(a, b int32, most, haste float64, within func(cell int32) bool,
+) (cells []int32, length float64) {
 	m := r.m
 	mesh := m.Mesh
 	goal := mesh.Pos[b]
-	straight := mesh.Pos[a].AngleTo(goal) * kmPerRadian
+	// How far apart two points are is taken straight through the planet while searching, which is much quicker to
+	// work out than the way over its surface, never longer, and as good as the same from one cell to the next.
+	apart := func(p, q sphere.Vec3) float64 { return p.Sub(q).Length() * kmPerRadian }
+	straight := apart(mesh.Pos[a], goal)
 	// The least that a kilometer can cost, which is along a road where the going is as easy as it gets.
 	least := (1-haste)*roadWorn + haste
 	r.cost[a] = 0
@@ -299,19 +368,19 @@ func (r *roadRouter) search(a, b int32, most, haste float64) (cells []int32, len
 		// as it was when the entry was made, so that the two agree to the last bit.
 		here := mesh.Pos[item.cell]
 		so := r.cost[item.cell]
-		if left := here.AngleTo(goal) * kmPerRadian; item.key > so+least*left {
+		if left := apart(here, goal); item.key > so+least*left {
 			continue
 		}
 		for _, next := range mesh.Neighbors(item.cell) {
-			if m.Elevation[next] < 0 || m.Lake[next] != None {
+			if m.Elevation[next] < 0 || m.Lake[next] != None || (within != nil && !within(next)) {
 				continue
 			}
 			p := mesh.Pos[next]
-			left := p.AngleTo(goal) * kmPerRadian
-			if mesh.Pos[a].AngleTo(p)*kmPerRadian+left > most {
+			left := apart(p, goal)
+			if apart(mesh.Pos[a], p)+left > most {
 				continue
 			}
-			km := here.AngleTo(p) * kmPerRadian
+			km := apart(here, p)
 			slope := math.Abs(m.Elevation[next]-m.Elevation[item.cell]) / km / roadSteep
 			step := km * (1 + slope*slope)
 			if kind := m.Biome[next]; kind == biome.Wetland || kind == biome.Ice {

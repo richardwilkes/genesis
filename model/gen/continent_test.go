@@ -824,89 +824,223 @@ func TestContinentNames(t *testing.T) {
 }
 
 func TestRoads(t *testing.T) {
+	atlas := NewAtlas(smallWorld("hydrology"))
+	continent, err := atlas.Node(t.Context(), "c1", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := slices.IndexFunc(continent.Regions, func(region Region) bool { return len(region.Cities) > 2 })
+	region, err := atlas.Node(t.Context(), spec.Path("c1").Child(continent.Regions[at].ID), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cities := make([]int32, len(continent.Cities))
+	for i := range continent.Cities {
+		cities[i] = continent.Cities[i].Cell
+	}
+	settled := make([]int32, len(region.Settlements))
+	for i := range region.Settlements {
+		settled[i] = region.Settlements[i].Cell
+	}
+	for _, tc := range []struct {
+		name string
+		m    *Map
+		// places holds the cell of each of the places that the map's roads join, the largest first.
+		places []int32
+	}{
+		{name: "a continent's highways", m: continent, places: cities},
+		{name: "a region's roads", m: region, places: settled},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := check.New(t)
+			m := tc.m
+			mesh := m.Mesh
+			km := func(a, b int32) float64 { return mesh.Pos[a].AngleTo(mesh.Pos[b]) * kmPerRadian }
+
+			// A road runs over dry land from the one place to the other, a cell at a time, and is as long as it says.
+			// A stretch of a highway that a region's map has from its continent's may end elsewhere.
+			ends := make(map[int32]bool)
+			for _, cell := range tc.places {
+				ends[cell] = true
+			}
+			uses := make(map[int32]int)
+			joined := make([][]int32, len(tc.places))
+			busiest := road.Track
+			own := 0
+			for i := range m.Roads {
+				one := &m.Roads[i]
+				last := len(one.Cells) - 1
+				if (one.From == None || one.To == None) && one.Parent == None {
+					t.Fatalf("road %d has an end at no place", i)
+				}
+				if (one.From != None && one.Cells[0] != tc.places[one.From]) ||
+					(one.To != None && one.Cells[last] != tc.places[one.To]) || (one.From == one.To && one.From != None) {
+					t.Fatalf("road %d does not run from place %d to place %d", i, one.From, one.To)
+				}
+				var along float64
+				for k, cell := range one.Cells {
+					if m.Elevation[cell] < 0 || m.Lake[cell] != None {
+						t.Fatalf("road %d is under water at cell %d", i, cell)
+					}
+					if !ends[cell] {
+						uses[cell]++
+					}
+					if k == 0 {
+						continue
+					}
+					before := one.Cells[k-1]
+					if !slices.Contains(mesh.Neighbors(before), cell) {
+						t.Fatalf("road %d jumps from cell %d to cell %d", i, before, cell)
+					}
+					along += km(before, cell)
+				}
+				c.True(math.Abs(along-one.Length) < 1e-6 && along >= km(one.Cells[0], one.Cells[last])-1e-6,
+					"road %d is %v km long and says %v", i, along, one.Length)
+				if one.From != None && one.To != None {
+					joined[one.From] = append(joined[one.From], one.To)
+					joined[one.To] = append(joined[one.To], one.From)
+				}
+				if one.Parent != None || m == continent {
+					c.Equal(road.Highway, one.Kind, "road %d", i)
+				}
+				if one.Parent != None {
+					continue
+				}
+				own++
+				limit := roadStray*km(one.Cells[0], one.Cells[last]) + roadMargin
+				c.True(one.Length <= limit, "road %d is %v km long, where %v is allowed", i, one.Length, limit)
+				busiest = max(busiest, one.Kind)
+			}
+			c.True(own > 0, "the map has no roads of its own")
+
+			// All but the odd place of those on the same land as the largest can be reached from it by road.
+			ashore := make([]bool, len(mesh.Pos))
+			ashore[tc.places[0]] = true
+			pending := []int32{tc.places[0]}
+			for len(pending) > 0 {
+				cell := pending[len(pending)-1]
+				pending = pending[:len(pending)-1]
+				for _, next := range mesh.Neighbors(cell) {
+					if !ashore[next] && m.Elevation[next] >= 0 && m.Lake[next] == None {
+						ashore[next] = true
+						pending = append(pending, next)
+					}
+				}
+			}
+			near := 0
+			for _, cell := range tc.places {
+				if ashore[cell] {
+					near++
+				}
+			}
+			reached := make([]bool, len(tc.places))
+			reached[0] = true
+			pending = append(pending, 0)
+			count := 0
+			for len(pending) > 0 {
+				place := pending[len(pending)-1]
+				pending = pending[:len(pending)-1]
+				count++
+				for _, next := range joined[place] {
+					if !reached[next] {
+						reached[next] = true
+						pending = append(pending, next)
+					}
+				}
+			}
+			c.True(near > 2 && float64(count) > 0.9*float64(near),
+				"%d of the %d places on the same land as the largest can be reached from it by road", count, near)
+
+			// The roads of its own that the largest place is on are the busiest there are, and not every road is a
+			// track.
+			c.True(busiest > road.Track, "every road is a track")
+			c.True(slices.ContainsFunc(m.Roads, func(one Road) bool {
+				return one.Parent == None && one.Kind == busiest && (one.From == 0 || one.To == 0)
+			}), "no road of the largest place is a %v", busiest)
+
+			// Roads share the way where they can.
+			shared := 0
+			for _, roads := range uses {
+				if roads > 1 {
+					shared++
+				}
+			}
+			c.True(float64(shared) > 0.1*float64(len(uses)), "%d of the %d cells with a road have more than one", shared,
+				len(uses))
+		})
+	}
+}
+
+// TestHighwaysHeld checks that the map of a region has its continent's highways where the continent's map has them,
+// so that the maps of two regions agree on where a highway crosses from the one to the other, and that a highway ends
+// at the region's own city.
+func TestHighwaysHeld(t *testing.T) {
 	c := check.New(t)
 	atlas := NewAtlas(smallWorld("hydrology"))
 	continent, err := atlas.Node(t.Context(), "c1", nil)
 	c.NoError(err)
-	at := slices.IndexFunc(continent.Regions, func(region Region) bool { return len(region.Cities) > 2 })
-	m, err := atlas.Node(t.Context(), spec.Path("c1").Child(continent.Regions[at].ID), nil)
-	c.NoError(err)
-	mesh := m.Mesh
-	places := m.Settlements
-	km := func(a, b int32) float64 { return mesh.Pos[a].AngleTo(mesh.Pos[b]) * kmPerRadian }
-
-	// A road runs over dry land from the one place to the other, a cell at a time, and is as long as it says.
-	ends := make(map[int32]bool)
-	for i := range places {
-		ends[places[i].Cell] = true
-	}
-	uses := make(map[int32]int)
-	joined := make([][]int32, len(places))
-	busiest := road.Track
-	for i := range m.Roads {
-		one := &m.Roads[i]
-		last := len(one.Cells) - 1
-		if one.From == one.To || one.Cells[0] != places[one.From].Cell || one.Cells[last] != places[one.To].Cell {
-			t.Fatalf("road %d does not run from place %d to place %d", i, one.From, one.To)
+	// The highway is the first that runs from a city of one region straight into the region of the city at its other
+	// end, and the two cells are those on either side of the border that it crosses.
+	at := int32(None)
+	var crossing [2]int32
+	for i := range continent.Roads {
+		one := &continent.Roads[i]
+		k := slices.IndexFunc(one.Cells, func(cell int32) bool {
+			return continent.Region[cell] != continent.Cities[one.From].Region
+		})
+		if k > 0 && continent.Region[one.Cells[k]] == continent.Cities[one.To].Region {
+			at = int32(i)
+			crossing = [2]int32{one.Cells[k-1], one.Cells[k]}
+			break
 		}
-		var along float64
-		for k, cell := range one.Cells {
-			if m.Elevation[cell] < 0 || m.Lake[cell] != None {
-				t.Fatalf("road %d is under water at cell %d", i, cell)
-			}
-			if !ends[cell] {
-				uses[cell]++
-			}
-			if k == 0 {
+	}
+	if at == None {
+		t.Fatal("no highway runs from a city of one region straight into the region of another")
+	}
+	for _, cell := range crossing {
+		region := &continent.Regions[continent.Region[cell]]
+		m, nodeErr := atlas.Node(t.Context(), spec.Path("c1").Child(region.ID), nil)
+		c.NoError(nodeErr)
+		mesh := m.Mesh
+		lineage := mesh.Lineage()
+
+		// The stretch of the highway that crosses the border runs through both of the cells there.
+		c.True(slices.ContainsFunc(m.Roads, func(one Road) bool {
+			return one.Parent == at && slices.Contains(one.Cells, mesh.Carried(crossing[0])) &&
+				slices.Contains(one.Cells, mesh.Carried(crossing[1]))
+		}), "the map of %s does not have highway %d where it crosses the border", region.ID, at)
+
+		ended := false
+		for i := range m.Roads {
+			one := &m.Roads[i]
+			if one.Parent == None {
 				continue
 			}
-			before := one.Cells[k-1]
-			if !slices.Contains(mesh.Neighbors(before), cell) {
-				t.Fatalf("road %d jumps from cell %d to cell %d", i, before, cell)
+			// A stretch keeps to the cells that are nearest to those the highway runs through on the continent's map,
+			// or to the ones beside those.
+			from := &continent.Roads[one.Parent]
+			for _, cell := range one.Cells {
+				home := homeCell(mesh, lineage, int(cell))
+				if !slices.Contains(from.Cells, home) && !slices.ContainsFunc(continent.Mesh.Neighbors(home),
+					func(beside int32) bool { return slices.Contains(from.Cells, beside) }) {
+					t.Fatalf("stretch %d of highway %d strays from it at cell %d", i, one.Parent, cell)
+				}
 			}
-			along += km(before, cell)
-		}
-		c.True(math.Abs(along-one.Length) < 1e-6 && along >= km(one.Cells[0], one.Cells[last])-1e-6,
-			"road %d is %v km long and says %v", i, along, one.Length)
-		limit := roadStray*km(one.Cells[0], one.Cells[last]) + roadMargin
-		c.True(one.Length <= limit, "road %d is %v km long, where %v is allowed", i, one.Length, limit)
-		joined[one.From] = append(joined[one.From], one.To)
-		joined[one.To] = append(joined[one.To], one.From)
-		busiest = max(busiest, one.Kind)
-	}
-
-	// All but the odd place, on an island or behind water, can be reached from the largest.
-	reached := make([]bool, len(places))
-	reached[0] = true
-	pending := []int32{0}
-	count := 0
-	for len(pending) > 0 {
-		place := pending[len(pending)-1]
-		pending = pending[:len(pending)-1]
-		count++
-		for _, next := range joined[place] {
-			if !reached[next] {
-				reached[next] = true
-				pending = append(pending, next)
+			// It ends at the settlement that the city at the end of the highway is on this map.
+			last := len(one.Cells) - 1
+			for _, end := range []struct{ place, city, cell int32 }{
+				{place: one.From, city: from.From, cell: one.Cells[0]},
+				{place: one.To, city: from.To, cell: one.Cells[last]},
+			} {
+				if end.place != None {
+					c.Equal(end.city, m.Settlements[end.place].City, "stretch %d", i)
+					c.Equal(m.Settlements[end.place].Cell, end.cell, "stretch %d", i)
+					ended = ended || one.Parent == at
+				}
 			}
 		}
+		c.True(ended, "highway %d does not end at a city of %s", at, region.ID)
 	}
-	c.True(float64(count) > 0.9*float64(len(places)), "%d of the %d places can be reached by road", count, len(places))
-
-	// The roads that the largest place is on are the busiest there are, and not every road is a track.
-	c.True(busiest > road.Track, "every road is a track")
-	c.True(slices.ContainsFunc(m.Roads, func(one Road) bool {
-		return one.Kind == busiest && (one.From == 0 || one.To == 0)
-	}), "no road of the largest place is a %v", busiest)
-
-	// Roads share the way where they can.
-	shared := 0
-	for _, roads := range uses {
-		if roads > 1 {
-			shared++
-		}
-	}
-	c.True(float64(shared) > 0.1*float64(len(uses)), "%d of the %d cells with a road have more than one", shared, len(uses))
 }
 
 // levelLand returns a map of the mesh that is level grassland all over, and a router for the roads across it, to

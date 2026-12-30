@@ -12,8 +12,6 @@ Ideas that are not scheduled in any phase. Move an item into a phase file when w
 - Sea routes.
 - Resources.
 - App packaging.
-- Roads between regions: highways between a continent's cities, laid on the continent's map and held to their place
-  on the regions' maps as the rivers are, so that the roads of neighboring regions meet.
 - Maps that an edit leaves as they were: every change to the spec generates the world again, and with it each
   continent and region that is open, even when all that changed is the name of a village.
 - A limit on the regions kept: each open region's tab holds a map of up to a gigabyte, and nothing stops any number

@@ -368,16 +368,8 @@ func regionHome(m *Map, at int32) []int32 {
 			if m.Elevation[i] < 0 || !mesh.Complete(int32(i)) {
 				continue
 			}
-			var most float64
-			nearest := None
-			for k, corner := range lineage.Corners[i] {
-				if corner != sphere.NoVertex && lineage.Weights[i][k] > most {
-					most = lineage.Weights[i][k]
-					nearest = int(mesh.Source[corner])
-				}
-			}
-			if m.Parent.Region[nearest] == at {
-				home[i] = int32(nearest)
+			if nearest := homeCell(mesh, lineage, i); m.Parent.Region[nearest] == at {
+				home[i] = nearest
 			}
 		}
 	})

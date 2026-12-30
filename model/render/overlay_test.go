@@ -534,10 +534,15 @@ func TestRegionOverlays(t *testing.T) {
 	atlas := gen.NewAtlas(s)
 	continent, err := atlas.Node(t.Context(), "c1", nil)
 	c.NoError(err)
-	// The region is the first with a city, since a city is a settlement too.
-	at := slices.IndexFunc(continent.Regions, func(region gen.Region) bool { return len(region.Cities) != 0 })
+	// The region is the first with a city, since a city is a settlement too, and with no islands, since the view
+	// frames what is not one.
+	at := slices.IndexFunc(continent.Regions, func(region gen.Region) bool {
+		return len(region.Cities) != 0 && !slices.ContainsFunc(region.Cells, func(cell int32) bool {
+			return continent.Mesh.Pos[cell].AngleTo(region.Center) > region.Radius+1e-9
+		})
+	})
 	if at < 0 {
-		t.Fatal("no region has a city")
+		t.Fatal("no region has a city and no islands")
 	}
 	region := &continent.Regions[at]
 	m, err := atlas.Node(t.Context(), spec.Path("c1").Child(region.ID), nil)
@@ -697,10 +702,17 @@ func TestOutline(t *testing.T) {
 		t.Fatal("no region has both a coast and a border with another")
 	}
 	var points, onCoast int
-	near := int32(0)
 	for _, line := range render.Outline(m, part) {
 		c.Equal(line[0], line[len(line)-1], "a line does not end where it began")
 		points += len(line) - 1
+		// The search for each point starts from the last, and for the first from the cell nearest to it, since a walk
+		// from further away can stop at a bay in the edge of the mesh.
+		near := int32(0)
+		for i := range mesh.Pos {
+			if line[0].Dot(mesh.Pos[i]) > line[0].Dot(mesh.Pos[near]) {
+				near = int32(i)
+			}
+		}
 		for _, p := range line[1:] {
 			cells, weights, ok := mesh.Locate(p, near)
 			c.True(ok)

@@ -210,7 +210,7 @@ var pipelines = map[level.Level][]Stage{
 // mesh from its parent's, and those that fit the parent's climate, water and biomes to the finer land.
 func refined(refine func(*StageCtx) error) []Stage {
 	return []Stage{
-		{Name: "refine", Run: refine},
+		{Name: refineStage, Run: refine},
 		{Name: "climate", Run: downscale},
 		{Name: "hydrology", Run: drainPinned},
 		{Name: "biomes", Run: biomes},

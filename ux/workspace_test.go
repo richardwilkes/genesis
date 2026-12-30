@@ -464,7 +464,19 @@ func TestDoubleClickingTheMapOpensWhatIsThere(t *testing.T) {
 	middle, ok := view.Projection.Inverse(view.Plane(float64(view.Width)/2, float64(view.Height)/2))
 	s.True(ok)
 	s.True(middle.Sub(region.Center).Length() < 1e-9, "the map is not framed on the region")
-	village := &shown.Settlements[len(shown.Settlements)-1]
+	// The village is the smallest that the tab shows, which it does not if the village is on one of the region's
+	// islands.
+	var village *gen.Settlement
+	for i := len(shown.Settlements) - 1; i >= 0 && village == nil; i-- {
+		x, y, found := view.Projection.Forward(shown.Mesh.Pos[shown.Settlements[i].Cell])
+		px, py := view.Pixel(x, y)
+		if found && px > 0 && py > 0 && px < float64(view.Width) && py < float64(view.Height) {
+			village = &shown.Settlements[i]
+		}
+	}
+	if village == nil {
+		t.Fatal("the tab shows none of the region's settlements")
+	}
 	s.MouseMove(s.cellPoint(part.MapView(), int(village.Cell)), mod.None)
 	panel(s, part, func(l *unison.Label) bool { return containsAll(l.String(), village.Name, region.Name, own.Name) })
 	uxtest.Capture(t, s.HeadlessScreen, "region")

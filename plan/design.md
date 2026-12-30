@@ -74,8 +74,8 @@ tab-indented deterministic output through `xos.WriteSafeFile`.
 - Every field is optional. Unset values resolve to a default, and some defaults are themselves drawn from the seed.
 - Nodes are addressed by path: `""` world, `c2` continent, `c2/r5` region, `c2/r5/s17` settlement, and `c2/r5/p1` for
   a settlement that the spec adds.
-- Node seed = `parentSeed.Derive(childID).DeriveN(reroll)`, so overriding or re-rolling one node never changes its
-  siblings.
+- Node seed = `parentSeed.Derive(childID).DeriveN(reroll)`, so overriding or re-rolling one node never changes the
+  seeds of its siblings. It does change the land of those that lie beside it, where the two meet: see the mesh below.
 - Loading validates: a member Genesis does not know, an enum key it does not know or a value out of range is refused.
 - Rule throughout: parents constrain children; children never alter parents.
 
@@ -116,10 +116,16 @@ an `id` of `p` and a number, a `lat` and `lon`, and optionally a `name`, a `type
 - A child node's map is a patch: the parent cells it covers plus a halo of three rings of the cells around them,
   subdivided three more levels. Parent vertices keep their parent values exactly. A layer is brought down to the new
   vertices by blending the planes that best fit it around the parent vertices near each one, which leaves no crease
-  along the parent's edges. Elevation then gets detail noise from the node's own seed, evaluated at each vertex's 3D
-  position, less what the parent's mesh could already show of it. On level ground it is 60 m high under a parent mesh
-  of level 7 and six tenths as high for each level finer than that, since land is less rough the closer it is looked
-  at. The detail fades out across the halo, so that a patch meets its parent's map at its edge.
+  along the parent's edges. Elevation then gets detail noise, evaluated at each vertex's 3D position, less what the
+  parent's mesh could already show of it. On level ground it is 60 m high under a parent mesh of level 7 and six
+  tenths as high for each level finer than that, since land is less rough the closer it is looked at.
+- The detail around each parent cell comes from the seed of the sibling whose cell it is: the node's own, or a
+  neighbor's. A cell that is no sibling's, which is sea, takes after a sibling beside it, or after the parent's seed if
+  there is none. Between parent cells of different siblings the detail of the one gives way to that of the other, at
+  the roughness that one alone would have. A vertex therefore has the same height in the map of every sibling that
+  has it, so the maps of neighbors agree where they meet, and a node's land depends on the seeds of the siblings
+  within six parent cells of it. Only in the outermost ring of its halo does a map differ, where the detail fades out
+  so that a patch meets its parent's map at its edge.
 - Every vertex of a patch knows its lineage: the parent triangle that holds it and its weights there, which follow
   from the subdivision alone.
 
@@ -199,7 +205,12 @@ backlog.
   within the two world triangles beside the edge that joins its ends, is cut down wherever the land along it would
   rise, and is the only way that water may reach its cells. The world's rivers therefore keep their cells, their
   heights there, where they meet, and about what they carry. Smaller flows are left to the fine relief, and each river
-  and lake records the parent's that it is.
+  and lake records the parent's that it is. The detail of the shores and the wandering of the courses follow the
+  parent's seed, so the maps of siblings have the same shores and courses where they overlap. A hollow beside such a
+  lake that the lake's water fills is part of the lake.
+- What a map works out for itself may differ from its neighbor's where they overlap: its smaller streams and lakes,
+  the floor of a hollow that it fills, and a hollow by the sea, which is sea in the map that finds it joined to the
+  sea and land in one that does not.
 - A region's water is pinned to its continent's in the same way, with courses kept for flows of 20 m³/s or more. A
   river counts from 60 m³/s and 3,000 km² drained on a continent's map, and from 5 m³/s and 200 km² on a region's.
 - Where a course starts at the edge of a map, on land that the map does not show, the water that the parent's map has
@@ -359,7 +370,9 @@ Each test pins a stated guarantee:
 - `jio`, `spec`: JSON round trip; a newer `version` or wrong `file_type` is refused; defaults resolve; bad values are
   rejected.
 - `gen`: the same spec twice gives identical layer hashes, including under a different `GOMAXPROCS`; a golden hash per
-  stage for one seed; changing one node's `reroll` leaves a sibling's hash unchanged; the ocean share matches
+  stage for one seed; changing one node's `reroll` leaves unchanged a sibling that lies apart from it, and changes one
+  beside it only near where they meet; the maps of two regions that meet have the same heights and the same courses
+  of the continent's rivers where they overlap; the ocean share matches
   `ocean_fraction`; rivers only run downhill and end in sea or lake; every land cell belongs to exactly one continent;
   an atlas revised for an edit runs only the stages the edit bears on and has the maps that a new atlas generates;
   a stage that is running when an atlas is revised goes on if the edit does not bear on it; going back to the spec

@@ -234,9 +234,24 @@ func TestMapReadoutOfRegion(t *testing.T) {
 	c := check.New(t)
 	s := spec.New("readout", gen.Version)
 	s.World.MeshLevel.World = new(spec.MinWorldMeshLevel)
-	m, err := gen.NewAtlas(s).Node(t.Context(), "c1/r1", nil)
+	atlas := gen.NewAtlas(s)
+	continent, err := atlas.Node(t.Context(), "c1", nil)
 	c.NoError(err)
-	continent := m.Parent
+	// The region is the first that has the land of another beside it.
+	own := gen.None
+	for cell, region := range continent.Region {
+		if region != gen.None && slices.ContainsFunc(continent.Mesh.Neighbors(int32(cell)), func(other int32) bool {
+			return continent.Region[other] != gen.None && continent.Region[other] != region
+		}) && (own == gen.None || int(region) < own) {
+			own = int(region)
+		}
+	}
+	if own == gen.None {
+		t.Fatal("no region has the land of another beside it")
+	}
+	m, err := atlas.Node(t.Context(), continent.Path.Child(continent.Regions[own].ID), nil)
+	c.NoError(err)
+	c.True(m.Parent == continent)
 	mesh := m.Mesh
 	r := newMapReadout(m)
 	// names returns the last parts of the line for a point, which are the names.
@@ -248,7 +263,7 @@ func TestMapReadoutOfRegion(t *testing.T) {
 	c.Equal(settlement.Village, village.Kind)
 	c.Equal([]string{
 		placeText(&render.Place{Name: village.Name, People: village.Population, Kind: settlement.Village}),
-		continent.Regions[0].Name,
+		continent.Regions[own].Name,
 		continent.Name,
 	}, names(mesh.Pos[village.Cell], 3))
 
@@ -256,7 +271,8 @@ func TestMapReadoutOfRegion(t *testing.T) {
 	var beyond int
 	for cell, region := range continent.Region {
 		at := mesh.Carried(int32(cell))
-		if region <= 0 || at == sphere.NoVertex || !mesh.Complete(at) || m.Elevation[at] < 0 || m.Lake[at] != gen.None {
+		if region == gen.None || int(region) == own || at == sphere.NoVertex || !mesh.Complete(at) ||
+			m.Elevation[at] < 0 || m.Lake[at] != gen.None {
 			continue
 		}
 		beyond++

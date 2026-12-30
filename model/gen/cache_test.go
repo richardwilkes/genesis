@@ -109,7 +109,7 @@ func files(t *testing.T, dir string) map[string]int64 {
 }
 
 // TestCache checks that an atlas takes from a cache the maps that another one generated for a spec which says the
-// same of them, that they are the maps it would generate and take no more memory, that a map from the cache serves to
+// same of them, that they are the maps it would generate and take about the memory, that a map from the cache serves to
 // generate those of the nodes below it, that a change to the spec has only what it bears on generated again, that
 // neither a map kept by another program nor a damaged one is taken, and that one whose texts take less room in its
 // file than in memory is.
@@ -134,9 +134,10 @@ func TestCache(t *testing.T) {
 	kept, got := w.generate(w.spec, cache, 3)
 	c.Equal(0, len(w.ran), "%v ran though the cache has their maps", w.ran)
 	same(want, got)
+	// The lists of cells of the lakes and rivers that a later tier names are held again, which is little.
 	for _, path := range w.paths[:3] {
-		c.True(kept.Size(path) <= plain.Size(path), "the map of %q takes %d bytes from the cache and %d generated", path,
-			kept.Size(path), plain.Size(path))
+		c.True(float64(kept.Size(path)) <= 1.01*float64(plain.Size(path)),
+			"the map of %q takes %d bytes from the cache and %d generated", path, kept.Size(path), plain.Size(path))
 	}
 
 	// With only the world's map in a cache, the others are generated from it.

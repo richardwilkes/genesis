@@ -29,6 +29,8 @@ const (
 	courseFeature = 4
 	// courseCut is the height, in meters, that a course will go as far again to avoid cutting through or filling in.
 	courseCut = 25
+	// pinnedWater names the source of the detail of the shores and the courses that a parent's map settles.
+	pinnedWater = "pinned water"
 )
 
 // pins holds the water of a map whose place the parent's map has settled: the parent's lakes, and the course from one
@@ -123,7 +125,8 @@ func pin(ctx *StageCtx, course float64) *pins {
 			p.lakes = append(p.lakes, lake)
 		}
 	}
-	shore := noise.New(ctx.Seed.Derive("shore"))
+	// The shores and the courses follow the parent's seed, so that the maps of all of its children have them alike.
+	shore := noise.New(parent.Seed.Derive(pinnedWater).Derive("shore"))
 	for k := range p.lakes {
 		lake := &p.lakes[k]
 		pending := slices.Clone(lake.cells)
@@ -161,7 +164,7 @@ func pin(ctx *StageCtx, course float64) *pins {
 		corners: lineage.Corners,
 		gate:    p.gate,
 		lakeOf:  lakeOf,
-		wander:  noise.New(ctx.Seed.Derive("course")),
+		wander:  noise.New(parent.Seed.Derive(pinnedWater).Derive("course")),
 		feature: 1 / (cellWidth * courseFeature),
 		cost:    make([]float64, count),
 		from:    make([]int32, count),
@@ -505,6 +508,29 @@ func (p *pins) place(m *Map, reached []bool, level []float64, sources []int32) (
 		sources = append(sources, cell)
 	}
 	return exits, sources
+}
+
+// widen adds to each lake the hollows beside it that its water fills, given the level that a flood reached each cell
+// at and the heights from before it. Left to itself, such a hollow would be a lake of its own that spills into this
+// one.
+func (p *pins) widen(m *Map, level, bed []float64) {
+	for k := range p.lakes {
+		lake := &p.lakes[k]
+		pending := slices.Clone(lake.cells)
+		for len(pending) > 0 {
+			last := len(pending) - 1
+			cell := pending[last]
+			pending = pending[:last]
+			for _, neighbor := range m.Mesh.Neighbors(cell) {
+				if m.Lake[neighbor] == None && level[neighbor] == lake.level && holdsWater(m, level, bed, neighbor) {
+					m.Lake[neighbor] = int32(k)
+					lake.cells = append(lake.cells, neighbor)
+					pending = append(pending, neighbor)
+				}
+			}
+		}
+		slices.Sort(lake.cells)
+	}
 }
 
 // open returns the function that tells a flood whether water may go from one cell to another.

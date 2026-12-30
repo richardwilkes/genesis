@@ -26,7 +26,7 @@ import (
 )
 
 // below holds the nodes that the stages shared by every map with a parent are tested on: a continent and a region.
-var below = []spec.Path{"c1", "c1/r10"}
+var below = []spec.Path{"c1", "c1/r1"}
 
 // given returns the cells that the parent's map gives the node that a map is of.
 func given(t *testing.T, m *Map) []int32 {
@@ -68,6 +68,28 @@ func TestRefine(t *testing.T) {
 			sameAtCarried(m)
 
 			checkSea(t, m)
+
+			// Where none of the parent's cells around a cell is within the halo's last ring, the detail has faded out:
+			// the height is what the parent's heights alone give, unless the cell is in a hollow by the sea that was
+			// raised to sea level.
+			plain := newDescent(parent.Mesh, mesh).bring(parent.Elevation)[0]
+			ring := rings(parent.Mesh, given(t, m), patchHalo)
+			lineage := mesh.Lineage()
+			faded := 0
+			for i := len(mesh.Source); i < len(mesh.Pos); i++ {
+				if slices.ContainsFunc(lineage.Corners[i][:], func(corner int32) bool {
+					return corner != sphere.NoVertex && ring[mesh.Source[corner]] >= 0 &&
+						ring[mesh.Source[corner]] < patchHalo
+				}) {
+					continue
+				}
+				faded++
+				if m.Elevation[i] != plain[i] && (m.Elevation[i] != 0 || plain[i] >= 0) {
+					t.Fatalf("cell %d has a height of %v at the edge, where the parent's heights give %v", i,
+						m.Elevation[i], plain[i])
+				}
+			}
+			c.True(faded > 0, "the detail has faded out at no cell")
 
 			// Generating the node afresh changes the detail and nothing of its parent.
 			s.SetNode(path, spec.Node{Reroll: 1})
@@ -112,38 +134,218 @@ func checkSea(t *testing.T, m *Map) {
 	}
 }
 
-// TestRerollLeavesSiblings checks that generating one node afresh changes that node's map and neither its parent's nor
-// that of another node of the parent's.
-func TestRerollLeavesSiblings(t *testing.T) {
-	for _, tc := range []struct {
-		rerolled spec.Path
-		others   []spec.Path
-	}{
-		{rerolled: "c1", others: []spec.Path{"c2"}},
-		{rerolled: "c1/r1", others: []spec.Path{"c1/r2", "c1"}},
-	} {
-		t.Run(string(tc.rerolled), func(t *testing.T) {
+// siblings returns the cells of each of the nodes that a map divides into, and the path of each.
+func siblings(m *Map) (paths []spec.Path, cells [][]int32) {
+	for i := range m.Continents {
+		paths = append(paths, m.Path.Child(m.Continents[i].ID))
+		cells = append(cells, m.Continents[i].Cells)
+	}
+	for i := range m.Regions {
+		paths = append(paths, m.Path.Child(m.Regions[i].ID))
+		cells = append(cells, m.Regions[i].Cells)
+	}
+	return paths, cells
+}
+
+// sayReach is how many steps from a node's own cells the seed of a sibling can have a say in its map: across its halo,
+// the rim beyond that and the neighbors of the rim, to a cell that lies beside one of the sibling's. A sibling with a
+// cell nearer than that always has a say.
+const sayReach = patchHalo + 3
+
+// sayOf returns the first of the nodes of a map whose seed has a say in the map of the given one of them and the first
+// whose seed has none, each of which is empty if there is none, along with how many steps each of the map's cells is
+// from the given node, as rings returns it.
+func sayOf(m *Map, of spec.Path) (beside, apart spec.Path, near []int8) {
+	paths, cells := siblings(m)
+	near = rings(m.Mesh, cells[slices.Index(paths, of)], sayReach)
+	for i, path := range paths {
+		if path == of {
+			continue
+		}
+		closest := int8(sayReach + 1)
+		for _, cell := range cells[i] {
+			if near[cell] >= 0 {
+				closest = min(closest, near[cell])
+			}
+		}
+		switch {
+		case closest < sayReach && beside == "":
+			beside = path
+		case closest > sayReach && apart == "":
+			apart = path
+		}
+	}
+	return beside, apart, near
+}
+
+// TestRerollReach checks that generating one node afresh changes its map and not that of a sibling that lies apart
+// from it, nor that of the continent if the node is a region, and that it changes the heights of a sibling beside it
+// no further than three of the parent's cells from the node.
+func TestRerollReach(t *testing.T) {
+	for _, rerolled := range []spec.Path{"c1", "c1/r1"} {
+		t.Run(string(rerolled), func(t *testing.T) {
 			c := check.New(t)
-			s := smallWorld("refine")
+			s := smallWorld("hydrology")
+			parent, err := NewAtlas(s).Node(t.Context(), rerolled.Parent(), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			beside, apart, near := sayOf(parent, rerolled)
+			if beside == "" || (apart == "" && rerolled.Level() == level.Region) {
+				t.Fatalf("%s has %q beside it and %q apart from it", rerolled, beside, apart)
+			}
+			// The world's map has the names of its continents, which follow their seeds.
+			var kept []spec.Path
+			if rerolled.Level() == level.Region {
+				kept = append(kept, rerolled.Parent())
+			}
+			if apart != "" {
+				kept = append(kept, apart)
+			}
 			digests := func() []string {
 				atlas := NewAtlas(s)
 				var all []string
-				for _, path := range append([]spec.Path{tc.rerolled}, tc.others...) {
-					m, err := atlas.Node(t.Context(), path, nil)
-					if err != nil {
-						t.Fatal(err)
+				for _, path := range append([]spec.Path{rerolled}, kept...) {
+					m, failed := atlas.Node(t.Context(), path, nil)
+					if failed != nil {
+						t.Fatal(failed)
 					}
 					all = append(all, digest(m))
 				}
 				return all
 			}
 			before := digests()
-			s.SetNode(tc.rerolled, spec.Node{Reroll: 1})
+			was := generateNodeThrough(t, s, beside, refineStage)
+			s.SetNode(rerolled, spec.Node{Reroll: 1})
 			after := digests()
 			c.NotEqual(before[0], after[0])
-			c.Equal(before[1:], after[1:])
+			c.Equal(before[1:], after[1:], "the maps of %v", kept)
+
+			is := generateNodeThrough(t, s, beside, refineStage)
+			lineage := is.Mesh.Lineage()
+			changed := 0
+			for i := range is.Elevation {
+				if is.Elevation[i] == was.Elevation[i] {
+					continue
+				}
+				changed++
+				if !slices.ContainsFunc(lineage.Corners[i][:], func(corner int32) bool {
+					return corner != sphere.NoVertex && near[is.Mesh.Source[corner]] >= 0 && near[is.Mesh.Source[corner]] <= 3
+				}) {
+					t.Fatalf("cell %d of %s has another height, though it is not near %s", i, beside, rerolled)
+				}
+			}
+			c.True(changed > 0, "%s is as it was, though it lies beside %s", beside, rerolled)
 		})
 	}
+}
+
+// TestSiblingsAgree checks that the maps of two regions that meet have the same heights wherever both have the detail
+// in full, and that each stretch of the continent's rivers near where they meet runs through the same cells in both.
+// The heights may differ at a hollow by the sea, which a map raises to sea level if it does not find it joined to the
+// sea, and one map may see further than the other.
+func TestSiblingsAgree(t *testing.T) {
+	c := check.New(t)
+	s := smallWorld("hydrology")
+	continent, err := NewAtlas(s).Node(t.Context(), "c1", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	paths, cells := siblings(continent)
+	owner := make([]int, len(continent.Mesh.Pos))
+	for i := range owner {
+		owner[i] = None
+	}
+	for i := range cells {
+		for _, cell := range cells[i] {
+			owner[cell] = i
+		}
+	}
+	// The pairs are the first few that a river of the continent crosses from one to the other.
+	var pairs [][2]int
+	for r := range continent.Rivers {
+		along := continent.Rivers[r].Cells
+		for k := range len(along) - 1 {
+			pair := [2]int{owner[along[k]], owner[along[k+1]]}
+			slices.Sort(pair[:])
+			if pair[0] != None && pair[0] != pair[1] && !slices.Contains(pairs, pair) && len(pairs) < 3 {
+				pairs = append(pairs, pair)
+			}
+		}
+	}
+	if len(pairs) == 0 {
+		t.Fatal("no river crosses from one region to another")
+	}
+	// full returns the cells of a region's map whose detail has not begun to fade.
+	full := func(m *Map, ring []int8) []bool {
+		lineage := m.Mesh.Lineage()
+		whole := make([]bool, len(m.Mesh.Pos))
+		for i := range whole {
+			whole[i] = !slices.ContainsFunc(lineage.Corners[i][:], func(corner int32) bool {
+				return corner != sphere.NoVertex && (ring[m.Mesh.Source[corner]] < 0 || ring[m.Mesh.Source[corner]] >= patchHalo)
+			})
+		}
+		return whole
+	}
+	// course returns the IDs of the cells that the water of one of the continent's cells runs through to the next.
+	course := func(m *Map, from, to int32) []uint64 {
+		var ids []uint64
+		end := m.Mesh.Carried(to)
+		for at := m.Mesh.Carried(from); at != None && len(ids) < len(m.Mesh.Pos); at = m.Downhill[at] {
+			ids = append(ids, m.Mesh.IDs[at])
+			if at == end {
+				return ids
+			}
+		}
+		return nil
+	}
+	heights, hollows, stretches := 0, 0, 0
+	for _, pair := range pairs {
+		var rough, wet [2]*Map
+		var ring [2][]int8
+		for k, i := range pair {
+			rough[k] = generateNodeThrough(t, s, paths[i], refineStage)
+			wet[k] = generateNodeThrough(t, s, paths[i], "hydrology")
+			ring[k] = rings(continent.Mesh, cells[i], patchHalo)
+		}
+		there := make(map[uint64]int, len(rough[1].Mesh.IDs))
+		for i, id := range rough[1].Mesh.IDs {
+			there[id] = i
+		}
+		whole := [2][]bool{full(rough[0], ring[0]), full(rough[1], ring[1])}
+		for i, id := range rough[0].Mesh.IDs {
+			if j, ok := there[id]; ok && whole[0][i] && whole[1][j] {
+				heights++
+				switch low, high := min(rough[0].Elevation[i], rough[1].Elevation[j]),
+					max(rough[0].Elevation[i], rough[1].Elevation[j]); {
+				case low == high:
+				case low < 0 && high == 0:
+					hollows++
+				default:
+					t.Fatalf("a cell is %v m high in the map of %s and %v m in that of %s", rough[0].Elevation[i],
+						paths[pair[0]], rough[1].Elevation[j], paths[pair[1]])
+				}
+			}
+		}
+		near := func(cell int32) bool {
+			return ring[0][cell] >= 0 && ring[0][cell] <= 1 && ring[1][cell] >= 0 && ring[1][cell] <= 1 &&
+				continent.Lake[cell] == None
+		}
+		for r := range continent.Rivers {
+			along := continent.Rivers[r].Cells
+			for k := range len(along) - 1 {
+				if near(along[k]) && near(along[k+1]) {
+					stretches++
+					one := course(wet[0], along[k], along[k+1])
+					c.True(one != nil, "the map of %s has no course from cell %d of the continent", paths[pair[0]], along[k])
+					c.Equal(one, course(wet[1], along[k], along[k+1]), "the course from cell %d of the continent", along[k])
+				}
+			}
+		}
+	}
+	c.True(heights > 1000, "only %d cells are in both of two maps", heights)
+	c.True(1000*hollows < heights, "%d of %d cells are in a hollow by the sea in one map only", hollows, heights)
+	c.True(stretches > 0, "no stretch of a river is near both of two regions")
 }
 
 func TestDownscale(t *testing.T) {
@@ -824,7 +1026,7 @@ func TestContinentNames(t *testing.T) {
 }
 
 func TestRoads(t *testing.T) {
-	atlas := NewAtlas(smallWorld("hydrology"))
+	atlas := NewAtlas(smallWorld("roads"))
 	continent, err := atlas.Node(t.Context(), "c1", nil)
 	if err != nil {
 		t.Fatal(err)

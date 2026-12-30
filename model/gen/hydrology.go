@@ -151,6 +151,9 @@ func drain(ctx *StageCtx, fixed *pins, least riverLimits) error {
 	for _, cell := range order {
 		m.setHeight(cell, level[cell])
 	}
+	if fixed != nil {
+		fixed.widen(m, level, bed)
+	}
 	for _, cell := range order {
 		if m.Lake[cell] != None || !holdsWater(m, level, bed, cell) {
 			continue

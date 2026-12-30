@@ -453,6 +453,14 @@ func TestRevise(t *testing.T) {
 	if other == own {
 		other = spec.Path("c1").Child(continent.Regions[1].ID)
 	}
+	// The seed of a node bears on the map of another if any of its cells has a say in that map. That is so of the
+	// region beside and of the continent beside, and not of the region apart.
+	beside, apart, _ := sayOf(continent, own)
+	neighbor, _, _ := sayOf(world, "c1")
+	if beside == "" || apart == "" || neighbor == "" {
+		t.Fatalf("the region has %q beside it and %q apart from it, and the continent has %q beside it", beside, apart,
+			neighbor)
+	}
 	lat, lon := region.Mesh.Pos[region.Settlements[len(region.Settlements)-2].Cell].LatLon()
 	name := func(path spec.Path) func(s *spec.Spec) {
 		return func(s *spec.Spec) { s.SetName(path, "Highgate") }
@@ -518,16 +526,17 @@ func TestRevise(t *testing.T) {
 			again:  [3]tier{kept, namesTier, namesTier},
 		},
 		{name: "generating the region afresh", change: reroll(own), again: [3]tier{kept, kept, terrainTier}},
-		{name: "generating another region afresh", change: reroll(other), again: [3]tier{kept, kept, kept}},
+		{name: "generating a region beside it afresh", change: reroll(beside), again: [3]tier{kept, kept, terrainTier}},
+		{name: "generating a region apart from it afresh", change: reroll(apart), again: [3]tier{kept, kept, kept}},
 		{
 			name:   "generating the continent afresh",
 			change: reroll("c1"),
 			again:  [3]tier{namesTier, terrainTier, terrainTier},
 		},
 		{
-			name:   "generating another continent afresh",
-			change: reroll("c2"),
-			again:  [3]tier{namesTier, namesTier, namesTier},
+			name:   "generating a continent beside it afresh",
+			change: reroll(neighbor),
+			again:  [3]tier{namesTier, terrainTier, terrainTier},
 		},
 		{
 			name:   "changing a world parameter",

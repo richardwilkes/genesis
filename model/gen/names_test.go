@@ -23,7 +23,7 @@ import (
 // where a river would be given the name that is generated for the place if that were free.
 func TestSpecLeavesOtherNames(t *testing.T) {
 	// The name that is generated for each of the two places added to the region is the same one. It is short, which
-	// makes a rival quick to find, as are that of the renamed region and the next one for the village s3.
+	// makes a rival quick to find, as are that of the renamed region and the next one for the village s14.
 	const (
 		region  = spec.Path("c1/r4")
 		added   = region + "/p1"
@@ -126,9 +126,9 @@ func TestSpecLeavesOtherNames(t *testing.T) {
 			changed: added,
 		},
 		{name: "naming a region as it is named already", path: "c1", changed: "c1/r66", own: true},
-		{name: "naming a village as it is named already", path: region, changed: region + "/s3", own: true},
+		{name: "naming a village as it is named already", path: region, changed: region + "/s14", own: true},
 		{name: "naming a continent as one of its regions is named", path: "c1", changed: "c1", as: "c1/r66"},
-		{name: "naming a region as a city is named", path: "c1", changed: "c1/r66", as: "c1/r11/s1"},
+		{name: "naming a region as a city is named", path: "c1", changed: "c1/r66", as: "c1/r2/s1"},
 		{name: "naming a region as a village in another is named", path: region, changed: renamed, as: "c1/r4/s3"},
 		{name: "naming a village as another is named", path: region, changed: region + "/s4", as: "c1/r4/s3"},
 	} {

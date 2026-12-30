@@ -11,8 +11,9 @@ package gen
 
 import (
 	"context"
+	"fmt"
 	"runtime"
-	"slices"
+	"strconv"
 	"sync"
 
 	"github.com/richardwilkes/genesis/model/enums/level"
@@ -68,34 +69,77 @@ type StageCtx struct {
 	Seed seed.Seed
 	// spec is the spec of the world being generated. A stage reads it through the methods that note what it was told.
 	spec *spec.Spec
-	// note is called with a check for each thing a stage is told of the spec, which returns whether another spec says
-	// the same. It may be nil.
-	note   func(same func(*spec.Spec) bool)
+	// note is called with each thing a stage is told of the spec. It may be nil.
+	note   func(told)
 	report func(fraction float64)
+}
+
+// question is a kind of thing that the spec says of a node.
+type question uint8
+
+const (
+	nameQuestion question = iota
+	removedQuestion
+	addedQuestion
+	citiesQuestion
+	seedQuestion
+	paramsQuestion
+)
+
+// told is one thing that the stages of a tier were told of the spec: what was asked of the node at path, and the
+// answer as text, which is what is compared with the answer that another spec gives and what a cache keeps.
+type told struct {
+	answer string
+	path   spec.Path
+	asked  question
+}
+
+// tell returns what the spec says in answer to a question about the node at path.
+func tell(s *spec.Spec, asked question, path spec.Path) told {
+	one := told{path: path, asked: asked}
+	switch asked {
+	case nameQuestion:
+		one.answer = s.Name(path)
+	case removedQuestion:
+		one.answer = strconv.FormatBool(s.Nodes[path].Removed)
+	case addedQuestion, citiesQuestion:
+		one.answer = fmt.Sprintf("%#v", addedTo(s, path, asked == citiesQuestion))
+	case seedQuestion:
+		one.answer = strconv.FormatUint(uint64(s.NodeSeed(path)), 16)
+	case paramsQuestion:
+		one.answer = fmt.Sprintf("%#v", s.Params())
+	}
+	return one
+}
+
+// holds returns whether the spec says the same.
+func (t *told) holds(s *spec.Spec) bool {
+	return tell(s, t.asked, t.path) == *t
 }
 
 // Name returns the name that the spec gives the node at path in place of the one generated for it, which is empty if
 // it gives none.
 func (c *StageCtx) Name(path spec.Path) string {
-	name := c.spec.Name(path)
-	c.noted(func(s *spec.Spec) bool { return s.Name(path) == name })
-	return name
+	c.noted(nameQuestion, path)
+	return c.spec.Name(path)
 }
 
 // Removed returns whether the spec removes the settlement at path.
 func (c *StageCtx) Removed(path spec.Path) bool {
-	removed := c.spec.Nodes[path].Removed
-	c.noted(func(s *spec.Spec) bool { return s.Nodes[path].Removed == removed })
-	return removed
+	c.noted(removedQuestion, path)
+	return c.spec.Nodes[path].Removed
 }
 
 // Added returns the settlements that the spec adds to the region at path, or only the cities among them. They come
 // without the names that the spec gives them, which Name returns, so that a stage that places them does not depend on
 // what they are called.
 func (c *StageCtx) Added(region spec.Path, citiesOnly bool) []spec.Placed {
-	added := addedTo(c.spec, region, citiesOnly)
-	c.noted(func(s *spec.Spec) bool { return slices.Equal(addedTo(s, region, citiesOnly), added) })
-	return added
+	if citiesOnly {
+		c.noted(citiesQuestion, region)
+	} else {
+		c.noted(addedQuestion, region)
+	}
+	return addedTo(c.spec, region, citiesOnly)
 }
 
 func addedTo(s *spec.Spec, region spec.Path, citiesOnly bool) []spec.Placed {
@@ -111,14 +155,13 @@ func addedTo(s *spec.Spec, region spec.Path, citiesOnly bool) []spec.Placed {
 
 // NodeSeed returns the seed of the node at path.
 func (c *StageCtx) NodeSeed(path spec.Path) seed.Seed {
-	nodeSeed := c.spec.NodeSeed(path)
-	c.noted(func(s *spec.Spec) bool { return s.NodeSeed(path) == nodeSeed })
-	return nodeSeed
+	c.noted(seedQuestion, path)
+	return c.spec.NodeSeed(path)
 }
 
-func (c *StageCtx) noted(same func(*spec.Spec) bool) {
+func (c *StageCtx) noted(asked question, path spec.Path) {
 	if c.note != nil {
-		c.note(same)
+		c.note(tell(c.spec, asked, path))
 	}
 }
 

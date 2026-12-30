@@ -66,7 +66,8 @@ func reached(v reflect.Value, seen map[uintptr]bool) uintptr {
 // refers returns whether a value of the type may refer to memory beyond its own.
 func refers(t reflect.Type) bool {
 	switch t.Kind() {
-	case reflect.Pointer, reflect.Slice, reflect.String:
+	case reflect.Pointer, reflect.Slice, reflect.String, reflect.Map, reflect.Interface, reflect.Chan, reflect.Func,
+		reflect.UnsafePointer:
 		return true
 	case reflect.Array:
 		return refers(t.Elem())

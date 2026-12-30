@@ -36,6 +36,11 @@ const (
 	// ImagesLastDirKey is the last-used directory key for exported images.
 	ImagesLastDirKey = "images"
 
+	// DefaultMapCacheGB is how many gigabytes of disk the generated maps that are kept may take unless set otherwise.
+	DefaultMapCacheGB = 32
+	// MaxMapCacheGB is the most that MapCacheGB may be.
+	MaxMapCacheGB = 1000000
+
 	maxRecentFiles = 20
 	damagedSuffix  = ".bad"
 )
@@ -68,6 +73,8 @@ type Settings struct {
 	MapStyle style.Style `json:"map_style"`
 	// MapGlobe is true if a new view of a map starts out as a globe.
 	MapGlobe bool `json:"map_globe,omitempty"`
+	// MapCacheGB is how many gigabytes of disk the generated maps that are kept may take. None are kept if it is 0.
+	MapCacheGB int `json:"map_cache_gb"`
 }
 
 // DefaultPath returns the path of the settings file within the user's application data directory.
@@ -81,7 +88,13 @@ func New() *Settings {
 		Header:      jio.NewHeader(FileType),
 		MapOverlays: []overlay.Overlay{overlay.Rivers, overlay.Coastline, overlay.Regions, overlay.Roads, overlay.Cities},
 		MapStyle:    style.DefaultStyle,
+		MapCacheGB:  DefaultMapCacheGB,
 	}
+}
+
+// MapCacheLimit returns how many bytes of disk the generated maps that are kept may take.
+func (s *Settings) MapCacheLimit() int64 {
+	return int64(min(max(s.MapCacheGB, 0), MaxMapCacheGB)) << 30
 }
 
 // Load returns the settings in the file at path, or the defaults if it cannot be loaded. A file that exists but cannot

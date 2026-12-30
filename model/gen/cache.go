@@ -1,0 +1,380 @@
+// Copyright (c) 2026 by Richard A. Wilkes. All rights reserved.
+//
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, version 2.0. If a copy of the MPL was not distributed with
+// this file, You can obtain one at http://mozilla.org/MPL/2.0/.
+//
+// This Source Code Form is "Incompatible With Secondary Licenses", as
+// defined by the Mozilla Public License, version 2.0.
+
+package gen
+
+import (
+	"bufio"
+	"cmp"
+	"context"
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/hex"
+	"errors"
+	"hash/crc32"
+	"io"
+	"io/fs"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/richardwilkes/genesis/model/spec"
+	"github.com/richardwilkes/toolbox/v3/errs"
+	"github.com/richardwilkes/toolbox/v3/xio"
+)
+
+const (
+	// cacheMagic starts each file of a cache. It changes whenever the form of the files does.
+	cacheMagic = "genesis map 1\n"
+	// cacheTemp starts the name of a file that is still being written.
+	cacheTemp = "new-"
+	// cacheTempAge is how old a file that was being written has to be for it to be taken as abandoned.
+	cacheTempAge = time.Hour
+	// cacheNameLength is how long the names of a cache's folders and files are.
+	cacheNameLength = 32
+)
+
+var (
+	castagnoli = crc32.MakeTable(crc32.Castagnoli)
+	// errOther is returned for a file whose map was made for a spec that says something else.
+	errOther = errors.New("the map is of another spec")
+	// started is when the program was started, as nearly as it can tell.
+	started = time.Now()
+)
+
+// Cache keeps generated maps in files, so that an atlas need not generate again what any atlas has generated before.
+// A map is only ever read by the program that wrote it, since nothing else says that another build generates the
+// same. The files that were used the longest ago are deleted once all of them take more room than the cache is
+// allowed. A Cache is safe for concurrent use, and so are its files, by every program that keeps them in the same
+// directory. A nil Cache keeps nothing.
+type Cache struct {
+	// tag returns what identifies the program, or nothing if that cannot be told, in which case nothing is kept.
+	tag     func() string
+	dir     string
+	pending sync.WaitGroup
+	limit   atomic.Int64
+	// used is how many bytes the files took when they were last counted, plus those of the files written since.
+	used     atomic.Int64
+	trimming sync.Mutex
+	warned   atomic.Bool
+}
+
+// OpenCache returns a cache that keeps its files in dir, which need not exist yet, and lets them take up to limit
+// bytes between them. It keeps nothing if limit is 0.
+func OpenCache(dir string, limit int64) *Cache {
+	// The program's file is read now, while it is still the program that is running.
+	go programTag()
+	return newCache(dir, limit, programTag)
+}
+
+func newCache(dir string, limit int64, tag func() string) *Cache {
+	c := &Cache{dir: dir, tag: tag}
+	c.SetLimit(limit)
+	return c
+}
+
+// programTag returns a hash of the file of the program that is running, or nothing if that cannot be had.
+var programTag = sync.OnceValue(func() string {
+	path, err := os.Executable()
+	var tag string
+	if err == nil {
+		tag, err = tagOf(path, started)
+	}
+	if err != nil {
+		errs.Log(errs.NewWithCause("unable to tell which build this is, so no generated maps are kept on disk", err))
+	}
+	return tag
+})
+
+// tagOf returns a hash of the file of a program that was started at the given time. It fails if the file has changed
+// since, as it does when the program is built again while it runs, since it is then another program's.
+func tagOf(path string, since time.Time) (string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer xio.CloseIgnoringErrors(f)
+	info, err := f.Stat()
+	if err != nil {
+		return "", err
+	}
+	if info.ModTime().After(since) {
+		return "", errors.New("the program's file has changed since it was started")
+	}
+	hash := sha256.New()
+	if _, err = io.Copy(hash, f); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(hash.Sum(nil)), nil
+}
+
+// cacheName returns whether a folder or a file has a name that the cache gives.
+func cacheName(name string) bool {
+	return len(name) == cacheNameLength && strings.Trim(name, "0123456789abcdef") == ""
+}
+
+// digestOf returns a name for the parts, which no other parts have.
+func digestOf(parts ...string) string {
+	hash := sha256.New()
+	var length [8]byte
+	for _, part := range parts {
+		binary.LittleEndian.PutUint64(length[:], uint64(len(part)))
+		hash.Write(length[:])
+		hash.Write([]byte(part))
+	}
+	return hex.EncodeToString(hash.Sum(nil))[:cacheNameLength]
+}
+
+// SetLimit sets how many bytes the files of the cache may take between them, and has those that were used the
+// longest ago deleted if they take more. A limit of 0 has all of them deleted, and nothing kept from then on.
+func (c *Cache) SetLimit(limit int64) {
+	c.limit.Store(max(limit, 0))
+	c.pending.Go(c.trim)
+}
+
+// wait returns once nothing is being written or deleted.
+func (c *Cache) wait() {
+	c.pending.Wait()
+}
+
+// folder returns the directory that holds the maps that were made from what a key stands for, or nothing if the
+// cache keeps nothing.
+func (c *Cache) folder(key string) string {
+	if c == nil || c.limit.Load() == 0 {
+		return ""
+	}
+	tag := c.tag()
+	if tag == "" {
+		return ""
+	}
+	return filepath.Join(c.dir, digestOf(tag, key))
+}
+
+// load fills in m with the map that was kept under a key for a spec that says of the world all that the stages which
+// made the map were told, given the map of the tier before it, which is nil if there is none. It returns what they
+// were told and what identifies the map. ok is false if no such map is kept, in which case m is as it was.
+func (c *Cache) load(ctx context.Context, s *spec.Spec, key string, m, base *Map) (list []told, id string, ok bool) {
+	folder := c.folder(key)
+	if folder == "" {
+		return nil, "", false
+	}
+	entries, err := os.ReadDir(folder)
+	if err != nil {
+		return nil, "", false
+	}
+	for _, entry := range entries {
+		if id = entry.Name(); !cacheName(id) {
+			continue
+		}
+		file := filepath.Join(folder, id)
+		switch list, err = readMap(ctx, s, key, file, m, base); {
+		case err == nil:
+			now := time.Now()
+			_ = os.Chtimes(file, now, now) //nolint:errcheck // The file is then only deleted sooner than it might be
+			return list, id, true
+		case ctx.Err() != nil:
+			return nil, "", false
+		case errors.Is(err, errDamaged):
+			slog.Warn("deleted a generated map that could not be read", "file", file, "error", err)
+			_ = os.Remove(file) //nolint:errcheck // It is tried again the next time
+		}
+	}
+	return nil, "", false
+}
+
+// readMap fills in m with the map in a file that was kept under a key, as load does, and returns what the stages
+// that made it were told. The error is errOther if that is not what the spec says, and errDamaged if the file does not
+// hold what was written to it.
+func readMap(ctx context.Context, s *spec.Spec, key, file string, m, base *Map) (list []told, err error) {
+	f, err := os.Open(file)
+	if err != nil {
+		return nil, err
+	}
+	defer xio.CloseIgnoringErrors(f)
+	info, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	sum := crc32.New(castagnoli)
+	buffered := bufio.NewReader(f)
+	var trailer [4]byte
+	r := mapReader{in: io.TeeReader(buffered, sum), left: info.Size() - int64(len(trailer))}
+	magic := make([]byte, len(cacheMagic))
+	r.read(magic)
+	if r.err == nil && string(magic) != cacheMagic {
+		r.err = errDamaged
+	}
+	list = r.told()
+	// The file is named for what its stages were told.
+	if r.err == nil && identify(key, list) != filepath.Base(file) {
+		r.err = errDamaged
+	}
+	if r.err != nil {
+		return nil, damaged(r.err)
+	}
+	for i := range list {
+		if !list[i].holds(s) {
+			return nil, errOther
+		}
+	}
+	// What is read goes into a copy, so that a file that turns out to be damaged leaves the map as it was.
+	read := *m
+	r.fields(ctx, &read, base)
+	if r.err == nil && r.left != 0 {
+		r.err = errDamaged
+	}
+	if r.err == nil {
+		_, r.err = io.ReadFull(buffered, trailer[:])
+	}
+	if r.err == nil && binary.LittleEndian.Uint32(trailer[:]) != sum.Sum32() {
+		r.err = errDamaged
+	}
+	switch {
+	case ctx.Err() != nil:
+		return nil, ctx.Err()
+	case r.err != nil:
+		return nil, damaged(r.err)
+	}
+	*m = read
+	return list, nil
+}
+
+// damaged returns an error as one of a file that does not hold what was written to it.
+func damaged(err error) error {
+	if errors.Is(err, errDamaged) {
+		return err
+	}
+	return errors.Join(errDamaged, err)
+}
+
+// store keeps a map under a key and what identifies it, along with what the stages that made it were told, given the
+// map of the tier before it, which is nil if there is none.
+func (c *Cache) store(key, id string, list []told, m, base *Map) {
+	folder := c.folder(key)
+	if folder == "" {
+		return
+	}
+	file := filepath.Join(folder, id)
+	if _, err := os.Stat(file); err == nil {
+		return
+	}
+	size, err := writeMap(folder, file, list, m, base)
+	if err != nil {
+		if c.warned.CompareAndSwap(false, true) {
+			errs.Log(errs.NewWithCause("unable to keep a generated map on disk", err), "file", file)
+		}
+		return
+	}
+	// Counted while nothing is being deleted, so that the count made then does not take the place of this one.
+	c.trimming.Lock()
+	over := c.used.Add(size) > c.limit.Load()
+	c.trimming.Unlock()
+	if over {
+		c.trim()
+	}
+}
+
+// writeMap writes a map to a file in a folder, as store keeps it, and returns how many bytes the file takes.
+func writeMap(folder, file string, list []told, m, base *Map) (size int64, err error) {
+	// The folder may be deleted, as one that holds nothing, between its being made and the file's.
+	var f *os.File
+	for range 2 {
+		if err = os.MkdirAll(folder, 0o755); err != nil {
+			return 0, err
+		}
+		if f, err = os.CreateTemp(folder, cacheTemp); !errors.Is(err, fs.ErrNotExist) {
+			break
+		}
+	}
+	if err != nil {
+		return 0, err
+	}
+	sum := crc32.New(castagnoli)
+	buffered := bufio.NewWriter(f)
+	w := mapWriter{out: io.MultiWriter(buffered, sum)}
+	w.write([]byte(cacheMagic))
+	w.told(list)
+	w.fields(m, base)
+	err = w.err
+	if err == nil {
+		_, err = buffered.Write(binary.LittleEndian.AppendUint32(nil, sum.Sum32()))
+	}
+	if err == nil {
+		err = buffered.Flush()
+	}
+	if err == nil {
+		size, err = f.Seek(0, io.SeekCurrent)
+	}
+	if err = errors.Join(err, f.Close()); err == nil {
+		// The file only has its name once all of it is there, so that nothing ever reads part of one.
+		err = os.Rename(f.Name(), file)
+	}
+	if err != nil {
+		_ = os.Remove(f.Name()) //nolint:errcheck // It is deleted later, as one that was abandoned
+	}
+	return size, err
+}
+
+// trim deletes the files of the cache that were used the longest ago for as long as all of them take more room than
+// they may, and those that were being written long ago. It leaves alone anything that is not a file of a cache.
+func (c *Cache) trim() {
+	c.trimming.Lock()
+	defer c.trimming.Unlock()
+	type kept struct {
+		used time.Time
+		path string
+		size int64
+	}
+	var all []kept
+	var total int64
+	folders, err := os.ReadDir(c.dir)
+	if err != nil {
+		return
+	}
+	for _, folder := range folders {
+		if !cacheName(folder.Name()) || !folder.IsDir() {
+			continue
+		}
+		var files []os.DirEntry
+		if files, err = os.ReadDir(filepath.Join(c.dir, folder.Name())); err != nil {
+			continue
+		}
+		for _, file := range files {
+			var info os.FileInfo
+			if info, err = file.Info(); err != nil || !info.Mode().IsRegular() {
+				continue
+			}
+			path := filepath.Join(c.dir, folder.Name(), file.Name())
+			switch {
+			case cacheName(file.Name()):
+				all = append(all, kept{path: path, size: info.Size(), used: info.ModTime()})
+				total += info.Size()
+			case strings.HasPrefix(file.Name(), cacheTemp) && time.Since(info.ModTime()) > cacheTempAge:
+				_ = os.Remove(path) //nolint:errcheck // It is tried again the next time
+			}
+		}
+	}
+	slices.SortFunc(all, func(a, b kept) int { return cmp.Or(a.used.Compare(b.used), cmp.Compare(a.path, b.path)) })
+	limit := c.limit.Load()
+	for _, one := range all {
+		if total <= limit {
+			break
+		}
+		if os.Remove(one.path) == nil {
+			total -= one.size
+			_ = os.Remove(filepath.Dir(one.path)) //nolint:errcheck // Which fails for as long as it holds a file
+		}
+	}
+	c.used.Store(total)
+}

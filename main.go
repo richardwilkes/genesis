@@ -38,6 +38,7 @@ func main() {
 	xflag.SetUsage(nil, ux.AppDescription(), i18n.Text("[file]..."), hiddenFlags...)
 
 	flag.StringVar(&settings.Path, "settings", settings.DefaultPath(), i18n.Text("The `file` to load settings from and store them into"))
+	flag.StringVar(&ux.MapCacheDir, "cache", ux.DefaultMapCacheDir(), i18n.Text("The `directory` to keep generated maps in, so that they need not be generated again"))
 
 	var logCfg xslog.Config
 	logCfg.AddFlags()

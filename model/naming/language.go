@@ -47,6 +47,7 @@ type Language struct {
 	ending       int
 	// doubles is whether a consonant may be doubled where two syllables meet.
 	doubles bool
+	seed    seed.Seed
 }
 
 type syllable struct {
@@ -59,6 +60,7 @@ type syllable struct {
 func New(s seed.Seed) *Language {
 	r := s.Rand()
 	l := &Language{
+		seed:       s,
 		lengths:    [4]int{between(&r, 0, 8), between(&r, 30, 60), between(&r, 20, 60), between(&r, 0, 15)},
 		vowelStart: between(&r, 5, 35),
 		diphthong:  between(&r, 0, 20),
@@ -91,6 +93,11 @@ func New(s seed.Seed) *Language {
 		l.endings = append(l.endings, end)
 	}
 	return l
+}
+
+// Seed returns the seed that the language is for, which New returns the same language for.
+func (l *Language) Seed() seed.Seed {
+	return l.seed
 }
 
 // chooseCodas decides how syllables may close: never, only with a sonorant, or with any suitable consonant.

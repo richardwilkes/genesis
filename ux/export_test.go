@@ -48,6 +48,11 @@ func (d *WorldDockable) NodeSize(path spec.Path) int64 {
 	return 0
 }
 
+// SettingsWindow returns the settings window, or nil if it is not open.
+func SettingsWindow() *unison.Window {
+	return settingsWnd
+}
+
 // SelectNode selects the row for a node of a world, if there is one.
 func (n *Navigator) SelectNode(world *WorldDockable, path spec.Path) {
 	n.selectNode(world, path)

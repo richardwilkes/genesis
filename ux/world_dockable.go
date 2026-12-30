@@ -249,6 +249,7 @@ func (d *WorldDockable) Regenerate() {
 	// The atlas is revised before any generation is canceled, so that it keeps going what is running that still serves.
 	if d.atlas == nil {
 		d.atlas = gen.NewAtlas(d.spec)
+		d.atlas.SetCache(mapCache)
 	} else {
 		d.atlas = d.atlas.Revise(d.spec)
 	}

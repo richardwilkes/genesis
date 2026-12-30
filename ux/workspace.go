@@ -84,6 +84,7 @@ func InitWorkspace(wnd *unison.Window) {
 	Workspace.activeContainer = nil
 	Workspace.activeDocument = nil
 	Workspace.limiting = false
+	openMapCache()
 	wnd.RegisterForDragTypes(unison.DockDragTypes()...)
 	wnd.SetContent(Workspace.TopDock)
 	Workspace.TopDock.DockTo(Workspace.Navigator, nil, side.Left)
@@ -273,6 +274,9 @@ func isWorkspaceAllowedToClose() bool {
 func workspaceWillClose() {
 	if aboutWnd != nil {
 		aboutWnd.Dispose()
+	}
+	if settingsWnd != nil {
+		settingsWnd.Dispose()
 	}
 	frame := Workspace.Window.FrameRect()
 	settings.Global().WorkspaceFrame = &frame

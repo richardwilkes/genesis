@@ -18,7 +18,7 @@ model/seed              Seed, Derive, own PRNG and distributions
 model/noise             seeded 3D simplex, fBm, ridged, domain warp
 model/sphere            Vec3, lat/long, icosphere mesh, patches, adjacency, cell areas
 model/spec              Spec file: seed + overrides, defaults, validation
-model/gen               stage pipeline + stages (one file per stage), Map data, Atlas (node tree + cache)
+model/gen               stage pipeline + stages (one file per stage), Map data, Atlas (node tree + cache), disk Cache
 model/naming            seeded phonotactic name generator
 model/render            projections, styles, software rasterizer, vector overlays; registers the -render run mode
 model/settings          app preferences
@@ -156,6 +156,14 @@ an `id` of `p` and a number, a `lat` and `lon`, and optionally a `name`, a `type
   forgotten or it is revised in turn. Going back to the spec as it was before the last change, as undoing or redoing
   it does, therefore generates nothing. What the specs before that one had is let go.
 - `Atlas.Size(path)` returns how much memory the atlas holds for a node, with what its maps share counted once.
+- `Atlas.SetCache(cache)` has an atlas keep what it generates in a `Cache`, a directory of files, and look there
+  before it generates. Each tier of a node's map has a key, which stands for the node, the tier before it, the
+  parent's tier, its stages and what it is told to begin with, and an identity, which stands for the key and all
+  that its stages were told. The file of a tier is named for its identity, in a folder named for its key and for a
+  hash of the program's file, so only the build that wrote a map reads it. A file is taken if the spec gives the
+  answers it records. It holds a layer as the bytes that hold it in memory, and only says so where a tier shares a
+  layer with the one before. The files that were used the longest ago are deleted once all of them take more than
+  the cache's limit.
 
 ## World stages (phase 2)
 
@@ -298,6 +306,9 @@ One workspace window, as in `../gcs/ux/workspace.go`: a navigator, a document do
   settlement added, a settlement that was generated can be removed, and one that was added can be given a type, a
   population and a place. Edits go through undo, as GCS settings dockables do.
 - File menu: New World, Open, Save, Save As (`.genesis`, registered in `ux/file_types.go`), Export Image.
+- Settings window, from the standard Preferences item: how many gigabytes of disk the generated maps that are kept
+  may take, which is 32 unless set and keeps none at 0. They are kept in the user's cache directory, or in the one
+  that the `-cache` flag names.
 - Generation runs on a goroutine with progress and cancel; results return through `unison.InvokeTask`. A change to
   the spec revises the world's atlas, so only what the change bears on is generated again, and a map that it leaves
   alone is taken as it is, with no generation started for it. What is being generated when the change is made goes
@@ -348,7 +359,8 @@ Each test pins a stated guarantee:
   `ocean_fraction`; rivers only run downhill and end in sea or lake; every land cell belongs to exactly one continent;
   an atlas revised for an edit runs only the stages the edit bears on and has the maps that a new atlas generates;
   a stage that is running when an atlas is revised goes on if the edit does not bear on it; going back to the spec
-  before the last change generates nothing; an atlas counts once the memory that a node's maps share.
+  before the last change generates nothing; an atlas counts once the memory that a node's maps share; maps taken
+  from a cache are those that are generated, and only what a change to the spec bears on is generated again.
 - `render`: projection forward then inverse returns the input.
 
 Model behavior is tested in `model`. `ux` tests start a headless workspace through `ux/uxtest` only where the behavior

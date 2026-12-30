@@ -14,6 +14,7 @@ import (
 	"context"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -38,6 +39,8 @@ type Atlas struct {
 	spec      *spec.Spec
 	pipelines map[level.Level][]Stage
 	nodes     map[spec.Path]*atlasNode
+	// cache keeps on disk what the atlas generates, and is where it looks before it generates anything. It may be nil.
+	cache *Cache
 	// lock guards the nodes, and what changes of a making other than its progress. The atlases that were revised from
 	// this one share it, as do those that it was revised from, since they share their makings.
 	lock *sync.Mutex
@@ -81,9 +84,12 @@ type making struct {
 	cancel context.CancelFunc
 	// err is why the making failed, if it did. It is set before done is closed.
 	err error
-	// same holds a check for each thing that the stages have been told of the spec so far, which returns whether
-	// another spec says the same.
-	same []func(*spec.Spec) bool
+	// told holds what the stages have been told of the spec so far.
+	told []told
+	// key stands for all that the making is made from, other than what its stages are told of the spec as they run.
+	// id stands for what it made, which is set once that is done, unless it failed.
+	key string
+	id  string
 	// holds is how many nodes hold the making, and stopped is true once it was stopped for want of any.
 	holds   int
 	stopped bool
@@ -108,8 +114,8 @@ func (m *making) finished() bool {
 
 // agrees returns whether the spec says everything that the stages have been told so far. The caller holds the lock.
 func (m *making) agrees(s *spec.Spec) bool {
-	for _, same := range m.same {
-		if !same(s) {
+	for i := range m.told {
+		if !m.told[i].holds(s) {
 			return false
 		}
 	}
@@ -234,6 +240,12 @@ func NewAtlas(s *spec.Spec) *Atlas {
 	return newAtlas(s, pipelines)
 }
 
+// SetCache has the atlas keep what it generates in a cache, and look there before it generates anything. The atlases
+// that are revised from it do the same. Call it before the atlas is first asked for a node.
+func (a *Atlas) SetCache(cache *Cache) {
+	a.cache = cache
+}
+
 func newAtlas(s *spec.Spec, stages map[level.Level][]Stage) *Atlas {
 	return &Atlas{
 		spec:      s.Clone(),
@@ -253,6 +265,7 @@ func newAtlas(s *spec.Spec, stages map[level.Level][]Stage) *Atlas {
 func (a *Atlas) Revise(s *spec.Spec) *Atlas {
 	revised := newAtlas(s, a.pipelines)
 	revised.lock = a.lock
+	revised.cache = a.cache
 	a.lock.Lock()
 	defer a.lock.Unlock()
 	// A making may serve the revised atlas if the spec says what its stages were told, and if what it was made from
@@ -468,9 +481,11 @@ func (a *Atlas) Size(path spec.Path) int64 {
 // nil, and the node keeps going the one returned. It no longer keeps going the others it held for the tier. The
 // caller holds the lock.
 func (a *Atlas) settle(node *atlasNode, at tier, from *making, above *tiers, asked bool) *making {
+	var over *making
 	var parent *Map
 	if above != nil {
-		parent = above[at].m
+		over = above[at]
+		parent = over.m
 	}
 	was := node.tiers[at]
 	one := was
@@ -486,7 +501,7 @@ func (a *Atlas) settle(node *atlasNode, at tier, from *making, above *tiers, ask
 		}
 	}
 	if one == nil && asked {
-		one = a.make(node.path, at, from, parent)
+		one = a.make(node.path, at, from, over)
 	}
 	node.tiers[at] = one
 	if was != nil && was != one {
@@ -504,29 +519,43 @@ func (a *Atlas) settle(node *atlasNode, at tier, from *making, above *tiers, ask
 }
 
 // make returns a new making of a tier of the map of the node at path, from the making of the tier before and the
-// parent's map of the tier, either of which may be nil. The caller holds the lock.
-func (a *Atlas) make(path spec.Path, at tier, from *making, parent *Map) *making {
+// parent's making of the tier, either of which may be nil. The caller holds the lock.
+func (a *Atlas) make(path spec.Path, at tier, from, over *making) *making {
 	stages := a.pipelines[path.Level()]
-	one := &making{from: from, parent: parent, done: make(chan struct{})}
-	runs := slices.ContainsFunc(stages, func(stage Stage) bool { return stage.tier == at })
+	one := &making{from: from, done: make(chan struct{})}
+	made := []string{string(path)}
+	for _, other := range []*making{from, over} {
+		if other == nil {
+			made = append(made, "")
+		} else {
+			made = append(made, other.id)
+		}
+	}
+	if over != nil {
+		one.parent = over.m
+	}
+	runs := false
+	for _, stage := range stages {
+		if stage.tier == at {
+			runs = true
+			made = append(made, stage.Name)
+		}
+	}
 	switch {
 	case at == terrainTier:
-		params := a.spec.Params()
-		nodeSeed := a.spec.NodeSeed(path)
-		one.m = &Map{Parent: parent, Path: path, Params: params, Seed: nodeSeed}
-		one.same = []func(*spec.Spec) bool{
-			func(s *spec.Spec) bool { return s.Params() == params },
-			func(s *spec.Spec) bool { return s.NodeSeed(path) == nodeSeed },
-		}
+		one.m = &Map{Parent: one.parent, Path: path, Params: a.spec.Params(), Seed: a.spec.NodeSeed(path)}
+		one.told = []told{tell(a.spec, paramsQuestion, spec.WorldPath), tell(a.spec, seedQuestion, path)}
 		// The world's mesh has to be made, even if no stage were to follow.
-		runs = runs || parent == nil
-	case runs || from.m.Parent != parent:
-		one.m = from.m.next(parent)
+		runs = runs || over == nil
+	case runs || from.m.Parent != one.parent:
+		one.m = from.m.next(one.parent)
 	default:
 		// Nothing about the map would differ.
 		one.m = from.m
 	}
+	one.key = identify(digestOf(made...), one.told)
 	if !runs {
+		one.id = identify(one.key, one.told)
 		close(one.done)
 		return one
 	}
@@ -536,10 +565,51 @@ func (a *Atlas) make(path spec.Path, at tier, from *making, parent *Map) *making
 	return one
 }
 
-// run has a making done, by running the stages that are of its tier.
+// identify returns what stands for the map that is made from what a key stands for when its stages are told the
+// given.
+func identify(key string, list []told) string {
+	parts := make([]string, 1, 1+3*len(list))
+	parts[0] = key
+	for i := range list {
+		parts = append(parts, strconv.Itoa(int(list[i].asked)), string(list[i].path), list[i].answer)
+	}
+	return digestOf(parts...)
+}
+
+// run has a making done, by taking its map from the cache, if it is there, and otherwise by having the stages of its
+// tier make it, after which it is kept in the cache.
 func (a *Atlas) run(ctx context.Context, one *making, stages []Stage, at tier) {
-	defer close(one.done)
-	defer one.cancel()
+	var base *Map
+	if one.from != nil {
+		base = one.from.m
+	}
+	list, id, found := a.cache.load(ctx, a.spec, one.key, one.m, base)
+	if !found {
+		a.generate(ctx, one, stages, at)
+	}
+	a.lock.Lock()
+	if found {
+		one.told, one.id = list, id
+	} else if one.err == nil {
+		one.id = identify(one.key, one.told)
+	}
+	list = one.told
+	a.lock.Unlock()
+	keep := !found && one.err == nil && a.cache != nil
+	if keep {
+		a.cache.pending.Add(1)
+		defer a.cache.pending.Done()
+	}
+	one.cancel()
+	close(one.done)
+	// The map is written once nothing is waiting for it.
+	if keep {
+		a.cache.store(one.key, one.id, list, one.m, base)
+	}
+}
+
+// generate has the stages of a making's tier make its map.
+func (a *Atlas) generate(ctx context.Context, one *making, stages []Stage, at tier) {
 	m := one.m
 	if at == terrainTier && one.parent == nil {
 		m.Mesh = sphere.NewIcosphere(m.Params.WorldMeshLevel)
@@ -557,9 +627,9 @@ func (a *Atlas) run(ctx context.Context, one *making, stages []Stage, at tier) {
 			Parent:  one.parent,
 			Seed:    m.Seed.Derive(stage.Name),
 			spec:    a.spec,
-			note: func(same func(*spec.Spec) bool) {
+			note: func(heard told) {
 				a.lock.Lock()
-				one.same = append(one.same, same)
+				one.told = append(one.told, heard)
 				a.lock.Unlock()
 			},
 			report: func(fraction float64) {

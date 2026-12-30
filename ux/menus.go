@@ -35,10 +35,7 @@ const (
 // SetupMenuBar installs the application's menu bar for the window.
 func SetupMenuBar(wnd *unison.Window) {
 	unison.DefaultMenuFactory().BarForWindow(wnd, func(bar unison.Menu) {
-		unison.InsertStdMenus(bar, ShowAbout, nil, nil)
-		if std := bar.Item(unison.PreferencesItemID); std != nil {
-			std.Menu().RemoveItem(std.Index())
-		}
+		unison.InsertStdMenus(bar, ShowAbout, ShowSettings, nil)
 		setupFileMenu(bar.Menu(unison.FileMenuID))
 		setupEditMenu(bar.Menu(unison.EditMenuID))
 	})

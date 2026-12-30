@@ -13,6 +13,7 @@ import (
 	"bytes"
 	"image"
 	"image/png"
+	"io/fs"
 	"math"
 	"os"
 	"path/filepath"
@@ -772,6 +773,47 @@ func TestRegionsOverTheLimitAreLetGo(t *testing.T) {
 	s.Equal(paths[0], shown.Path)
 	s.Equal([3]bool{true, false, false}, kept())
 	s.Equal(5, len(s.titles()))
+}
+
+// TestSettingsLimitTheMapCache pins that the maps a world generates are kept in the directory for them, and that the
+// settings window sets how much room they may take, which is saved, deletes them all when that is none, refuses what
+// is not a number of gigabytes, and applies what has been typed when it is closed.
+func TestSettingsLimitTheMapCache(t *testing.T) {
+	dir := t.TempDir()
+	uxtest.Swap(t, &ux.MapCacheDir, dir)
+	s := start(t, writeWorld(t, "world"))
+	s.waitForMap()
+	kept := func() bool {
+		found := false
+		s.NoError(filepath.WalkDir(dir, func(_ string, d fs.DirEntry, err error) error {
+			found = found || err == nil && !d.IsDir()
+			return nil
+		}))
+		return found
+	}
+	uxtest.WaitFor(t, s.HeadlessScreen, "the world's map to be kept", kept)
+	uxtest.ChooseMenuItem(t, s.HeadlessScreen, ux.Workspace.Window, unison.PreferencesItemID)
+	wnd := onUI(s, ux.SettingsWindow)
+	if wnd == nil {
+		t.Fatal("the settings window did not open")
+	}
+	field := panel(s, wnd.Content(), func(f *unison.Field) bool { return f.Accessibility.Name == "Map cache (GB)" })
+	s.Equal(strconv.Itoa(settings.DefaultMapCacheGB), onUI(s, field.Text))
+	uxtest.Capture(t, s.HeadlessScreen, "settings")
+	uxtest.EnterText(s.HeadlessScreen, field, "0")
+	uxtest.WaitFor(t, s.HeadlessScreen, "the kept maps to be deleted", func() bool { return !kept() })
+	uxtest.EnterText(s.HeadlessScreen, field, "many")
+	s.Equal("0", onUI(s, field.Text))
+	uxtest.EnterText(s.HeadlessScreen, field, "8")
+	s.Equal("8", onUI(s, field.Text))
+	s.Equal(8, settings.Load(settings.Path).MapCacheGB)
+
+	s.click(field)
+	s.press(unison.KeyA)
+	s.Type("16")
+	s.True(onUI(s, wnd.AttemptClose), "the settings window refused to close")
+	s.True(onUI(s, ux.SettingsWindow) == nil, "the settings window is still open")
+	s.Equal(16, settings.Load(settings.Path).MapCacheGB)
 }
 
 // TestContinentTabsFollowTheirWorld pins that the tab of a continent comes to show the continent's own map, which

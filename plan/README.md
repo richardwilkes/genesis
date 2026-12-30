@@ -22,6 +22,7 @@ checklist, and [backlog.md](backlog.md) holds ideas that are not yet scheduled.
 | [7](phase-7-roads.md)       | Roads that wander across a plain                                | done        |
 | [8](phase-8-highways.md)    | Highways between a continent's cities, held on regions' maps    | done        |
 | [9](phase-9-kept-maps.md)   | An edit generates again only the maps and stages it bears on    | done        |
+| [10](phase-10-unbroken.md)  | An edit does not interrupt generation, and undo generates none  | done        |
 
 Phases 0–3 were built first, and Rich reviewed the world-level output on 2026-12-29. Phases 4 and 5 followed, and Rich
 has yet to review their continents and regions. The phases from 6 on are items that Rich took from the

@@ -145,6 +145,15 @@ an `id` of `p` and a number, a `lat` and `lon`, and optionally a `name`, a `type
   world parameters and the node's seed. Only the tiers that do not stand are run again, so naming a village runs the
   names stage of its region's map and nothing else. `Atlas.Ready(path)` returns a map that has nothing left to
   generate, without generating anything. A generation that is canceled keeps the tiers it finished.
+- A tier of a node's map is made on a goroutine of its own, which every atlas revised from the one that started it
+  shares. It goes on for as long as a call to `Atlas.Node` is waiting for it, or an atlas has just been revised and
+  has yet to be asked for the node, and is stopped when neither is so. A revised atlas keeps a tier going that is
+  being made if the spec still gives the answers its stages have had so far and the change bears on neither the tiers
+  before it nor its parent's map of the tier, and takes it once it is done if that still holds. So a change to the
+  spec does not interrupt what it does not bear on.
+- An atlas keeps what the atlas it was revised from had of each node as well as what it has itself, until the node is
+  forgotten or it is revised in turn. Going back to the spec as it was before the last change, as undoing or redoing
+  it does, therefore generates nothing. What the specs before that one had is let go.
 
 ## World stages (phase 2)
 
@@ -289,7 +298,9 @@ One workspace window, as in `../gcs/ux/workspace.go`: a navigator, a document do
 - File menu: New World, Open, Save, Save As (`.genesis`, registered in `ux/file_types.go`), Export Image.
 - Generation runs on a goroutine with progress and cancel; results return through `unison.InvokeTask`. A change to
   the spec revises the world's atlas, so only what the change bears on is generated again, and a map that it leaves
-  alone is taken as it is, with no generation started for it.
+  alone is taken as it is, with no generation started for it. What is being generated when the change is made goes
+  on if the change does not bear on it, with its progress shown as it was, and undoing or redoing the last change
+  shows the maps there were at once.
 - A continent's tab generates the continent's own map, with its own progress and cancel, and shows the world's map
   framed on the continent until that is ready. A region's tab does the same with the region's map, and shows its
   continent's framed on the region until that is ready.
@@ -328,7 +339,9 @@ Each test pins a stated guarantee:
 - `gen`: the same spec twice gives identical layer hashes, including under a different `GOMAXPROCS`; a golden hash per
   stage for one seed; changing one node's `reroll` leaves a sibling's hash unchanged; the ocean share matches
   `ocean_fraction`; rivers only run downhill and end in sea or lake; every land cell belongs to exactly one continent;
-  an atlas revised for an edit runs only the stages the edit bears on and has the maps that a new atlas generates.
+  an atlas revised for an edit runs only the stages the edit bears on and has the maps that a new atlas generates;
+  a stage that is running when an atlas is revised goes on if the edit does not bear on it; going back to the spec
+  before the last change generates nothing.
 - `render`: projection forward then inverse returns the input.
 
 Model behavior is tested in `model`. `ux` tests start a headless workspace through `ux/uxtest` only where the behavior

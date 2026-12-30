@@ -10,8 +10,8 @@
 package gen
 
 import (
+	"cmp"
 	"context"
-	"errors"
 	"maps"
 	"slices"
 	"strings"
@@ -25,40 +25,90 @@ import (
 )
 
 // Progress is called as a node is generated, with the node's path, the stage that is running and how much of the node's
-// generation is done, from 0 to 1. It is called on the goroutine doing the generating.
+// generation is done, from 0 to 1. It is called on the goroutine that runs the stage and on the one that asked for the
+// node, though never on both at once. It must not ask an atlas for a node.
 type Progress func(path spec.Path, stage string, fraction float64)
+
+// earlierKept is how many of the specs that a world had before the one it has now an atlas keeps the maps of, so that
+// going back to one of them, as undoing a change does, generates nothing.
+const earlierKept = 1
 
 // Atlas generates the maps of a world's nodes on demand and keeps them in memory. It is safe for concurrent use.
 type Atlas struct {
 	spec      *spec.Spec
 	pipelines map[level.Level][]Stage
-	entries   map[spec.Path]*atlasEntry
-	// prior holds what there is of the maps of the nodes that have no entry: what the atlas this one was revised from
-	// had of them, and what a generation that failed here had finished.
-	prior map[spec.Path]*tiers
-	lock  sync.Mutex
+	nodes     map[spec.Path]*atlasNode
+	// lock guards the nodes, and what changes of a making other than its progress. The atlases that were revised from
+	// this one share it, as do those that it was revised from, since they share their makings.
+	lock *sync.Mutex
 }
 
-// tiers holds a node's map as it stood once the stages of each tier had run, the last of which is its finished map.
-// One is nil until those stages have run. Each was made from the one before it.
-type tiers [tierCount]*checkpoint
+// tiers holds the making of each tier of a node's map, the last of which makes its finished map. Each is made from
+// the one before it.
+type tiers [tierCount]*making
 
-// checkpoint is a node's map as it stood once the stages of a tier had run. Its parent is the map that the parent's
-// stages of the same tier left.
-type checkpoint struct {
+// atlasNode is what an atlas has of one node.
+type atlasNode struct {
+	// above is what the atlas has of the node that holds this one, which is nil for the world. It is settled when the
+	// node is made, so that every call at work on the node goes by the same maps above it, whatever is forgotten.
+	above *atlasNode
+	path  spec.Path
+	// tiers holds the makings that the atlas has settled on for the node's map. The last of them may still be running.
+	tiers tiers
+	// earlier holds what the atlases that this one was revised from had settled on, latest first, which is where the
+	// atlas looks for a making before it starts one.
+	earlier []tiers
+	// held holds the makings that the atlas keeps going for the node.
+	held []*making
+	// callers is how many calls to Node are at work on the node or on one below it.
+	callers int
+}
+
+// making is one tier of a node's map, which a goroutine of its own makes by running the stages of the tier. It goes
+// on for as long as a node of any atlas holds it, whichever asked for it first.
+type making struct {
+	// m is the map. Until done is closed, only the stages that are making it may look at it.
 	m *Map
-	// same holds a check for each thing that those stages were told of the spec, which returns whether another spec
-	// says the same.
+	// from is the making of the tier before, which is nil for the first tier, and parent the parent's map as its stages
+	// of this tier left it, which is nil for the world.
+	from   *making
+	parent *Map
+	// done is closed once the stages have run or one of them has failed.
+	done chan struct{}
+	// begin has the stages run. It is nil once that has been asked for.
+	begin func()
+	// cancel stops the stages.
+	cancel context.CancelFunc
+	// err is why the making failed, if it did. It is set before done is closed.
+	err error
+	// same holds a check for each thing that the stages have been told of the spec so far, which returns whether
+	// another spec says the same.
 	same []func(*spec.Spec) bool
+	// holds is how many nodes hold the making, and stopped is true once it was stopped for want of any.
+	holds   int
+	stopped bool
+	// watch guards what follows, and is held while progress is passed on.
+	watch    sync.Mutex
+	watchers []*Progress
+	// stage and fraction are the latest progress, if reported is true.
+	stage    string
+	fraction float64
+	reported bool
 }
 
-// stands returns whether the checkpoint is what the stages of its tier would make of the spec and the parent's map,
-// given that the checkpoint it was made from stands.
-func (c *checkpoint) stands(s *spec.Spec, parent *Map) bool {
-	if c.m.Parent != parent {
+// finished returns whether the stages have run or one of them has failed.
+func (m *making) finished() bool {
+	select {
+	case <-m.done:
+		return true
+	default:
 		return false
 	}
-	for _, same := range c.same {
+}
+
+// agrees returns whether the spec says everything that the stages have been told so far. The caller holds the lock.
+func (m *making) agrees(s *spec.Spec) bool {
+	for _, same := range m.same {
 		if !same(s) {
 			return false
 		}
@@ -66,24 +116,116 @@ func (c *checkpoint) stands(s *spec.Spec, parent *Map) bool {
 	return true
 }
 
-// atlasEntry holds a node's map once done is closed, or the error that kept it from being generated.
-type atlasEntry struct {
-	done chan struct{}
-	// start holds what there was of the node's map before, until it is known how much of that still stands. The atlas's
-	// lock guards it and tiers until done is closed.
-	start *tiers
-	tiers tiers
-	err   error
+// stands returns whether the making is what the stages of its tier make of the spec, the making of the tier before
+// and the parent's map of its tier, or may yet be if it is still running. The caller holds the lock.
+func (m *making) stands(s *spec.Spec, from *making, parent *Map) bool {
+	return m.from == from && m.parent == parent && !m.stopped && (!m.finished() || m.err == nil) && m.agrees(s)
 }
 
-// had returns what there is of the entry's map for another generation of it to start from, or nil if there is nothing.
-// The caller holds the atlas's lock.
-func (e *atlasEntry) had() *tiers {
-	if e.start != nil || e.tiers[terrainTier] == nil {
-		return e.start
+// tell passes progress on to whoever is watching the making.
+func (m *making) tell(stage string, fraction float64) {
+	m.watch.Lock()
+	defer m.watch.Unlock()
+	m.stage, m.fraction, m.reported = stage, fraction, true
+	for _, watcher := range m.watchers {
+		(*watcher)(m.m.Path, stage, fraction)
 	}
-	had := e.tiers
-	return &had
+}
+
+// watched has the making's progress passed on from now on, starting with the latest there has been, and returns what
+// stops that.
+func (m *making) watched(progress Progress) (stop func()) {
+	if progress == nil {
+		return func() {}
+	}
+	m.watch.Lock()
+	defer m.watch.Unlock()
+	watcher := &progress
+	m.watchers = append(m.watchers, watcher)
+	if m.reported {
+		progress(m.m.Path, m.stage, m.fraction)
+	}
+	return func() {
+		m.watch.Lock()
+		defer m.watch.Unlock()
+		m.watchers = slices.DeleteFunc(m.watchers, func(one *Progress) bool { return one == watcher })
+	}
+}
+
+// hold has the node keep a making going, if it is still running. The caller holds the lock.
+func (n *atlasNode) hold(one *making) {
+	if !one.finished() && !slices.Contains(n.held, one) {
+		n.held = append(n.held, one)
+		one.holds++
+	}
+}
+
+// release has the node no longer keep a making going, which stops it if no other node holds it. The caller holds the
+// lock.
+func (n *atlasNode) release(one *making) {
+	i := slices.Index(n.held, one)
+	if i < 0 {
+		return
+	}
+	n.held = slices.Delete(n.held, i, i+1)
+	one.holds--
+	if one.holds == 0 && !one.finished() {
+		one.stopped = true
+		one.cancel()
+	}
+}
+
+// releaseAll has the node keep none of its makings going. The caller holds the lock.
+func (n *atlasNode) releaseAll() {
+	for len(n.held) != 0 {
+		n.release(n.held[0])
+	}
+}
+
+// carried returns what an atlas revised from the node's own looks for the node's makings in: what this atlas settled
+// on, then what it looked in itself, less whatever failed or was stopped and what was made from that. Only the latest
+// few are carried, and beyond them the latest with every tier done. The caller holds the lock.
+func (n *atlasNode) carried() []tiers {
+	whole := func(set tiers) bool { return set[namesTier] != nil && set[namesTier].finished() }
+	// within returns whether every making of a is one of b's.
+	within := func(a, b tiers) bool {
+		for at, one := range a {
+			if one != nil && one != b[at] {
+				return false
+			}
+		}
+		return true
+	}
+	var all []tiers
+	for _, set := range append([]tiers{n.tiers}, n.earlier...) {
+		for at, one := range set {
+			if one == nil || one.stopped || (one.finished() && one.err != nil) {
+				clear(set[at:])
+				break
+			}
+		}
+		if set[terrainTier] == nil || slices.ContainsFunc(all, func(other tiers) bool { return within(set, other) }) {
+			continue
+		}
+		// One that only goes further than a later one takes its place.
+		further := func(other tiers) bool { return within(other, set) }
+		if i := slices.IndexFunc(all, further); i >= 0 {
+			all[i] = set
+			all = append(all[:i+1], slices.DeleteFunc(all[i+1:], further)...)
+		} else {
+			all = append(all, set)
+		}
+	}
+	if len(all) <= earlierKept+1 {
+		return all
+	}
+	carried := slices.Clip(all[:earlierKept+1])
+	if !slices.ContainsFunc(carried, whole) {
+		if i := slices.IndexFunc(all, whole); i >= 0 {
+			carried = append(carried, all[i])
+		}
+	}
+	return carried
 }
 
 // NewAtlas returns an atlas for the world the spec describes. The atlas keeps a copy of the spec, so later changes to
@@ -96,149 +238,320 @@ func newAtlas(s *spec.Spec, stages map[level.Level][]Stage) *Atlas {
 	return &Atlas{
 		spec:      s.Clone(),
 		pipelines: stages,
-		entries:   make(map[spec.Path]*atlasEntry),
-		prior:     make(map[spec.Path]*tiers),
+		nodes:     make(map[spec.Path]*atlasNode),
+		lock:      &sync.Mutex{},
 	}
 }
 
 // Revise returns an atlas for the world as the spec describes it now, which keeps a copy of the spec. It starts from
 // what this atlas has generated, and generates again only what the changes to the spec bear on: a map is the one that
 // this atlas has if they bear on nothing of it, and otherwise shares with that one the layers that they leave as they
-// were. What it starts from stays in memory until the node is generated or forgotten. This atlas is left as it is.
+// were. A stage that this atlas is running goes on for the other one if the changes bear neither on what it has been
+// told so far nor on what its map is made from, and this atlas no longer keeps it going unless a call to Node is
+// waiting for it. The other atlas also keeps what this one started from, so that it generates nothing for the spec
+// that this atlas was revised from.
 func (a *Atlas) Revise(s *spec.Spec) *Atlas {
 	revised := newAtlas(s, a.pipelines)
+	revised.lock = a.lock
 	a.lock.Lock()
 	defer a.lock.Unlock()
-	maps.Copy(revised.prior, a.prior)
-	for path, entry := range a.entries {
-		if had := entry.had(); had != nil {
-			revised.prior[path] = had
+	// A making may serve the revised atlas if the spec says what its stages were told, and if what it was made from
+	// may serve too: the making of the tier before, and the parent's map, which is why the nodes are taken from the
+	// world down. The revised atlas keeps going the ones that are still running.
+	serving := make(map[*Map]bool)
+	paths := slices.SortedFunc(maps.Keys(a.nodes), func(one, other spec.Path) int {
+		return cmp.Compare(one.Level(), other.Level())
+	})
+	for _, path := range paths {
+		earlier := a.nodes[path].carried()
+		if len(earlier) == 0 {
+			continue
+		}
+		next := revised.at(path)
+		next.earlier = earlier
+		for _, set := range earlier {
+			for _, one := range set {
+				if one == nil || !one.agrees(revised.spec) || (one.parent != nil && !serving[one.parent]) {
+					break
+				}
+				if one.finished() {
+					serving[one.m] = true
+				} else {
+					next.hold(one)
+				}
+			}
+		}
+	}
+	for _, node := range a.nodes {
+		if node.callers == 0 {
+			node.releaseAll()
 		}
 	}
 	return revised
 }
 
 // Node returns the map of the node at path, generating it and any of the nodes that hold it that have not been
-// generated yet. When several callers ask for the same node at once, one generates it and the rest wait. progress may
-// be nil. Canceling ctx abandons the generation and returns its error. The stages of a tier that had not all run are
-// run again the next time the node is asked for.
+// generated yet. When several callers ask for the same node at once, its stages run once. progress may be nil.
+// Canceling ctx returns its error at once, and stops the stages that are running unless another call is waiting for
+// them or an atlas revised from this one keeps them going. The stages of a tier that had not all run are run again
+// the next time the node is asked for.
 func (a *Atlas) Node(ctx context.Context, path spec.Path, progress Progress) (*Map, error) {
 	if err := path.Validate(); err != nil {
 		return nil, err
 	}
-	entry, err := a.node(ctx, path, progress)
+	if len(a.pipelines[path.Level()]) == 0 {
+		return nil, errs.New(i18n.Text("%s maps cannot be generated yet", path.Level().String()))
+	}
+	// The call counts as at work on the nodes above from the start, so that none of them lets go in the meantime of
+	// what the call is about to wait for.
+	a.lock.Lock()
+	node := a.at(path)
+	for one := node; one != nil; one = one.above {
+		one.callers++
+	}
+	a.lock.Unlock()
+	got, err := a.resolve(ctx, node, progress)
+	a.lock.Lock()
+	for one := node; one != nil; one = one.above {
+		one.callers--
+		if one.callers == 0 {
+			one.releaseAll()
+		}
+	}
+	a.lock.Unlock()
 	if err != nil {
 		return nil, err
 	}
-	return entry.tiers[namesTier].m, nil
+	return got[namesTier].m, nil
 }
 
-// node returns the entry of the node at path once its map is there.
-func (a *Atlas) node(ctx context.Context, path spec.Path, progress Progress) (*atlasEntry, error) {
-	for {
+// at returns what the atlas has of the node at path, first making it and what it lacks of the nodes that hold it. The
+// caller holds the lock.
+func (a *Atlas) at(path spec.Path) *atlasNode {
+	node := a.nodes[path]
+	if node == nil {
+		node = &atlasNode{path: path}
+		if path != spec.WorldPath {
+			node.above = a.at(path.Parent())
+		}
+		a.nodes[path] = node
+	}
+	return node
+}
+
+// resolve settles on a making for each tier of a node's map in turn, once those of the nodes above are done, waits for
+// it to be done, and returns them all.
+func (a *Atlas) resolve(ctx context.Context, node *atlasNode, progress Progress) (tiers, error) {
+	var above *tiers
+	if node.above != nil {
+		parent, err := a.resolve(ctx, node.above, progress)
+		if err != nil {
+			return tiers{}, err
+		}
+		above = &parent
+	}
+	var got tiers
+	waited := false
+	for at := terrainTier; at < tierCount; {
+		if err := ctx.Err(); err != nil {
+			return tiers{}, err
+		}
+		var from *making
+		if at != terrainTier {
+			from = got[at-1]
+		}
 		a.lock.Lock()
-		entry := a.entries[path]
-		if entry == nil {
-			entry = &atlasEntry{done: make(chan struct{}), start: a.prior[path]}
-			a.entries[path] = entry
-			delete(a.prior, path)
-			a.lock.Unlock()
-			err := a.generate(ctx, path, progress, entry)
-			a.lock.Lock()
-			if entry.err = err; err != nil && a.entries[path] == entry {
-				delete(a.entries, path)
-				// What there is of the map serves the next attempt.
-				if had := entry.had(); had != nil {
-					a.prior[path] = had
-				}
+		one := a.settle(node, at, from, above, true)
+		begin := one.begin
+		one.begin = nil
+		a.lock.Unlock()
+		if !one.finished() {
+			waited = true
+			stop := one.watched(progress)
+			if begin != nil {
+				begin()
 			}
-			a.lock.Unlock()
-			close(entry.done)
-			if err != nil {
-				return nil, err
+			select {
+			case <-ctx.Done():
+				stop()
+				return tiers{}, ctx.Err()
+			case <-one.done:
+				stop()
 			}
-			return entry, nil
+		}
+		// One that was stopped is no use, and neither is one whose stages were told something of the spec they ran for
+		// that this atlas's does not say, whether it failed for that or not. Another is settled on in its place.
+		a.lock.Lock()
+		failed := one.err != nil && !one.stopped && one.agrees(a.spec)
+		if !failed && a.settle(node, at, from, above, false) == one {
+			got[at] = one
+			at++
 		}
 		a.lock.Unlock()
-		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		case <-entry.done:
+		if failed {
+			return tiers{}, one.err
 		}
-		if entry.err == nil {
-			return entry, nil
-		}
-		// Another caller's cancellation is no reason for this one to give up, so only its other failures are passed on.
-		if !isCancellation(entry.err) {
-			return nil, entry.err
-		}
+	}
+	a.lock.Lock()
+	node.settled()
+	a.lock.Unlock()
+	if waited && progress != nil {
+		progress(node.path, "", 1)
+	}
+	return got, nil
+}
+
+// settled lets go of what the node no longer needs to look in, now that the atlas has all of its map: all but what
+// the latest of the atlases that this one was revised from had. The caller holds the lock.
+func (n *atlasNode) settled() {
+	if len(n.earlier) > earlierKept {
+		n.earlier = slices.Clone(n.earlier[:earlierKept])
 	}
 }
 
-// Ready returns the map of the node at path if nothing of it is left to generate: the atlas has it, or the atlas it
-// was revised from had it and no change to the spec bears on it or on the maps of the nodes that hold it. Otherwise it
-// returns nil.
+// Ready returns the map of the node at path if nothing of it is left to generate: the atlas has it, or an atlas it
+// was revised from had it and nothing in the spec that bears on it, or on the maps of the nodes that hold it, differs.
+// Otherwise it returns nil.
 func (a *Atlas) Ready(path spec.Path) *Map {
 	a.lock.Lock()
 	defer a.lock.Unlock()
-	if entry := a.ready(path); entry != nil {
-		return entry.tiers[namesTier].m
+	if node := a.nodes[path]; node != nil {
+		if got := a.ready(node); got != nil {
+			return got[namesTier].m
+		}
 	}
 	return nil
 }
 
-// ready returns the entry of the node at path if nothing of its map is left to generate, and nil otherwise. The caller
-// holds the lock.
-func (a *Atlas) ready(path spec.Path) *atlasEntry {
-	if entry := a.entries[path]; entry != nil {
-		select {
-		case <-entry.done:
-			// One that failed is no longer among the entries.
-			return entry
-		default:
-			return nil
-		}
-	}
-	start := a.prior[path]
-	if start == nil {
-		return nil
-	}
+// ready returns the makings of a node's map if all of them are done, and nil otherwise. The caller holds the lock.
+func (a *Atlas) ready(node *atlasNode) *tiers {
 	var above *tiers
-	if path != spec.WorldPath {
-		parent := a.ready(path.Parent())
-		if parent == nil {
+	if node.above != nil {
+		if above = a.ready(node.above); above == nil {
 			return nil
 		}
-		above = &parent.tiers
 	}
-	standing := a.standing(start, above)
-	if standing[namesTier] == nil {
-		return nil
+	var from *making
+	for at := range tierCount {
+		if from = a.settle(node, at, from, above, false); from == nil || !from.finished() {
+			return nil
+		}
 	}
-	entry := &atlasEntry{done: make(chan struct{}), tiers: standing}
-	close(entry.done)
-	a.entries[path] = entry
-	delete(a.prior, path)
-	return entry
+	node.settled()
+	got := node.tiers
+	return &got
 }
 
-// standing returns the first of the tiers that there were of a node's map before, up to the one that the atlas's spec
-// or the tiers of the node's parent, which are nil for the world, would have made otherwise.
-func (a *Atlas) standing(start, above *tiers) tiers {
-	var standing tiers
-	if start != nil {
-		for at, one := range start {
-			var parent *Map
-			if above != nil {
-				parent = above[at].m
-			}
-			if one == nil || !one.stands(a.spec, parent) {
+// settle returns the making that the atlas has for a tier of a node's map, given the making of the tier before, which
+// is done, and the makings of the node's parent, either of which is nil if there is none. That is the one it settled
+// on before, if it still stands, or the first that stands of those that the atlases it was revised from had, or
+// nil. If asked is true, which is for a call that wants the map, a new one that has yet to begin takes the place of
+// nil, and the node keeps going the one returned. It no longer keeps going the others it held for the tier. The
+// caller holds the lock.
+func (a *Atlas) settle(node *atlasNode, at tier, from *making, above *tiers, asked bool) *making {
+	var parent *Map
+	if above != nil {
+		parent = above[at].m
+	}
+	was := node.tiers[at]
+	one := was
+	if one != nil && !one.stands(a.spec, from, parent) {
+		one = nil
+	}
+	if one == nil {
+		for _, set := range node.earlier {
+			if other := set[at]; other != nil && other.stands(a.spec, from, parent) {
+				one = other
 				break
 			}
-			standing[at] = one
 		}
 	}
-	return standing
+	if one == nil && asked {
+		one = a.make(node.path, at, from, parent)
+	}
+	node.tiers[at] = one
+	if was != nil && was != one {
+		node.release(was)
+	}
+	for _, set := range node.earlier {
+		if other := set[at]; other != nil && other != one {
+			node.release(other)
+		}
+	}
+	if one != nil && asked {
+		node.hold(one)
+	}
+	return one
+}
+
+// make returns a new making of a tier of the map of the node at path, from the making of the tier before and the
+// parent's map of the tier, either of which may be nil. The caller holds the lock.
+func (a *Atlas) make(path spec.Path, at tier, from *making, parent *Map) *making {
+	stages := a.pipelines[path.Level()]
+	one := &making{from: from, parent: parent, done: make(chan struct{})}
+	runs := slices.ContainsFunc(stages, func(stage Stage) bool { return stage.tier == at })
+	switch {
+	case at == terrainTier:
+		params := a.spec.Params()
+		nodeSeed := a.spec.NodeSeed(path)
+		one.m = &Map{Parent: parent, Path: path, Params: params, Seed: nodeSeed}
+		one.same = []func(*spec.Spec) bool{
+			func(s *spec.Spec) bool { return s.Params() == params },
+			func(s *spec.Spec) bool { return s.NodeSeed(path) == nodeSeed },
+		}
+		// The world's mesh has to be made, even if no stage were to follow.
+		runs = runs || parent == nil
+	case runs || from.m.Parent != parent:
+		one.m = from.m.next(parent)
+	default:
+		// Nothing about the map would differ.
+		one.m = from.m
+	}
+	if !runs {
+		close(one.done)
+		return one
+	}
+	var ctx context.Context
+	ctx, one.cancel = context.WithCancel(context.Background())
+	one.begin = func() { go a.run(ctx, one, stages, at) }
+	return one
+}
+
+// run has a making done, by running the stages that are of its tier.
+func (a *Atlas) run(ctx context.Context, one *making, stages []Stage, at tier) {
+	defer close(one.done)
+	defer one.cancel()
+	m := one.m
+	if at == terrainTier && one.parent == nil {
+		m.Mesh = sphere.NewIcosphere(m.Params.WorldMeshLevel)
+	}
+	for i, stage := range stages {
+		if stage.tier != at {
+			continue
+		}
+		if one.err = ctx.Err(); one.err != nil {
+			return
+		}
+		stageCtx := &StageCtx{
+			Context: ctx,
+			Map:     m,
+			Parent:  one.parent,
+			Seed:    m.Seed.Derive(stage.Name),
+			spec:    a.spec,
+			note: func(same func(*spec.Spec) bool) {
+				a.lock.Lock()
+				one.same = append(one.same, same)
+				a.lock.Unlock()
+			},
+			report: func(fraction float64) {
+				one.tell(stage.Name, (float64(i)+fraction)/float64(len(stages)))
+			},
+		}
+		stageCtx.Progress(0)
+		if one.err = stage.Run(stageCtx); one.err != nil {
+			return
+		}
+	}
 }
 
 // Forget lets go of the map of the node at path and of those of the nodes below it, so that each is generated afresh
@@ -247,100 +560,13 @@ func (a *Atlas) Forget(path spec.Path) {
 	a.lock.Lock()
 	defer a.lock.Unlock()
 	below := string(path) + "/"
-	forgotten := func(one spec.Path) bool {
-		return one == path || path == spec.WorldPath || strings.HasPrefix(string(one), below)
-	}
-	maps.DeleteFunc(a.entries, func(one spec.Path, _ *atlasEntry) bool { return forgotten(one) })
-	maps.DeleteFunc(a.prior, func(one spec.Path, _ *tiers) bool { return forgotten(one) })
-}
-
-func isCancellation(err error) bool {
-	return errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
-}
-
-// generate fills in the tiers of the entry of the node at path, running the stages of each tier that does not stand
-// from before.
-func (a *Atlas) generate(ctx context.Context, path spec.Path, progress Progress, entry *atlasEntry) error {
-	stages := a.pipelines[path.Level()]
-	if len(stages) == 0 {
-		return errs.New(i18n.Text("%s maps cannot be generated yet", path.Level().String()))
-	}
-	var above *tiers
-	if path != spec.WorldPath {
-		parent, err := a.node(ctx, path.Parent(), progress)
-		if err != nil {
-			return err
+	for one, node := range a.nodes {
+		if one == path || path == spec.WorldPath || strings.HasPrefix(string(one), below) {
+			// The calls that are at work on the node keep its makings going until they return.
+			if node.callers == 0 {
+				node.releaseAll()
+			}
+			delete(a.nodes, one)
 		}
-		above = &parent.tiers
 	}
-	a.lock.Lock()
-	entry.tiers = a.standing(entry.start, above)
-	entry.start = nil
-	standing := entry.tiers
-	a.lock.Unlock()
-
-	var m *Map
-	for at := range tierCount {
-		if one := standing[at]; one != nil {
-			m = one.m
-			continue
-		}
-		var parent *Map
-		if above != nil {
-			parent = above[at].m
-		}
-		ran := slices.ContainsFunc(stages, func(stage Stage) bool { return stage.tier == at })
-		one := &checkpoint{}
-		switch {
-		case at == terrainTier:
-			params := a.spec.Params()
-			nodeSeed := a.spec.NodeSeed(path)
-			one.m = &Map{Parent: parent, Path: path, Params: params, Seed: nodeSeed}
-			one.same = []func(*spec.Spec) bool{
-				func(s *spec.Spec) bool { return s.Params() == params },
-				func(s *spec.Spec) bool { return s.NodeSeed(path) == nodeSeed },
-			}
-			if parent == nil {
-				one.m.Mesh = sphere.NewIcosphere(params.WorldMeshLevel)
-			}
-		case ran || m.Parent != parent:
-			one.m = m.next(parent)
-		default:
-			// Nothing about the map would differ.
-			one.m = m
-		}
-		m = one.m
-		for i, stage := range stages {
-			if stage.tier != at {
-				continue
-			}
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-			stageCtx := &StageCtx{
-				Context: ctx,
-				Map:     m,
-				Parent:  parent,
-				Seed:    m.Seed.Derive(stage.Name),
-				spec:    a.spec,
-				note:    func(same func(*spec.Spec) bool) { one.same = append(one.same, same) },
-			}
-			if progress != nil {
-				stageCtx.report = func(fraction float64) {
-					progress(path, stage.Name, (float64(i)+fraction)/float64(len(stages)))
-				}
-			}
-			stageCtx.Progress(0)
-			if err := stage.Run(stageCtx); err != nil {
-				return err
-			}
-		}
-		a.lock.Lock()
-		entry.tiers[at] = one
-		a.lock.Unlock()
-	}
-	if progress != nil {
-		progress(path, "", 1)
-	}
-	return nil
 }

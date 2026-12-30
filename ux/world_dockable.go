@@ -241,10 +241,11 @@ func newWrappingLabel(minHeight float32) *unison.Label {
 }
 
 // Regenerate brings the map of the world up to date with the spec as it is now, and those of the nodes of it whose
-// maps have been asked for, and shows the results as they are ready, abandoning any generation that is already
-// running. A map that no change to the spec bears on stays as it is, and of the rest only the part that the changes
-// bear on is generated again.
+// maps have been asked for, and shows the results as they are ready. A map that no change to the spec bears on stays
+// as it is, and of the rest only the part that the changes bear on is generated again. What is being generated goes
+// on if the changes do not bear on it, and is abandoned if they do.
 func (d *WorldDockable) Regenerate() {
+	// The atlas is revised before any generation is canceled, so that it keeps going what is running that still serves.
 	if d.atlas == nil {
 		d.atlas = gen.NewAtlas(d.spec)
 	} else {
@@ -256,10 +257,15 @@ func (d *WorldDockable) Regenerate() {
 		d.generated(m, nil)
 	} else {
 		d.current = false
+		// What a generation that was running shows of its progress stays until this one reports its own, which may be
+		// the same.
+		running := d.Generating()
 		d.generator.start(func(ctx context.Context, progress gen.Progress) (*gen.Map, error) {
 			return atlas.Node(ctx, spec.WorldPath, progress)
 		})
-		d.status.showProgress("", 0)
+		if !running {
+			d.status.showProgress("", 0)
+		}
 	}
 	for path := range d.nodes {
 		d.generateNode(path)
@@ -346,10 +352,13 @@ func (d *WorldDockable) generateNode(path spec.Path) {
 		d.nodeGenerated(path, m, nil)
 		return
 	}
+	running := node.generator.current != nil
 	node.generator.start(func(ctx context.Context, progress gen.Progress) (*gen.Map, error) {
 		return atlas.Node(ctx, path, progress)
 	})
-	d.eachTabOf(path, d.showNodeStatus)
+	if !running {
+		d.eachTabOf(path, d.showNodeStatus)
+	}
 }
 
 // regenerateNode generates the map of a node again. If the world's own map is neither up to date nor on its way, that
@@ -560,6 +569,8 @@ func (d *WorldDockable) closing() {
 	for _, node := range d.nodes {
 		node.generator.cancel()
 	}
+	// The atlas keeps nothing going that is not being waited for.
+	d.atlas.Forget(spec.WorldPath)
 	for _, tab := range d.nodeTabs() {
 		closeDockable(tab)
 	}

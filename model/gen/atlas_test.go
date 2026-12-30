@@ -11,6 +11,7 @@ package gen
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -115,127 +116,233 @@ func TestAtlasNode(t *testing.T) {
 	c.HasError(err)
 }
 
-// TestAtlasCancellation checks that a canceled generation keeps what the tiers whose stages had all run made of the
-// map and nothing else, so that only the rest is generated the next time the node is asked for.
+// TestAtlasCancellation checks that a call whose context is canceled starts nothing if it was canceled already, and
+// otherwise returns without waiting for the stage that is running, which is stopped unless another call is waiting
+// for it. What the tiers whose stages had all run made is kept, so that only the rest is generated the next time the
+// node is asked for. A stage that nothing stopped is not run again, whatever error it returns.
 func TestAtlasCancellation(t *testing.T) {
 	c := check.New(t)
-	var early, late int
-	stop := func() {}
+	var early, late atomic.Int32
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	stopped := make(chan struct{}, 1)
 	a := newAtlas(testSpec(), map[level.Level][]Stage{
 		level.World: {
-			{Name: "early", Run: func(ctx *StageCtx) error {
-				early++
-				return ctx.Canceled()
+			{Name: "early", Run: func(*StageCtx) error {
+				early.Add(1)
+				return nil
 			}},
 			{Name: "late", tier: placesTier, Run: func(ctx *StageCtx) error {
-				late++
-				stop()
-				return ctx.Canceled()
+				late.Add(1)
+				entered <- struct{}{}
+				select {
+				case <-release:
+					return nil
+				case <-ctx.Context.Done():
+					stopped <- struct{}{}
+					return ctx.Canceled()
+				}
 			}},
 		},
 	})
+	// start asks for the world on another goroutine, and returns what waits for the answer.
+	start := func(ctx context.Context, progress Progress) (wait func() (*Map, error)) {
+		var m *Map
+		var err error
+		var wg sync.WaitGroup
+		wg.Go(func() { m, err = a.Node(ctx, spec.WorldPath, progress) })
+		return func() (*Map, error) {
+			wg.Wait()
+			return m, err
+		}
+	}
+
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	_, err := a.Node(ctx, spec.WorldPath, nil)
 	c.True(isCancellation(err))
-	c.Equal(0, early)
+	c.Equal(int32(0), early.Load())
 
+	// The only call that is waiting for a stage is canceled, which stops the stage.
 	ctx, cancel = context.WithCancel(t.Context())
-	a.pipelines[level.World] = append([]Stage{{Name: "cancel", Run: func(*StageCtx) error {
-		cancel()
-		return nil
-	}}}, a.pipelines[level.World]...)
-	_, err = a.Node(ctx, spec.WorldPath, nil)
+	wait := start(ctx, nil)
+	<-entered
+	cancel()
+	_, err = wait()
 	c.True(isCancellation(err))
-	c.Equal(0, early)
-
-	// Canceled in a later tier, the first is not generated again.
-	a.pipelines[level.World] = a.pipelines[level.World][1:]
-	ctx, stop = context.WithCancel(t.Context())
-	_, err = a.Node(ctx, spec.WorldPath, nil)
-	c.True(isCancellation(err))
-	c.Equal(1, early)
-	c.Equal(1, late)
+	<-stopped
 	c.Nil(a.Ready(spec.WorldPath))
-	stop = func() {}
-	var m *Map
-	m, err = a.Node(t.Context(), spec.WorldPath, nil)
+
+	// The first tier is not generated again. Of two calls that are waiting for the stage of the second, one is
+	// canceled, which leaves the stage running for the other.
+	ctx, cancel = context.WithCancel(t.Context())
+	wait = start(ctx, nil)
+	<-entered
+	watching := make(chan struct{}, 1)
+	other := start(t.Context(), func(spec.Path, string, float64) {
+		select {
+		case watching <- struct{}{}:
+		default:
+		}
+	})
+	<-watching
+	cancel()
+	_, err = wait()
+	c.True(isCancellation(err))
+	release <- struct{}{}
+	m, err := other()
 	c.NoError(err)
 	c.NotNil(m)
-	c.Equal(1, early)
-	c.Equal(2, late)
+	c.Equal(int32(1), early.Load())
+	c.Equal(int32(2), late.Load())
+	c.Equal(0, len(stopped))
 	c.True(a.Ready(spec.WorldPath) == m)
-}
 
-// TestReviseWhileGenerating checks that an atlas revised from one that is still generating starts from what that one
-// had finished of each map, and from what it had yet to look at, and that forgetting a node lets go of both.
-func TestReviseWhileGenerating(t *testing.T) {
-	c := check.New(t)
-	var worldLands, continentLands atomic.Int32
-	var hold atomic.Bool
-	entered := make(chan struct{})
-	stages := []Stage{
-		{Name: "land", Run: func(ctx *StageCtx) error {
-			if ctx.Map.Path == spec.WorldPath {
-				worldLands.Add(1)
-			} else {
-				continentLands.Add(1)
+	// A stage that gives up of its own accord fails the call, since nothing stopped it.
+	var gaveUp atomic.Int32
+	own := newAtlas(testSpec(), map[level.Level][]Stage{
+		level.World: {{Name: "early", Run: func(*StageCtx) error {
+			if gaveUp.Add(1) == 1 {
+				return context.Canceled
 			}
 			return nil
-		}},
-		{Name: namesStage, tier: namesTier, Run: func(ctx *StageCtx) error {
-			ctx.Map.Name = ctx.Name(ctx.Map.Path)
-			if ctx.Map.Path == spec.WorldPath && hold.Load() {
-				entered <- struct{}{}
-				<-ctx.Context.Done()
-			}
-			return ctx.Canceled()
-		}},
+		}}},
+	})
+	_, err = own.Node(t.Context(), spec.WorldPath, nil)
+	c.True(isCancellation(err))
+	c.Equal(int32(1), gaveUp.Load())
+}
+
+func isCancellation(err error) bool {
+	return errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
+}
+
+// TestReviseWhileGenerating checks that a stage that is running when an atlas is revised goes on for the revised atlas,
+// even if that is revised again before anything is asked of it, unless the change to the spec bears on what the stage
+// was told or on what its map is made from, in which case it is stopped once nothing is waiting for it. Forgetting a
+// node lets go of what a revised atlas has to start it from.
+func TestReviseWhileGenerating(t *testing.T) {
+	c := check.New(t)
+	var lock sync.Mutex
+	ran := make(map[string]int)
+	count := func(key string) int {
+		lock.Lock()
+		defer lock.Unlock()
+		return ran[key]
 	}
-	// interrupted has the atlas generate the continent, waits for it to get as far as naming the world, and returns
-	// the atlas that it is revised to for the spec then, having canceled the generation.
-	interrupted := func(a *Atlas, s *spec.Spec) *Atlas {
+	var holdAt atomic.Pointer[string]
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	stopped := make(chan struct{}, 1)
+	// stage returns a stage that counts its runs, and waits to be released or stopped if it is the continent's stage
+	// to hold at.
+	stage := func(name string, at tier, run func(ctx *StageCtx)) Stage {
+		return Stage{Name: name, tier: at, Run: func(ctx *StageCtx) error {
+			lock.Lock()
+			ran[string(ctx.Map.Path)+" "+name]++
+			lock.Unlock()
+			if run != nil {
+				run(ctx)
+			}
+			if hold := holdAt.Load(); ctx.Map.Path == spec.WorldPath || hold == nil || *hold != name {
+				return nil
+			}
+			entered <- struct{}{}
+			select {
+			case <-release:
+				return nil
+			case <-ctx.Context.Done():
+				stopped <- struct{}{}
+				return ctx.Canceled()
+			}
+		}}
+	}
+	stages := []Stage{
+		stage("land", terrainTier, nil),
+		stage("towns", placesTier, nil),
+		stage(namesStage, namesTier, func(ctx *StageCtx) { ctx.Map.Name = ctx.Name(ctx.Map.Path) }),
+	}
+	for _, one := range []struct {
+		change func(s *spec.Spec)
+		name   string
+		at     string
+		goesOn bool
+	}{
+		{
+			name:   "the world's name, which the continent's towns are not made from",
+			at:     "towns",
+			change: func(s *spec.Spec) { s.SetName(spec.WorldPath, "Renamed") },
+			goesOn: true,
+		},
+		{
+			name:   "the continent's seed, which the land under its towns is made from",
+			at:     "towns",
+			change: func(s *spec.Spec) { s.SetNode("c1", spec.Node{Reroll: 1}) },
+		},
+		{
+			name:   "the world's name, which is on the map that the continent's names are made from",
+			at:     namesStage,
+			change: func(s *spec.Spec) { s.SetName(spec.WorldPath, "Renamed") },
+		},
+		{
+			name:   "the continent's name, which its names stage was told",
+			at:     namesStage,
+			change: func(s *spec.Spec) { s.SetName("c1", "Renamed") },
+		},
+	} {
+		s := testSpec()
+		a := newAtlas(s, map[level.Level][]Stage{level.World: stages, level.Continent: stages})
+		lock.Lock()
+		clear(ran)
+		lock.Unlock()
 		ctx, cancel := context.WithCancel(t.Context())
 		var wg sync.WaitGroup
-		hold.Store(true)
+		holdAt.Store(&one.at)
 		wg.Go(func() {
 			_, err := a.Node(ctx, "c1", nil)
-			c.True(isCancellation(err))
+			c.True(isCancellation(err), one.name)
 		})
 		<-entered
-		revised := a.Revise(s)
+		holdAt.Store(nil)
+		one.change(s)
+		a = a.Revise(s).Revise(s)
+		a.lock.Lock()
+		kept := len(a.nodes["c1"].held)
+		a.lock.Unlock()
 		cancel()
 		wg.Wait()
-		hold.Store(false)
-		return revised
-	}
-	generate := func(a *Atlas) *Map {
+		want := 1
+		if one.goesOn {
+			if kept != 1 {
+				t.Fatalf("the revised atlas keeps %d makings going after a change to %s", kept, one.name)
+			}
+			release <- struct{}{}
+		} else {
+			if kept != 0 {
+				t.Fatalf("the revised atlas keeps %d makings going after a change to %s", kept, one.name)
+			}
+			<-stopped
+			want = 2
+		}
 		m, err := a.Node(t.Context(), "c1", nil)
-		c.NoError(err)
-		return m
+		c.NoError(err, one.name)
+		c.Equal(s.Name("c1"), m.Name, one.name)
+		c.Equal(s.Name(spec.WorldPath), m.Parent.Name, one.name)
+		c.Equal(want, count("c1 "+one.at), one.name)
+		c.Equal(1, count(" land"), one.name)
+		c.Equal(0, len(stopped), one.name)
 	}
+
 	s := testSpec()
-
-	// The world's land was there when the atlas was revised, though its map was not.
-	a := interrupted(newAtlas(s, map[level.Level][]Stage{level.World: stages, level.Continent: stages}), s)
-	generate(a)
-	c.Equal(int32(1), worldLands.Load())
-	c.Equal(int32(1), continentLands.Load())
-
-	// The continent's map was waiting for the world's when the atlas was revised a second time, so that no one had
-	// looked at what the first revision had to start it from.
-	s.SetName(spec.WorldPath, "Renamed")
-	a = interrupted(a.Revise(s), s)
-	m := generate(a)
-	c.Equal("Renamed", m.Parent.Name)
-	c.Equal(int32(1), worldLands.Load())
-	c.Equal(int32(1), continentLands.Load())
-
+	a := newAtlas(s, map[level.Level][]Stage{level.World: stages, level.Continent: stages})
+	m, err := a.Node(t.Context(), "c1", nil)
+	c.NoError(err)
 	a = a.Revise(s)
 	a.Forget("c1")
-	c.True(generate(a) != m)
-	c.Equal(int32(1), worldLands.Load())
-	c.Equal(int32(2), continentLands.Load())
+	again, err := a.Node(t.Context(), "c1", nil)
+	c.NoError(err)
+	c.True(again != m)
+	c.True(again.Parent == m.Parent)
 }
 
 // watched returns the pipelines with each stage made to add the path of its node and its name to ran when it is run.
@@ -404,6 +511,7 @@ func TestRevise(t *testing.T) {
 				had = generate(t, from)
 				digested = digests(had)
 			}
+			before := s.Clone()
 			one.change(s)
 			revised := from.Revise(s)
 
@@ -432,8 +540,24 @@ func TestRevise(t *testing.T) {
 			c.Equal(want, ran)
 			c.Equal(digests(generate(t, NewAtlas(s))), digests(after))
 			c.Equal(digested, digests(had))
+
+			// Going back to the spec as it was generates nothing: the maps are the ones there were.
+			back := revised.Revise(before)
+			for i, path := range paths {
+				c.True(back.Ready(path) == had[i], "the map of %q as it was is not ready", path)
+			}
 		})
 	}
+
+	// Only the maps of the spec as it was before the last change are kept, not those of the spec before that.
+	once, twice := base.Clone(), base.Clone()
+	once.SetName(village, "Highgate")
+	twice.SetName(village, "Lowgate")
+	second := first.Revise(once)
+	generate(t, second)
+	third := second.Revise(twice)
+	generate(t, third)
+	check.New(t).Nil(third.Revise(base).Ready(own), "the map of two changes ago was kept")
 }
 
 // TestAtlasConcurrentCallers checks that callers asking for the same node at once share one generation.

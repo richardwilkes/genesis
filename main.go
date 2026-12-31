@@ -65,6 +65,8 @@ func main() {
 	if requestedRunMode != nil {
 		requestedRunMode.Start(fileList) // Never returns
 	}
+	// This needs nothing of the UI, so it does not hold up the application's start.
+	go ux.UpdateDesktop()
 	unison.Start(ux.StartOptions(fileList)...) // Never returns
 }
 

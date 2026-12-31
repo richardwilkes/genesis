@@ -18,6 +18,11 @@ on macOS, which needs [create-dmg](https://github.com/create-dmg/create-dmg) and
 `packaging.yml` names, a zip on Windows and a tarball on Linux. `./build.sh -p` draws the icons again and writes
 `packaging.yml`.
 
+## On Linux and Windows
+
+There is no installer for either. Each time Genesis starts it makes sure that the desktop of the user who runs it
+knows of it: its launcher and its icons, and that `.genesis` files are opened with it.
+
 ## Drawing a map from the command line
 
 Genesis can write a map of a world to a PNG file without opening a window. The world is either the one a seed

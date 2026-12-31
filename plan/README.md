@@ -41,6 +41,7 @@ checklist, and [backlog.md](backlog.md) holds ideas that are not yet scheduled.
 | [26](phase-26-abreast.md)   | The lines of each map worked out on a goroutine of its own      | done        |
 | [27](phase-27-claims.md)    | A city's mark and its name placed by what is near them alone    | done        |
 | [28](phase-28-packaging.md) | An icon, an app bundle and the packaging of a distribution      | done        |
+| [29](phase-29-desktop.md)   | Linux and Windows are told of the app, its files and its icons  | done        |
 
 Phases 0–3 were built first, and Rich reviewed the world-level output on 2026-12-29. Phases 4 and 5 followed, and Rich
 has yet to review their continents and regions. The phases from 6 on are items that Rich took from the

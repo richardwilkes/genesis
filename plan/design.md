@@ -27,7 +27,7 @@ model/settings          app preferences
 model/memory            how much memory the machine has
 ux/                     workspace, navigator, document dock, map dockable, inspector, menus, actions, file types
 ux/uxtest               headless workspace helpers for ux tests (pattern: ../gcs/ux/uxtest)
-ux/images/              the icon that the application gives its windows, written by cmd/genpkg
+ux/images/              the icons that the application gives its windows and the desktop, written by cmd/genpkg
 pkgicons/               the app icon and the document icon that the packaging uses, written by cmd/genpkg
 packaging.yml           what the packager goes by, written by cmd/genpkg
 plan/                   this plan
@@ -54,6 +54,12 @@ Repository conventions follow GCS:
   rounded sides, and the same globe on a page for a `.genesis` file. `cmd/pack` hands `packaging.yml` to unison's
   packager, which makes `Genesis.app` on macOS and the icon and version resources of the executable on Windows, and
   for a distribution a signed and notarized disk image on macOS, a zip on Windows and a tarball on Linux.
+- The bundle tells macOS which files are the application's. On Linux and on Windows, where it is given out as a bare
+  executable, the application tells the desktop itself each time it starts, for the user who runs it and only where
+  something has changed: `ux.UpdateDesktop` writes a desktop entry, the MIME type of a `.genesis` file and the icons
+  of both below the user's data directory on Linux, and the class of a `.genesis` file with its icon and the command
+  that opens it into the user's registry on Windows. All of it but the two calls into Windows is plain Go that runs
+  and is tested on any platform.
 
 ## Determinism
 

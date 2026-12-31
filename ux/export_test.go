@@ -108,3 +108,20 @@ func HoldPictures() (release func()) {
 		close(gate)
 	}
 }
+
+// GoesByOwnName reports whether an executable has the name of the application's command.
+var GoesByOwnName = goesByOwnName
+
+// DesktopEntry returns the entry that starts the application from the menus of a Linux desktop.
+var DesktopEntry = desktopEntry
+
+// MimeInfo returns the types of the application's files as a Linux desktop is told of them.
+var MimeInfo = mimeInfo
+
+// UpdateLinuxDesktop writes what a Linux desktop goes by below a directory, and runs the programs that keep its
+// caches through run.
+var UpdateLinuxDesktop = updateLinuxDesktop
+
+// UpdateWindowsDesktop tells Windows, through set, what opens the application's files, and writes their icon into a
+// directory.
+var UpdateWindowsDesktop = updateWindowsDesktop

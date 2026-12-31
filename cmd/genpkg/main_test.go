@@ -46,19 +46,19 @@ func smallWorld(t *testing.T) *gen.Map {
 	return world
 }
 
-// TestWriteIcons checks that the icons written are the ones that the packaging configuration names and the one that
-// the application gives its windows, each a square picture of the size it is to be.
+// TestWriteIcons checks that the icons written are the ones that the packaging configuration names and the two that
+// the application holds, each a square picture of the size it is to be.
 func TestWriteIcons(t *testing.T) {
 	c := check.New(t)
 	cfg := buildConfig()
 	dir := t.TempDir()
 	c.NoError(writeIcons(dir, cfg, smallWorld(t)))
-	want := map[string]int{cfg.AppIcon: iconSize, windowIconPath: windowIconSize}
+	want := map[string]int{cfg.AppIcon: iconSize, windowIconPath: smallIconSize, fileIconPath: smallIconSize}
 	for _, one := range cfg.FileInfo {
 		c.NotEqual("", one.Icon, "%s has no icon", one.Name)
 		want[one.Icon] = iconSize
 	}
-	c.Equal(2+len(cfg.FileInfo), len(want), "two of the icons are written to one file")
+	c.Equal(3+len(cfg.FileInfo), len(want), "two of the icons are written to one file")
 	var got []string
 	c.NoError(fs.WalkDir(os.DirFS(dir), ".", func(name string, entry fs.DirEntry, err error) error {
 		if err == nil && !entry.IsDir() {

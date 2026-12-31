@@ -36,10 +36,11 @@ const (
 	iconsPath     = "pkgicons"
 	appIconPath   = iconsPath + "/app.png"
 	docIconSuffix = "_doc.png"
-	// windowIconPath is where the icon that the application gives its windows is kept, and windowIconSize its size
-	// in pixels.
+	// windowIconPath is where the icon that the application gives its windows is kept, fileIconPath the icon that it
+	// gives the desktop for its files, and smallIconSize the size of both in pixels.
 	windowIconPath = "ux/images/app-256.png"
-	windowIconSize = 256
+	fileIconPath   = "ux/images/doc-256.png"
+	smallIconSize  = 256
 	// iconSize is the size of the app icon and of a document icon, in pixels.
 	iconSize = 1024
 	// iconSeed is the seed of the world that the icons show, and iconLatitude and iconLongitude are the point of it
@@ -66,15 +67,15 @@ func main() {
 	xos.ExitIfErr(xyaml.Save(configPath, cfg))
 }
 
-// writeIcons writes, below a directory, the icons that a packaging configuration names and the icon that the
-// application gives its windows, each of them showing the given world.
+// writeIcons writes, below a directory, the icons that a packaging configuration names and the smaller ones that the
+// application gives its windows and gives the desktop for its files, each of them showing the given world.
 func writeIcons(root string, cfg *packager.Config, world *gen.Map) error {
 	facing := sphere.FromLatLon(iconLatitude, iconLongitude)
 	app := appIcon(world, facing, iconSize)
 	if err := writePNG(filepath.Join(root, filepath.FromSlash(cfg.AppIcon)), app); err != nil {
 		return err
 	}
-	err := writePNG(filepath.Join(root, filepath.FromSlash(windowIconPath)), shrunk(app, iconSize/windowIconSize))
+	err := writePNG(filepath.Join(root, filepath.FromSlash(windowIconPath)), shrunk(app, iconSize/smallIconSize))
 	if err != nil {
 		return err
 	}
@@ -83,6 +84,9 @@ func writeIcons(root string, cfg *packager.Config, world *gen.Map) error {
 		return errs.Wrap(err)
 	}
 	doc := docIcon(page, world, facing)
+	if err = writePNG(filepath.Join(root, filepath.FromSlash(fileIconPath)), shrunk(doc, iconSize/smallIconSize)); err != nil {
+		return err
+	}
 	for _, one := range cfg.FileInfo {
 		if one.Icon != "" {
 			if err = writePNG(filepath.Join(root, filepath.FromSlash(one.Icon)), doc); err != nil {

@@ -234,12 +234,16 @@ func soften(line []sphere.Vec3, passes int) []sphere.Vec3 {
 // around each point on its way from the middle of one step to the middle of the next, which rounds off the corners
 // that following the cells of a mesh gives it. Nothing is added for fewer than two points, as for a road between two
 // places in the same cell. Unless reach is negative, it is how far from its middle what is drawn of the line may
-// reach, in pixels: what is then sure to miss the image is left out, as is a point that is beside the one before.
+// reach, in pixels: what is then sure to miss the image is left out, as is a point that is beside the one before or
+// that the line can do without.
 func (s *spotter) trace(path *unison.Path, points []sphere.Vec3, reach float32) {
 	if len(points) < 2 {
 		return
 	}
 	line := pen{spots: s, path: path}
+	if reach >= 0 {
+		line.thin.slack = lineSlack
+	}
 	// back and previous are the spots of the last two points that the line makes for, and start is that of the middle
 	// between them, once known is true.
 	previous := s.spot(points[0])
@@ -254,7 +258,7 @@ func (s *spotter) trace(path *unison.Path, points []sphere.Vec3, reach float32) 
 		}
 		// What is drawn on the way to a point lies between it and the two before it.
 		if reach >= 0 && s.outside(back, previous, next, reach) {
-			line.drawing = false
+			line.lift()
 			known = false
 		} else {
 			if !known {
@@ -277,6 +281,7 @@ func (s *spotter) trace(path *unison.Path, points []sphere.Vec3, reach float32) 
 		}
 		line.straight(start, previous)
 	}
+	line.lift()
 }
 
 // drawRoads draws a scene's roads, the wider the more of a road each is, with the lesser ones beneath. Each part of the
@@ -296,6 +301,13 @@ func drawRoads(canvas *unison.Canvas, s *Scene, view *View) {
 	has := func(m *gen.Map) bool { return len(m.Roads) != 0 }
 	// What is drawn of a road reaches no further from its middle than this.
 	reach := float32(roadHighway*float64(size)/2 + 1)
+	sight := spots.sight(reach)
+	// whole adds the whole of a road of a map, unless the cap that holds its line is out of sight.
+	whole := func(m *gen.Map, i int) {
+		if caps := roadCaps(m); !misses(&caps[i], &sight) {
+			spots.trace(path(m.Roads[i].Kind), roadLines(m)[i], reach)
+		}
+	}
 	// highways holds the cells of each highway of the map above the scene's that a stretch has been drawn of, in the
 	// order of their indexes.
 	highways := make(map[int32][]int32)
@@ -305,11 +317,10 @@ func drawRoads(canvas *unison.Canvas, s *Scene, view *View) {
 			continue
 		}
 		finest = false
-		lines := roadLines(m)
 		for k := range m.Roads {
 			one := &m.Roads[k]
 			if s.alone() || one.Parent == gen.None {
-				spots.trace(path(one.Kind), lines[k], reach)
+				whole(m, k)
 				continue
 			}
 			highway, found := highways[one.Parent]
@@ -319,7 +330,7 @@ func drawRoads(canvas *unison.Canvas, s *Scene, view *View) {
 			}
 			for _, part := range s.kept(i, one, highway) {
 				if len(part) == len(one.Cells) {
-					spots.trace(path(one.Kind), lines[k], reach)
+					whole(m, k)
 				} else {
 					spots.trace(path(one.Kind), soften(part, roadPasses), reach)
 				}
@@ -328,15 +339,12 @@ func drawRoads(canvas *unison.Canvas, s *Scene, view *View) {
 	}
 	var points []sphere.Vec3
 	s.above(has, func(m *gen.Map, skip func(a, b, c int32) bool) {
-		var lines [][]sphere.Vec3
-		if finest {
-			lines = roadLines(m)
-			finest = false
-		}
+		all := finest
+		finest = false
 		for i := range m.Roads {
 			one := &m.Roads[i]
-			if lines != nil {
-				spots.trace(path(one.Kind), lines[i], reach)
+			if all {
+				whole(m, i)
 				continue
 			}
 			// What is left of a road that a finer map covers a part of is drawn a stretch at a time. The ends of a

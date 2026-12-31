@@ -308,7 +308,10 @@ backlog.
 - A pixel that is in the same triangle of the parent's cells as the one before it is looked for in that triangle's
   map alone. A map's coastline is worked out once and kept with it, as chains of steps from triangle to triangle. Of
   the coastline, the rivers and the roads, what is sure to miss the image is left out, and the steps that follow one
-  another go to the canvas as one line, less each point that is within a quarter of a pixel of the one before.
+  another go to the canvas as one line, less each point that is within a quarter of a pixel of the one before. Their
+  pen draws a curve straight where the two are within an eighth of a pixel, and leaves out a point that the line then
+  passes within an eighth of a pixel of. Each run of 32 steps of a coastline or of a river, and each road, has a cap
+  of the sphere that holds it, and is passed over when that misses the cap that holds what the image shows.
 - A region's roads are drawn in three widths, and its settlements in place of the continent's cities that are in it.
   A continent's highways are drawn on its own map and, on a region's, beyond the region's own stretch of each.
 - Overlays are drawn as paths on a `*unison.Canvas`: rivers by flux, the coastline, the graticule, the borders of a

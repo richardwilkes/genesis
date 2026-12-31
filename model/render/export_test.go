@@ -16,9 +16,40 @@ import (
 	"github.com/richardwilkes/genesis/model/gen"
 	"github.com/richardwilkes/genesis/model/spec"
 	"github.com/richardwilkes/genesis/model/sphere"
+	"github.com/richardwilkes/toolbox/v3/geom"
 )
 
 // This file gives the tests in package render_test access to what only they have a use for.
+
+// CapRun is how many steps of a line share a cap.
+const CapRun = capRun
+
+// Thin returns the points that a thinner with the given slack draws a line through the given ones to.
+func Thin(points []geom.Point, slack float32) []geom.Point {
+	t := thinner{slack: slack}
+	t.start(points[0])
+	drawn := []geom.Point{points[0]}
+	for _, p := range points[1:] {
+		if through, ok := t.next(p); ok {
+			drawn = append(drawn, through)
+		}
+	}
+	if to, ok := t.rest(); ok {
+		drawn = append(drawn, to)
+	}
+	return drawn
+}
+
+// CapsOf returns the cap of each run of the steps of a line through the given points.
+func CapsOf(points []sphere.Vec3) []sphere.Cap {
+	return capsOf(len(points), func(i int) sphere.Vec3 { return points[i] })
+}
+
+// Sight returns a cap that holds what a view shows and what is within reach pixels of that.
+func Sight(view *View, reach float32) sphere.Cap {
+	spots := newSpotter(view)
+	return spots.sight(reach)
+}
 
 // TraceBorders returns the lines along which the regions of a continent's map meet.
 var TraceBorders = traceBorders

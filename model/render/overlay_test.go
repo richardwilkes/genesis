@@ -425,12 +425,15 @@ func TestLinesAreDrawnWhole(t *testing.T) {
 	above := *continent
 	above.Parent = &top
 	above.Rivers, above.Roads = nil, nil
-	// along returns the points that a line which bends around the given ones is drawn through: its ends, and midway
-	// between each two that follow one another.
+	// along returns the points that a line which bends around the given ones is drawn through: its ends, midway
+	// between each two that follow one another, and the middle of the bend around each of the rest.
 	along := func(line []sphere.Vec3) []sphere.Vec3 {
 		points := []sphere.Vec3{line[0]}
 		for i := 1; i < len(line); i++ {
 			points = append(points, line[i-1].Add(line[i]).Normalize())
+			if i+1 < len(line) {
+				points = append(points, line[i-1].Add(line[i].Scale(6)).Add(line[i+1]).Normalize())
+			}
 		}
 		return append(points, line[len(line)-1])
 	}
@@ -446,22 +449,23 @@ func TestLinesAreDrawnWhole(t *testing.T) {
 			}
 		}
 	}
-	// river returns a copy of the map whose only river runs through the given cells, and carries enough to be drawn
-	// at any scale, along with the middles of those cells.
-	river := func(cells []int32) (*gen.Map, []sphere.Vec3) {
+	// river returns a copy of the map whose only river runs through the given cells and carries the given flow all
+	// the way, along with the middles of those cells.
+	river := func(cells []int32, flow float64) (*gen.Map, []sphere.Vec3) {
 		wet := *m
 		wet.Parent = &above
 		wet.Flow = slices.Clone(m.Flow)
 		course := make([]sphere.Vec3, len(cells))
 		for i, cell := range cells {
-			wet.Flow[cell] = 2000
+			wet.Flow[cell] = flow
 			course[i] = mesh.Pos[cell]
 		}
-		wet.Rivers = []gen.River{{Cells: cells, Flow: 2000, Into: gen.None, Parent: gen.None}}
+		wet.Rivers = []gen.River{{Cells: cells, Flow: flow, Into: gen.None, Parent: gen.None}}
 		return &wet, course
 	}
 	longest := slices.MaxFunc(m.Rivers, func(a, b gen.River) int { return len(a.Cells) - len(b.Cells) })
-	wet, course := river(longest.Cells)
+	// The flow is enough for the river to be drawn at any scale.
+	wet, course := river(longest.Cells, 2000)
 	own := *m
 	own.Parent = &above
 	var roads []sphere.Vec3
@@ -470,43 +474,44 @@ func TestLinesAreDrawnWhole(t *testing.T) {
 			roads = append(roads, along(line)...)
 		}
 	}
-	// A line that leaves a view and comes back runs east above the middle of the view, around the view further from it
-	// than any step that is drawn, and back from the west below the middle. Its corners are counted in steps between
-	// cells to the east and to the north of the middle, and the view shows two and a half steps to each side.
+	// A line that leaves a view and comes back follows the rows of the mesh, which run six ways from a cell, the
+	// first of them here the one nearest to the east and each of the rest a sixth of a turn on from the one before.
+	// The view shows two and a half steps to each side of a cell. The line starts above that cell, runs straight for
+	// two steps and turns before it leaves the view. It goes around the view further from it than any step that is
+	// drawn, and comes back below the cell from the other side.
 	region := &continent.Regions[at]
 	extent := region.Extent
 	start := mesh.Carried(slices.MinFunc(region.Cells, func(a, b int32) int {
 		return cmp.Compare(continent.Mesh.Pos[a].AngleTo(region.Center), continent.Mesh.Pos[b].AngleTo(region.Center))
 	}))
-	stride := mesh.Pos[start].AngleTo(mesh.Pos[mesh.Neighbors(start)[0]])
 	east, north := sphere.Tangent(mesh.Pos[start])
-	finder := render.NewFinder(render.NewScene(m))
-	var loop []int32
-	corners := [][2]float64{{0.4, 1.8}, {7, 1.8}, {7, 7}, {-7, 7}, {-7, -1.8}, {-0.4, -1.8}}
-	for i := 1; i < len(corners); i++ {
-		from, to := corners[i-1], corners[i]
-		steps := int(math.Ceil(math.Hypot(to[0]-from[0], to[1]-from[1])))
-		for k := min(i-1, 1); k <= steps; k++ {
-			along := float64(k) / float64(steps)
-			eastward, northward := from[0]+(to[0]-from[0])*along, from[1]+(to[1]-from[1])*along
-			p := mesh.Pos[start].Add(east.Scale(eastward * stride)).Add(north.Scale(northward * stride)).Normalize()
-			_, cells, weights, found := finder.Find(p)
-			if !found {
-				t.Fatalf("the map has no cell %g steps to the east and %g to the north of its middle", eastward, northward)
+	toward := func(from, to int32, way sphere.Vec3) float64 { return mesh.Pos[to].Sub(mesh.Pos[from]).Dot(way) }
+	beside := slices.MaxFunc(mesh.Neighbors(start), func(a, b int32) int {
+		return cmp.Compare(toward(start, a, east), toward(start, b, east))
+	})
+	stride := mesh.Pos[start].AngleTo(mesh.Pos[beside])
+	leans := math.Atan2(toward(start, beside, north), toward(start, beside, east))
+	// Each leg is the way that it goes and how many steps it takes. The first leads to where the line starts.
+	legs := [][2]int{{2, 2}, {0, 2}, {1, 7}, {0, 9}, {4, 18}, {3, 14}, {1, 7}, {0, 6}}
+	loop := []int32{start}
+	for i, leg := range legs {
+		angle := leans + float64(leg[0])*math.Pi/3
+		way := east.Scale(math.Cos(angle)).Add(north.Scale(math.Sin(angle)))
+		for range leg[1] {
+			from := loop[len(loop)-1]
+			next := slices.MaxFunc(mesh.Neighbors(from), func(a, b int32) int {
+				return cmp.Compare(toward(from, a, way), toward(from, b, way))
+			})
+			if toward(from, next, way) < 0.9*stride {
+				t.Fatalf("the mesh has no row for leg %d of the line that leaves the view", i)
 			}
-			nearest := 0
-			for j := range weights {
-				if weights[j] > weights[nearest] {
-					nearest = j
-				}
-			}
-			if len(loop) == 0 || loop[len(loop)-1] != cells[nearest] {
-				loop = append(loop, cells[nearest])
-			}
+			loop = append(loop, next)
 		}
 	}
+	loop = loop[legs[0][1]:]
 	around := render.Frame(mesh.Pos[start], 2.5*stride, 512)
-	streaming, stream := river(loop)
+	// The flow is little enough for the river to be a thin line where a view shows so few cells.
+	streaming, stream := river(loop, 2)
 	looped := *m
 	looped.Parent = &above
 	looped.Roads = []gen.Road{{Cells: loop, From: gen.None, To: gen.None, Kind: road.Highway, Parent: gen.None}}
@@ -527,6 +532,7 @@ func TestLinesAreDrawnWhole(t *testing.T) {
 	// within three pixels of it, as one that the coastline is drawn on does. A lake or an island that is smaller than
 	// a pixel is found only at the cell in its middle.
 	byWater := func(view *render.View) func(px, py int) bool {
+		finder := render.NewFinder(render.NewScene(m))
 		return func(px, py int) bool {
 			var wet, dry bool
 			note := func(isWet bool) {

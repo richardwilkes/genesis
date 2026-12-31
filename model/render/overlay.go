@@ -43,6 +43,9 @@ const (
 	// most times that a stretch of it is halved to keep it from doing so.
 	lineFlatness = 0.25
 	lineHalvings = 14
+	// lineSlack is how far, in pixels, a pen may move a line to draw a curve of it straight, and as far again to leave
+	// out a point of it.
+	lineSlack = lineFlatness / 2
 )
 
 var (
@@ -131,6 +134,10 @@ type spotter struct {
 	view       *View
 	halfWidth  float64
 	halfHeight float64
+	// seen is what sight last returned, for the reach that is seenReach, once sighted is true.
+	seen      sphere.Cap
+	seenReach float32
+	sighted   bool
 }
 
 func newSpotter(view *View) spotter {
@@ -180,7 +187,8 @@ func (s *spotter) inReach(from spot, radians float64) bool {
 
 // pen adds to a path lines that are smooth on the sphere but may be curved on the map, and sharply so near the point
 // opposite the center of a Lambert map. It halves each stretch of a line until the pieces are as good as straight, and
-// leaves out what the projection cannot show and what crosses a seam in it.
+// leaves out what the projection cannot show and what crosses a seam in it. A pen that is drawing a line is to be
+// lifted before its path is used or changed.
 type pen struct {
 	spots *spotter
 	path  *unison.Path
@@ -189,8 +197,45 @@ type pen struct {
 	// inReach reports whether a stretch of the line of the given length, one end of which is at a spot that is shown,
 	// may come into the image. The stretches that cannot are left out. If nil, none are.
 	inReach func(from spot, length float64) bool
-	// drawing is whether the path ends where the last stretch did.
+	// thin leaves out the points that the line can do without, if it has any slack. A line without is drawn through
+	// every point that it is given.
+	thin thinner
+	// drawing is whether the line ends where the last stretch did.
 	drawing bool
+}
+
+// lift ends the line that the pen is drawing, if it is drawing one.
+func (p *pen) lift() {
+	if to, ok := p.thin.rest(); ok {
+		p.path.LineTo(to)
+	}
+	p.drawing = false
+}
+
+// moveTo starts a line at a point.
+func (p *pen) moveTo(at geom.Point) {
+	p.lift()
+	p.path.MoveTo(at)
+	p.thin.start(at)
+	p.drawing = true
+}
+
+// lineTo carries the line straight on to a point.
+func (p *pen) lineTo(to geom.Point) {
+	if p.thin.slack == 0 {
+		p.path.LineTo(to)
+	} else if through, ok := p.thin.next(to); ok {
+		p.path.LineTo(through)
+	}
+}
+
+// quadTo carries the line on to a point along a curve.
+func (p *pen) quadTo(control, to geom.Point) {
+	if from, ok := p.thin.rest(); ok {
+		p.path.LineTo(from)
+	}
+	p.path.QuadTo(control, to)
+	p.thin.start(to)
 }
 
 // stretch adds the part of the line between two positions along it, shown at the spots a and b, halving it no more than
@@ -201,7 +246,7 @@ func (p *pen) stretch(start, end float64, a, b spot, halvings int) {
 		shown = b
 	}
 	if !shown.shown || p.inReach != nil && !p.inReach(shown, end-start) {
-		p.drawing = false
+		p.lift()
 		return
 	}
 	middle := (start + end) / 2
@@ -209,14 +254,13 @@ func (p *pen) stretch(start, end float64, a, b spot, halvings int) {
 	if p.spots.joined(a, b) && half.shown &&
 		math.Hypot(half.x-(a.x+b.x)/2, half.y-(a.y+b.y)/2)*p.spots.view.Scale <= lineFlatness {
 		if !p.drawing {
-			p.path.MoveTo(a.at)
+			p.moveTo(a.at)
 		}
-		p.path.LineTo(b.at)
-		p.drawing = true
+		p.lineTo(b.at)
 		return
 	}
 	if halvings == 0 {
-		p.drawing = false
+		p.lift()
 		return
 	}
 	p.stretch(start, middle, a, half, halvings-1)
@@ -231,11 +275,11 @@ func (p *pen) straight(a, b spot) {
 
 // bend adds the curve that leaves the spot a toward b and bends around to arrive at c from the direction of b, halving
 // it no more than the given number of times. It is a quadratic curve on the sphere, and each piece of it is drawn as
-// one on the map once the two are as good as the same. A curve that starts where the last line ended carries that line
-// on.
+// one on the map once the two are as good as the same, or straight if the pen has the slack for that. A curve that
+// starts where the last line ended carries that line on.
 func (p *pen) bend(a, b, c spot, halvings int) {
 	if !a.shown && !b.shown && !c.shown {
-		p.drawing = false
+		p.lift()
 		return
 	}
 	before := p.spots.between(a, b)
@@ -244,14 +288,20 @@ func (p *pen) bend(a, b, c spot, halvings int) {
 	if p.spots.joined(a, b) && p.spots.joined(b, c) && half.shown &&
 		math.Hypot(half.x-(a.x+2*b.x+c.x)/4, half.y-(a.y+2*b.y+c.y)/4)*p.spots.view.Scale <= lineFlatness {
 		if !p.drawing {
-			p.path.MoveTo(a.at)
+			p.moveTo(a.at)
 		}
-		p.path.QuadTo(b.at, c.at)
-		p.drawing = true
+		// The curve is no further from the straight line between its ends than half of what b is from the middle of
+		// that line.
+		x, y := 2*b.at.X-a.at.X-c.at.X, 2*b.at.Y-a.at.Y-c.at.Y
+		if x*x+y*y <= 16*p.thin.slack*p.thin.slack {
+			p.lineTo(c.at)
+		} else {
+			p.quadTo(b.at, c.at)
+		}
 		return
 	}
 	if halvings == 0 {
-		p.drawing = false
+		p.lift()
 		return
 	}
 	p.bend(a, before, half, halvings-1)
@@ -277,10 +327,12 @@ func (s *spotter) beside(a, b spot) bool {
 }
 
 // chain is a run of the steps of a line that follow one another, each of which crosses one triangle of a mesh. Step i
-// runs from points[i] to points[i+1], which are points of the unit sphere, across the triangle tris[i].
+// runs from points[i] to points[i+1], which are points of the unit sphere, across the triangle tris[i]. caps holds what
+// capsOf gives for the points.
 type chain struct {
 	points []sphere.Vec3
 	tris   []int32
+	caps   []sphere.Cap
 }
 
 // traceContour returns the line along which a layer's value, interpolated between cells, crosses a level, as the
@@ -353,6 +405,7 @@ func traceContour(mesh *sphere.Mesh, layer []float64, level float64) []chain {
 				end = 1
 			}
 		}
+		one.caps = capsOf(len(one.points), func(k int) sphere.Vec3 { return one.points[k] })
 		chains = append(chains, one)
 	}
 	// The chains with an end, which are those that run off the rim of the mesh, are followed from it. What is left goes
@@ -376,16 +429,24 @@ func traceContour(mesh *sphere.Mesh, layer []float64, level float64) []chain {
 // are sure to miss the image, given how far from its middle what is drawn of a line may reach, in pixels. The steps
 // that follow one another are drawn as one line, which leaves out a point that is beside the one before.
 func (s *spotter) chains(path *unison.Path, chains []chain, drawn func(tri int32) bool, reach float32) {
-	line := pen{spots: s, path: path}
+	line := pen{spots: s, path: path, thin: thinner{slack: lineSlack}}
+	sight := s.sight(reach)
 	for i := range chains {
 		one := &chains[i]
-		line.drawing = false
+		line.lift()
 		// from is where the line has got to or, when it is to start again, where the next step starts.
 		var from spot
 		known := false
-		for k, tri := range one.tris {
+		for k := 0; k < len(one.tris); k++ {
+			if k%capRun == 0 && misses(&one.caps[k/capRun], &sight) {
+				line.lift()
+				known = false
+				k += capRun - 1
+				continue
+			}
+			tri := one.tris[k]
 			if !drawn(tri) {
-				line.drawing = false
+				line.lift()
 				known = false
 				continue
 			}
@@ -396,7 +457,7 @@ func (s *spotter) chains(path *unison.Path, chains []chain, drawn func(tri int32
 			to := s.spot(one.points[k+1])
 			switch {
 			case s.outside(from, to, to, reach):
-				line.drawing = false
+				line.lift()
 				from = to
 			case line.drawing && k+1 < len(one.tris) && s.beside(from, to):
 				// The line goes on from where it has got to.
@@ -406,6 +467,7 @@ func (s *spotter) chains(path *unison.Path, chains []chain, drawn func(tri int32
 			}
 		}
 	}
+	line.lift()
 }
 
 // drawCoastline outlines the seas and the lakes, along the same lines that the base layer changes from land to water.
@@ -434,7 +496,7 @@ func drawRivers(canvas *unison.Canvas, s *Scene, view *View) {
 	zoom := math.Sqrt(view.Scale / referenceScale)
 	// Stretches of about the same width share a path.
 	var paths []*unison.Path
-	line := pen{spots: &spots}
+	line := pen{spots: &spots, thin: thinner{slack: lineSlack}}
 	// A step that carries less than this is too narrow to draw.
 	least := riverWidthFlow * math.Pow(thinnestRiver/(riverWidth*zoom), 1/riverWidthPower)
 	// rivers draws the rivers of a map, leaving out each step between two cells that skip reports.
@@ -443,6 +505,8 @@ func drawRivers(canvas *unison.Canvas, s *Scene, view *View) {
 		// No river of the map is drawn wider than its widest, so what is drawn of one reaches no further from its
 		// middle than this.
 		far := float32(riverWidth*zoom*math.Pow(mostFlow(m)/riverWidthFlow, riverWidthPower)/2 + 1)
+		sight := spots.sight(far)
+		caps := riverCaps(m)
 		for i := range m.Rivers {
 			river := &m.Rivers[i]
 			if river.Flow < least {
@@ -451,15 +515,20 @@ func drawRivers(canvas *unison.Canvas, s *Scene, view *View) {
 			}
 			cells := river.Cells
 			last := len(cells) - 1
-			line.drawing = false
+			line.lift()
 			// back, from and to are the spots of the cell before a step and of those at its ends, before is that of
 			// the middle of the step before it, and end is where the line has got to.
 			var back, from, to, before, end spot
 			held := -2    // The step that back, from and to were last worked out for
 			middled := -2 // The step that before was last worked out for
-			for k := range last {
+			for k := 0; k < last; k++ {
+				if k%capRun == 0 && misses(&caps[i][k/capRun], &sight) {
+					line.lift()
+					k += capRun - 1
+					continue
+				}
 				if m.Flow[cells[k]] < least || skip(cells[k], cells[k+1]) {
-					line.drawing = false
+					line.lift()
 					continue
 				}
 				if held == k-1 {
@@ -475,7 +544,7 @@ func drawRivers(canvas *unison.Canvas, s *Scene, view *View) {
 				to = spots.spot(pos[cells[k+1]])
 				// What is drawn for a step lies between the cells at its ends and the one before them.
 				if spots.outside(back, from, to, far) {
-					line.drawing = false
+					line.lift()
 					continue
 				}
 				width := riverWidth * zoom * math.Pow(m.Flow[cells[k]]/riverWidthFlow, riverWidthPower)
@@ -488,8 +557,8 @@ func drawRivers(canvas *unison.Canvas, s *Scene, view *View) {
 				}
 				// The steps that follow one another at about the same width are drawn as one line.
 				if line.path != paths[step] {
+					line.lift()
 					line.path = paths[step]
-					line.drawing = false
 				}
 				// The curve runs from the middle of one step between cells to the middle of the next, bending around
 				// the cell between them. The first and last steps are straight from and to the ends.
@@ -517,6 +586,7 @@ func drawRivers(canvas *unison.Canvas, s *Scene, view *View) {
 				before, middled = middle, k+1
 			}
 		}
+		line.lift()
 	}
 	worked := func(m *gen.Map) bool { return m.Flow != nil }
 	for i, m := range s.maps {

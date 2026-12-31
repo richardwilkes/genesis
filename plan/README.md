@@ -36,6 +36,7 @@ checklist, and [backlog.md](backlog.md) holds ideas that are not yet scheduled.
 | [21](phase-21-joining.md)   | A stream carries no more than the river that it joins           | done        |
 | [22](phase-22-menu.md)      | The menu on a neighbor's land adds a town or a village too      | done        |
 | [23](phase-23-drawing.md)   | Drawing with neighbors takes a quarter of the time it did       | done        |
+| [24](phase-24-lines.md)     | Lines drawn through fewer points, and passed over out of sight  | done        |
 
 Phases 0–3 were built first, and Rich reviewed the world-level output on 2026-12-29. Phases 4 and 5 followed, and Rich
 has yet to review their continents and regions. The phases from 6 on are items that Rich took from the

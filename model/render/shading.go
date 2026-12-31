@@ -29,6 +29,8 @@ type shading struct {
 	roots      []int32
 	borders    [][]sphere.Vec3
 	roads      [][]sphere.Vec3
+	roadCaps   []sphere.Cap
+	riverCaps  [][]sphere.Cap
 	coast      []chain
 	most       float64
 	lightOnce  sync.Once
@@ -40,6 +42,7 @@ type shading struct {
 	roadOnce   sync.Once
 	coastOnce  sync.Once
 	mostOnce   sync.Once
+	riverOnce  sync.Once
 }
 
 var (
@@ -221,13 +224,35 @@ func roadLines(m *gen.Map) [][]sphere.Vec3 {
 	s := shadingOf(m)
 	s.roadOnce.Do(func() {
 		s.roads = make([][]sphere.Vec3, len(m.Roads))
+		s.roadCaps = make([]sphere.Cap, len(m.Roads))
 		for i := range m.Roads {
 			line := make([]sphere.Vec3, len(m.Roads[i].Cells))
 			for k, cell := range m.Roads[i].Cells {
 				line[k] = m.Mesh.Pos[cell]
 			}
-			s.roads[i] = soften(line, roadPasses)
+			line = soften(line, roadPasses)
+			s.roads[i] = line
+			s.roadCaps[i] = capOf(0, len(line)-1, func(k int) sphere.Vec3 { return line[k] })
 		}
 	})
 	return s.roads
+}
+
+// roadCaps returns a cap that holds each of the lines that roadLines returns.
+func roadCaps(m *gen.Map) []sphere.Cap {
+	roadLines(m)
+	return shadingOf(m).roadCaps
+}
+
+// riverCaps returns what capsOf gives for the cells that each of a map's rivers runs through.
+func riverCaps(m *gen.Map) [][]sphere.Cap {
+	s := shadingOf(m)
+	s.riverOnce.Do(func() {
+		s.riverCaps = make([][]sphere.Cap, len(m.Rivers))
+		for i := range m.Rivers {
+			cells := m.Rivers[i].Cells
+			s.riverCaps[i] = capsOf(len(cells), func(k int) sphere.Vec3 { return m.Mesh.Pos[cells[k]] })
+		}
+	})
+	return s.riverCaps
 }

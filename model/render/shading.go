@@ -205,19 +205,6 @@ func regionBorders(m *gen.Map) [][]sphere.Vec3 {
 	return s.borders
 }
 
-// coveredBy returns a function that reports whether any of up to three cells of the map above m, which are the
-// corners of a triangle or the ends of a step between cells, is one that m covers. A cell given as sphere.NoVertex is
-// not. With no m, none is.
-func coveredBy(m *gen.Map) func(a, b, c int32) bool {
-	if m == nil {
-		return func(_, _, _ int32) bool { return false }
-	}
-	covers := covered(m)
-	return func(a, b, c int32) bool {
-		return covers[a] || covers[b] || (c != sphere.NoVertex && covers[c])
-	}
-}
-
 // roadLines returns the line of each of a map's roads, as the points of the unit sphere it passes through, with the
 // turns it makes from one cell to the next evened out.
 func roadLines(m *gen.Map) [][]sphere.Vec3 {

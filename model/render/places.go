@@ -86,13 +86,6 @@ func placeSize(view *View) (lines, marks float32) {
 	return float32(density * grown), float32(density * math.Sqrt(grown))
 }
 
-// placed returns the nearest of a map and the maps above it that has what a continent's map does, or nil.
-func placed(m *gen.Map) *gen.Map {
-	for ; m != nil && m.Region == nil; m = m.Parent {
-	}
-	return m
-}
-
 // startRegions starts working out the borders between the regions of each continent that a scene has the map of, and
 // the border between the continent and the land of another that lies against it, and returns a function that draws
 // them as dashed lines.
@@ -100,7 +93,8 @@ func startRegions(s *Scene, view *View) func(canvas *unison.Canvas) {
 	size, _ := placeSize(view)
 	continents := s.continents()
 	jobs := make([]func() []*unison.Path, 0, len(continents))
-	for _, m := range continents {
+	for _, i := range continents {
+		m := s.maps[i]
 		jobs = append(jobs, func() []*unison.Path {
 			spots := newSpotter(view)
 			image := geom.NewRect(0, 0, float32(view.Width), float32(view.Height))
@@ -304,48 +298,14 @@ func (s *spotter) trace(path *unison.Path, points []sphere.Vec3, reach float32) 
 // gives it.
 func startRoads(s *Scene, view *View) func(canvas *unison.Canvas) {
 	size, _ := placeSize(view)
-	has := func(m *gen.Map) bool { return len(m.Roads) != 0 }
 	// What is drawn of a road reaches no further from its middle than this.
 	reach := float32(roadHighway*float64(size)/2 + 1)
 	var jobs []func() []*unison.Path
-	finest := true
 	for i, m := range s.maps {
-		if has(m) {
-			finest = false
+		if hasRoads(m) {
 			jobs = append(jobs, func() []*unison.Path { return s.roadPaths(i, view, reach) })
 		}
 	}
-	s.above(has, func(m *gen.Map, skip func(a, b, c int32) bool) {
-		all := finest
-		finest = false
-		jobs = append(jobs, func() []*unison.Path {
-			lines := newRoadTracer(view, reach)
-			var points []sphere.Vec3
-			for i := range m.Roads {
-				one := &m.Roads[i]
-				if all {
-					lines.whole(m, i)
-					continue
-				}
-				// What is left of a road that a finer map covers a part of is drawn a stretch at a time. The ends of a
-				// stretch stay where they are, which is where the finer map takes the road up.
-				points = points[:0]
-				for k, cell := range one.Cells {
-					if k > 0 && skip(one.Cells[k-1], cell, sphere.NoVertex) {
-						lines.part(one.Kind, points)
-						points = points[:0]
-						continue
-					}
-					if len(points) == 0 && k > 0 {
-						points = append(points, m.Mesh.Pos[one.Cells[k-1]])
-					}
-					points = append(points, m.Mesh.Pos[cell])
-				}
-				lines.part(one.Kind, points)
-			}
-			return lines.paths
-		})
-	})
 	lines := apart(jobs)
 	return func(canvas *unison.Canvas) {
 		paths := joined(lines())
@@ -357,35 +317,59 @@ func startRoads(s *Scene, view *View) func(canvas *unison.Canvas) {
 	}
 }
 
+func hasRoads(m *gen.Map) bool {
+	return len(m.Roads) != 0
+}
+
 // roadPaths returns the roads of one of a scene's maps as a view shows them, those of each kind in the path at its
 // index, given how far from its middle what is drawn of a road may reach, in pixels.
 func (s *Scene) roadPaths(i int, view *View, reach float32) []*unison.Path {
 	m := s.maps[i]
 	lines := newRoadTracer(view, reach)
-	if !s.alone() {
+	several := s.several(i)
+	if several {
 		// kept goes by how far each of the maps reaches.
 		s.reaches()
 	}
+	hidden := s.hides(i, hasRoads)
 	// highways holds the cells of each highway of the map above that a stretch has been drawn of, in the order of
 	// their indexes.
 	highways := make(map[int32][]int32)
+	var points []sphere.Vec3
 	for k := range m.Roads {
 		one := &m.Roads[k]
-		if s.alone() || one.Parent == gen.None {
-			lines.whole(m, k)
-			continue
-		}
-		highway, found := highways[one.Parent]
-		if !found {
-			highway = slices.Sorted(slices.Values(m.Parent.Roads[one.Parent].Cells))
-			highways[one.Parent] = highway
-		}
-		for _, part := range s.kept(i, one, highway) {
-			if len(part) == len(one.Cells) {
-				lines.whole(m, k)
-			} else {
-				lines.part(one.Kind, part)
+		switch {
+		case several && one.Parent != gen.None:
+			highway, found := highways[one.Parent]
+			if !found {
+				highway = slices.Sorted(slices.Values(m.Parent.Roads[one.Parent].Cells))
+				highways[one.Parent] = highway
 			}
+			for _, part := range s.kept(i, one, highway) {
+				if len(part) == len(one.Cells) {
+					lines.whole(m, k)
+				} else {
+					lines.part(one.Kind, part)
+				}
+			}
+		case hidden == nil:
+			lines.whole(m, k)
+		default:
+			// What is left of a road that a finer map covers a part of is drawn a stretch at a time. The ends of a
+			// stretch stay where they are, which is where the finer map takes the road up.
+			points = points[:0]
+			for at, cell := range one.Cells {
+				if at > 0 && hidden(one.Cells[at-1], cell, sphere.NoVertex) {
+					lines.part(one.Kind, points)
+					points = points[:0]
+					continue
+				}
+				if len(points) == 0 && at > 0 {
+					points = append(points, m.Mesh.Pos[one.Cells[at-1]])
+				}
+				points = append(points, m.Mesh.Pos[cell])
+			}
+			lines.part(one.Kind, points)
 		}
 	}
 	return lines.paths
@@ -446,7 +430,7 @@ func (s *Scene) kept(i int, stretch *gen.Road, highway []int32) [][]sphere.Vec3 
 		if _, found := slices.BinarySearch(highway, mesh.Source[cell]); !found {
 			return -1, false
 		}
-		return s.keeper(mesh.Source[cell]), true
+		return s.keeper(s.above[i], mesh.Source[cell]), true
 	}
 	var parts [][]sphere.Vec3
 	var part []sphere.Vec3
@@ -512,16 +496,15 @@ func Places(s *Scene) []Place {
 			})
 		}
 	}
-	for _, continent := range s.continents() {
+	for _, at := range s.continents() {
+		continent := s.maps[at]
 		// The cities of a region that has its own map drawn are among its settlements.
 		var within []int
-		if continent == s.maps[0].Parent {
-			for _, m := range s.maps {
-				if len(m.Settlements) != 0 {
-					within = append(within, slices.IndexFunc(continent.Regions, func(region gen.Region) bool {
-						return region.ID == m.Path.ID()
-					}))
-				}
+		for _, i := range s.below[at] {
+			if m := s.maps[i]; len(m.Settlements) != 0 {
+				within = append(within, slices.IndexFunc(continent.Regions, func(region gen.Region) bool {
+					return region.ID == m.Path.ID()
+				}))
 			}
 		}
 		for i := range continent.Cities {

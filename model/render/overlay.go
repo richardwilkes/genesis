@@ -82,9 +82,9 @@ func (o Overlays) With(kind overlay.Overlay, on bool) Overlays {
 	return o &^ (1 << kind)
 }
 
-// DrawOverlays draws the overlays in the set for the part of a scene the view shows, and of the maps above the scene's
-// where the view reaches past them. The canvas must have the top left corner of the view's image at its origin and
-// one pixel of that image to the unit.
+// DrawOverlays draws the overlays in the set for the part of a scene the view shows, each part of the world from the
+// map that has it there. The canvas must have the top left corner of the view's image at its origin and one pixel of
+// that image to the unit.
 func DrawOverlays(canvas *unison.Canvas, s *Scene, view *View, which Overlays) {
 	startOverlays(s, view, which)(canvas)
 }
@@ -523,7 +523,7 @@ func (s *spotter) chains(path *unison.Path, chains []chain, drawn func(tri int32
 
 // startCoastline starts working out the outlines of the seas and the lakes, along the same lines that the base layer
 // changes from land to water, and returns a function that draws them. Each part of the world is outlined from the map
-// that the base layer draws it from.
+// that has it there.
 func startCoastline(s *Scene, view *View) func(canvas *unison.Canvas) {
 	width := max(math.Sqrt(view.Scale/referenceScale), 0.75)
 	reach := float32(width/2 + 1)
@@ -534,16 +534,10 @@ func startCoastline(s *Scene, view *View) func(canvas *unison.Canvas) {
 		spots.chains(path, coast(m), drawn, reach)
 		return []*unison.Path{path}
 	}
-	var jobs []func() []*unison.Path
+	jobs := make([]func() []*unison.Path, len(s.maps))
 	for i, m := range s.maps {
-		jobs = append(jobs, func() []*unison.Path { return outline(m, s.drawsTriangle(i)) })
+		jobs[i] = func() []*unison.Path { return outline(m, s.showsTriangle(i)) }
 	}
-	s.above(func(_ *gen.Map) bool { return true }, func(m *gen.Map, skip func(a, b, c int32) bool) {
-		jobs = append(jobs, func() []*unison.Path {
-			tris := m.Mesh.Tris
-			return outline(m, func(tri int32) bool { return !skip(tris[tri][0], tris[tri][1], tris[tri][2]) })
-		})
-	})
 	lines := apart(jobs)
 	return func(canvas *unison.Canvas) {
 		canvas.DrawPath(joined(lines())[0], strokePaint(coastColor, width))
@@ -552,25 +546,21 @@ func startCoastline(s *Scene, view *View) func(canvas *unison.Canvas) {
 
 // startRivers starts working out the rivers, and returns a function that draws them: each as a curve through the cells
 // it crosses, wider the more water it carries there. Rivers too small to see at the view's scale are left out, as is
-// what is sure to miss the image. Each part of the world has the rivers of the map that the base layer draws it from,
-// or of the finest map that covers it among those whose rivers have been worked out.
+// what is sure to miss the image. Each part of the world has the rivers of the map that has it there, among those
+// whose rivers have been worked out.
 func startRivers(s *Scene, view *View) func(canvas *unison.Canvas) {
 	worked := func(m *gen.Map) bool { return m.Flow != nil }
 	var jobs []func() []*unison.Path
 	for i, m := range s.maps {
 		if worked(m) {
 			jobs = append(jobs, func() []*unison.Path {
-				// A step is drawn from the map that draws the cell it leaves, which is the one the curve bends around.
-				draws := s.draws(i)
-				return riverPaths(view, m, func(from, _ int32) bool { return !draws(from) })
+				// Among maps with the same parent, a step is drawn from the one that draws the cell it leaves, which is
+				// the one the curve bends around.
+				shows := s.showsStep(i, worked)
+				return riverPaths(view, m, func(from, to int32) bool { return !shows(from, to) })
 			})
 		}
 	}
-	s.above(worked, func(m *gen.Map, skip func(a, b, c int32) bool) {
-		jobs = append(jobs, func() []*unison.Path {
-			return riverPaths(view, m, func(from, to int32) bool { return skip(from, to, sphere.NoVertex) })
-		})
-	})
 	lines := apart(jobs)
 	return func(canvas *unison.Canvas) {
 		for step, path := range joined(lines()) {

@@ -1,6 +1,6 @@
 # Phase 30: a picture drawn from the maps of more than one parent
 
-Status: not started
+Status: in progress
 
 Goal: a picture is drawn from the world's map and from whichever maps of its continents and of their regions are
 given with it, each part from the finest of them that has it, so that the regions of two continents can be drawn in
@@ -89,9 +89,9 @@ that before phase 34 takes those tabs away. Phase 35 can follow 33 or 34.
 
 ## Tasks
 
-- [ ] `model/render`: a scene of the maps of any nodes of a world, in groups by parent, with the map that draws each
+- [x] `model/render`: a scene of the maps of any nodes of a world, in groups by parent, with the map that draws each
       triangle worked out group by group.
-- [ ] `model/render`: the finder, the base layer and each overlay drawn from such a scene.
+- [x] `model/render`: the finder, the base layer and each overlay drawn from such a scene.
 - [ ] `ux`: the tabs and the readout make their scenes through it, with nothing changed in what they show.
 - [ ] Times before and after, of the four views of [phase 26](phase-26-abreast.md) and of a view across two
       continents with regions of each.
@@ -107,4 +107,30 @@ that before phase 34 takes those tabs away. Phase 35 can follow 33 or 34.
 
 ## Notes and deviations
 
-None yet.
+- The first two tasks are one commit. What draws from a scene does not build against half of one.
+- A scene takes in the maps above each map that it is given, so the map of a region brings its continent's and the
+  world's with it. The first map given is always part of the scene. Any other is left out unless it is below the same
+  topmost map, each map that it brings is of a node of its parent's, going by their paths, and the scene has no other
+  map of that node. That last is what leaves out a map made before its parent was last generated: its parent would be
+  a second map of the same continent.
+- Both of the rules for what a map draws are kept, since every picture there was had to stay the same. A map that is
+  the only one below its parent is drawn wherever it holds the point. Several below one parent share its triangles
+  out. So the map of a region that is drawn alone gives up the triangles at its rim when a second is drawn beside
+  it, as it did before. [Phase 32](phase-32-zoom.md) has the maps of a view arrive one at a time, where that will
+  show more than it does now.
+- The maps of a scene are kept in one order, each after the maps below it, and those in the order they came in. For
+  the scenes there were, that is the order they were drawn in before. It matters: the lines of an overlay are joined
+  in it and the places are sorted from it.
+- A finder starts each search below the map that it last went down from, and tries the maps below a map that it
+  found the point in by another way. For the scenes there were, it makes the searches that the finder made before,
+  in the same order.
+- What a search finds is kept in the finder. Handed back from call to call as the triangle and its weights, a
+  search of the second view alone took 104 ns a point where it had taken 76, and a picture 4 to 11 ms longer. Kept
+  in the finder it takes 73 ns.
+- Two continents that lie against each other each draw the border between them, as [phase 14](phase-14-neighbors.md)
+  noted. That is now so of any two in a scene.
+- The lines of an overlay are filled together, so the edge of a line can come out lighter or darker when the scene
+  has more lines elsewhere: by up to 5 of 255 where it was looked at. Two scenes that draw the same line therefore
+  cannot be compared pixel for pixel. The new test compares the base layers exactly, and for each overlay asks only
+  that a pixel which one scene draws a line through has something of it in the other.
+- `Scene.Map` is still there, and returns the first map given. It goes with the third task.

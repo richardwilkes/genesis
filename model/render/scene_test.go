@@ -169,10 +169,15 @@ func TestSceneRaster(t *testing.T) {
 	c.True(own[0] > 100 && own[1] > 100, "%v pixels are within the two regions", own)
 	c.True(added > 0, "the second map adds nothing to the picture")
 
-	// A map that has another parent is left out of a scene.
+	// A map that is not of a node of its parent is left out of a scene, and so is one whose parent is another map of
+	// a node that the scene has a map of, as that of a continent that has since been generated again would be.
 	stray := *side.b
 	stray.Parent = side.continent.Parent
 	c.Equal([]*gen.Map{side.a}, render.NewScene(side.a, &stray).Maps())
+	before := *side.continent
+	stale := *side.b
+	stale.Parent = &before
+	c.Equal([]*gen.Map{side.a}, render.NewScene(side.a, &stale).Maps())
 
 	finder := render.NewFinder(both)
 	for i, cell := range [2]int32{side.inner, side.deep} {
@@ -382,8 +387,8 @@ func TestSceneOverlays(t *testing.T) {
 	}
 	above.Roads = append(above.Roads, gen.Road{Cells: step, From: gen.None, To: gen.None, Kind: road.Highway})
 	drawn := 0
-	for i, m := range both.Maps() {
-		drawn += len(render.Kept(both, i, &gen.Road{
+	for _, m := range both.Maps() {
+		drawn += len(render.Kept(both, m, &gen.Road{
 			Cells:  []int32{m.Mesh.Carried(step[0]), m.Mesh.Carried(step[1])},
 			From:   gen.None,
 			To:     gen.None,
@@ -392,4 +397,197 @@ func TestSceneOverlays(t *testing.T) {
 		}))
 	}
 	c.Equal(1, drawn, "the maps that draw a step of a highway from a cell at the rim of both")
+}
+
+// TestSceneAcrossContinents checks that a scene of the maps of regions of two continents is drawn from each region's
+// map where that region is and from the world's map far from both continents, the overlays too, that its places are
+// those of both regions and of the rest of both continents, and that a finder finds a point in the map that it is drawn
+// from whichever map the point before it was in.
+func TestSceneAcrossContinents(t *testing.T) {
+	c := check.New(t)
+	s := spec.New("render", gen.Version)
+	s.World.MeshLevel.World = new(spec.MinWorldMeshLevel)
+	atlas := gen.NewAtlas(s)
+	node := func(path spec.Path) *gen.Map {
+		m, err := atlas.Node(t.Context(), path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	regions := [2]*gen.Map{node("c1/r1"), node("c2/r1")}
+	continents := [2]*gen.Map{regions[0].Parent, regions[1].Parent}
+	world := continents[0].Parent
+	if world != continents[1].Parent {
+		t.Fatal("the two continents are not of one world")
+	}
+	both := render.NewScene(regions[0], regions[1])
+	c.Equal(regions[:], both.Maps())
+
+	// lines returns how solidly an overlay is drawn at each pixel of a view of a scene.
+	lines := func(scene *render.Scene, view *render.View, kind overlay.Overlay) *image.NRGBA {
+		img, err := unison.NewImageFromDrawing(view.Width, view.Height, 72, func(canvas *unison.Canvas) {
+			render.DrawOverlays(canvas, scene, view, render.NewOverlays(kind))
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		pixels, err := img.ToNRGBA()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return pixels
+	}
+	// pixels calls a function for each pixel of a view with the point of the sphere that it shows.
+	pixels := func(view *render.View, f func(px, py int, p sphere.Vec3)) {
+		for py := range view.Height {
+			for px := range view.Width {
+				p, ok := view.Projection.Inverse(view.Plane(float64(px)+0.5, float64(py)+0.5))
+				if !ok {
+					t.Fatalf("pixel %d, %d shows nothing", px, py)
+				}
+				f(px, py, p)
+			}
+		}
+	}
+	// The borders are left out: two continents that lie against each other each draw the border between them.
+	kinds := []overlay.Overlay{overlay.Coastline, overlay.Rivers, overlay.Roads}
+	for i, continent := range continents {
+		// Within a region, the scene is drawn as the scene of that region alone is.
+		extent := continent.Regions[0].Extent
+		view := render.Frame(extent.Center, extent.Radius*1.1, 512)
+		alone := render.NewScene(regions[i])
+		base := [2]*image.RGBA{render.Raster(both, style.Elevation, &view), render.Raster(alone, style.Elevation, &view)}
+		var within []image.Point
+		near := int32(0)
+		pixels(&view, func(px, py int, p sphere.Vec3) {
+			cells, _, found := continent.Mesh.Locate(p, near)
+			if !found {
+				return
+			}
+			near = cells[0]
+			if slices.ContainsFunc(cells[:], func(cell int32) bool { return continent.Region[cell] != 0 }) {
+				return
+			}
+			within = append(within, image.Pt(px, py))
+			if base[0].RGBAAt(px, py) != base[1].RGBAAt(px, py) {
+				t.Fatalf("region %d: pixel %d, %d is not drawn from the region's map", i, px, py)
+			}
+		})
+		c.True(len(within) > 1000, "region %d: %d pixels are within it", i, len(within))
+		for _, kind := range kinds {
+			// The lines of an overlay are filled together, so the edge of one can come out lighter or darker when there are
+			// more lines elsewhere. A pixel that the one scene has a line through must have something of it in the other.
+			drawn := [2]*image.NRGBA{lines(both, &view, kind), lines(alone, &view, kind)}
+			solid := 0
+			for _, at := range within {
+				one, other := drawn[0].NRGBAAt(at.X, at.Y).A, drawn[1].NRGBAAt(at.X, at.Y).A
+				if min(one, other) < 32 && max(one, other) >= 160 {
+					t.Fatalf("region %d: the %v overlay at pixel %d, %d is not that of the region's map", i, kind, at.X, at.Y)
+				}
+				if one >= 160 {
+					solid++
+				}
+			}
+			c.True(solid > 20, "region %d: the %v overlay has a line through %d pixels", i, kind, solid)
+		}
+	}
+
+	// Far from both continents, the scene is drawn as the world's map alone is.
+	view := render.Fit(render.Equirectangular{}, 512, 256)
+	base := [2]*image.RGBA{
+		render.Raster(both, style.Elevation, &view),
+		render.Raster(render.NewScene(world), style.Elevation, &view),
+	}
+	// apart reports whether neither continent's map has a cell of the world's.
+	apart := func(cell int32) bool {
+		return !slices.ContainsFunc(continents[:], func(continent *gen.Map) bool {
+			return continent.Mesh.Carried(cell) != sphere.NoVertex
+		})
+	}
+	far := 0
+	near := int32(0)
+	pixels(&view, func(px, py int, p sphere.Vec3) {
+		cells, _, found := world.Mesh.Locate(p, near)
+		if !found {
+			t.Fatalf("pixel %d, %d is not of the world", px, py)
+		}
+		near = cells[0]
+		if !slices.ContainsFunc(cells[:], func(cell int32) bool { return !apart(cell) }) {
+			far++
+			if base[0].RGBAAt(px, py) != base[1].RGBAAt(px, py) {
+				t.Fatalf("pixel %d, %d is not drawn from the world's map", px, py)
+			}
+		}
+	})
+	c.True(far > 1000, "%d pixels are far from both continents", far)
+
+	places := 0
+	for i, continent := range continents {
+		places += len(regions[i].Settlements)
+		for k := range continent.Cities {
+			if continent.Cities[k].Region != 0 {
+				places++
+			}
+		}
+	}
+	c.Equal(places, len(render.Places(both)))
+
+	// within returns a point of a continent's first region if inside is true, and otherwise a point of the rest of the
+	// continent that the region's map has nothing of. It is at a cell of the continent's map that has only such cells
+	// around it, and that in the second case is a cell of the world's map with only cells of the continent around it.
+	within := func(i int, inside bool) sphere.Vec3 {
+		continent := continents[i]
+		mesh := continent.Mesh
+		fits := func(cell int32) bool {
+			if inside {
+				return continent.Region[cell] == 0
+			}
+			return continent.Region[cell] != gen.None && regions[i].Mesh.Carried(cell) == sphere.NoVertex
+		}
+		other := func(cell int32) bool { return world.Continent[cell] != int32(i) }
+		for cell := range int32(len(mesh.Pos)) {
+			if !fits(cell) || !mesh.Complete(cell) || slices.ContainsFunc(mesh.Neighbors(cell), func(neighbor int32) bool {
+				return !fits(neighbor)
+			}) {
+				continue
+			}
+			if inside {
+				return mesh.Pos[cell]
+			}
+			if int(cell) >= len(mesh.Source) {
+				continue
+			}
+			if above := mesh.Source[cell]; !other(above) && !slices.ContainsFunc(world.Mesh.Neighbors(above), other) {
+				return mesh.Pos[cell]
+			}
+		}
+		t.Fatalf("continent %d has no such cell", i)
+		return sphere.Vec3{}
+	}
+	sea := sphere.Vec3{}
+	for cell := range int32(len(world.Mesh.Pos)) {
+		if apart(cell) {
+			sea = world.Mesh.Pos[cell]
+			break
+		}
+	}
+	finder := render.NewFinder(both)
+	for _, tc := range []struct {
+		name string
+		p    sphere.Vec3
+		want *gen.Map
+	}{
+		{name: "the first region", p: within(0, true), want: regions[0]},
+		{name: "the second region", p: within(1, true), want: regions[1]},
+		{name: "the first region again", p: within(0, true), want: regions[0]},
+		{name: "the rest of the second continent", p: within(1, false), want: continents[1]},
+		{name: "the rest of the first continent", p: within(0, false), want: continents[0]},
+		{name: "far from both continents", p: sea, want: world},
+		{name: "the second region again", p: within(1, true), want: regions[1]},
+	} {
+		m, _, _, ok := finder.Find(tc.p)
+		c.True(ok, tc.name)
+		c.True(m == tc.want, "%s: found in the map of %q", tc.name, m.Path)
+	}
 }

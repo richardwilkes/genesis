@@ -42,7 +42,7 @@ checklist, and [backlog.md](backlog.md) holds ideas that are not yet scheduled.
 | [27](phase-27-claims.md)    | A city's mark and its name placed by what is near them alone    | done        |
 | [28](phase-28-packaging.md) | An icon, an app bundle and the packaging of a distribution      | done        |
 | [29](phase-29-desktop.md)   | Linux and Windows are told of the app, its files and its icons  | done        |
-| [30](phase-30-parents.md)   | A picture drawn from the maps of more than one parent           | not started |
+| [30](phase-30-parents.md)   | A picture drawn from the maps of more than one parent           | in progress |
 | [31](phase-31-flat.md)      | A flat map that is true to shape wherever it is zoomed in       | not started |
 | [32](phase-32-zoom.md)      | The world's tab draws finer maps as it is zoomed in             | not started |
 | [33](phase-33-marks.md)     | Cities, then towns, then villages as a map is zoomed in         | not started |

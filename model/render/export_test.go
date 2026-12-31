@@ -88,10 +88,10 @@ var TraceBorders = traceBorders
 // RoadLines returns the lines that a map's roads are drawn along.
 var RoadLines = roadLines
 
-// Kept returns the parts of a stretch of a highway on the map at an index among a scene's that are drawn from it.
-func Kept(s *Scene, i int, stretch *gen.Road) [][]sphere.Vec3 {
+// Kept returns the parts of a stretch of a highway on one of a scene's maps that are drawn from that map.
+func Kept(s *Scene, m *gen.Map, stretch *gen.Road) [][]sphere.Vec3 {
 	s.reaches()
-	return s.kept(i, stretch, slices.Sorted(slices.Values(s.maps[i].Parent.Roads[stretch.Parent].Cells)))
+	return s.kept(slices.Index(s.maps, m), stretch, slices.Sorted(slices.Values(m.Parent.Roads[stretch.Parent].Cells)))
 }
 
 // Hillshade returns how brightly each cell of a map is lit.

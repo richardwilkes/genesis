@@ -334,12 +334,22 @@ func drawRoads(canvas *unison.Canvas, s *Scene, view *View) {
 // kept returns the parts of a stretch of a highway on one of a scene's maps that are drawn from that map, each as the
 // points of the unit sphere it passes through. The maps of regions that lie side by side each have a stretch of a
 // highway that crosses them, and those go the same way only through the cells of the continent's that the highway
-// runs through at a border. So a stretch is drawn as far as the first such cell that another map is nearer to, where
-// that map's stretch takes the highway up, and again from the next that this map is the nearest to.
+// runs through outside the regions of both or beside the border of either. So a stretch is drawn as far as the first
+// such cell that another map is nearer to, where that map's stretch takes the highway up, and again from the next
+// that this map is the nearest to. From one that no map has the whole of, it is drawn if this map is the nearest to
+// the one after it.
 func (s *Scene) kept(i int, stretch *gen.Road) [][]sphere.Vec3 {
 	m := s.maps[i]
 	mesh := m.Mesh
 	highway := m.Parent.Roads[stretch.Parent].Cells
+	// held returns whether a cell of the stretch is one of the continent's that the highway runs through, and the
+	// map that keeps it if so.
+	held := func(cell int32) (nearest int, ok bool) {
+		if int(cell) >= len(mesh.Source) || !slices.Contains(highway, mesh.Source[cell]) {
+			return -1, false
+		}
+		return s.keeper(mesh.Source[cell]), true
+	}
 	var parts [][]sphere.Vec3
 	var part []sphere.Vec3
 	by := i
@@ -355,10 +365,16 @@ func (s *Scene) kept(i int, stretch *gen.Road) [][]sphere.Vec3 {
 			parts = append(parts, part)
 			part = nil
 		}
-		if int(cell) < len(mesh.Source) && slices.Contains(highway, mesh.Source[cell]) {
-			if nearest := s.keeper(mesh.Source[cell]); nearest >= 0 {
-				by = nearest
+		nearest, ok := held(cell)
+		if ok && nearest < 0 {
+			for _, next := range stretch.Cells[k+1:] {
+				if nearest, ok = held(next); ok {
+					break
+				}
 			}
+		}
+		if nearest >= 0 {
+			by = nearest
 		}
 	}
 	if len(part) != 0 {

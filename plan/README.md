@@ -29,6 +29,7 @@ checklist, and [backlog.md](backlog.md) holds ideas that are not yet scheduled.
 | [14](phase-14-neighbors.md) | Neighbors in view drawn in place of the parent's coarser map    | done        |
 | [15](phase-15-arriving.md)  | A tab says while the maps of its neighbors are on their way     | done        |
 | [16](phase-16-water.md)     | The maps of regions that meet have the same water where they do | done        |
+| [17](phase-17-handover.md)  | A highway is whole across a region whose map is not shown       | done        |
 
 Phases 0–3 were built first, and Rich reviewed the world-level output on 2026-12-29. Phases 4 and 5 followed, and Rich
 has yet to review their continents and regions. The phases from 6 on are items that Rich took from the

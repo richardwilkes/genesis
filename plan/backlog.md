@@ -5,9 +5,8 @@ Ideas that are not scheduled in any phase. Move an item into a phase file when w
 - A river as wide on either side of a border: the maps of neighbors have a river in the same cells, but each
   gathers the water that it carries for itself, and takes what comes from beyond its edge as the continent's map has
   it, so a river can be drawn a little wider on one side of a border than on the other.
-- Highways across a region that has no map: a highway is drawn from each region's map as far as where the next
-  map's stretch starts. Where a region between two that are shown has no map loaded, their stretches of a highway
-  that crosses it need not meet.
+- A highway to a city on the coast of a region that has no map: the stretch that a neighbor's map has of the highway
+  stops a cell short of the city where that map's finer land has water around the city's cell.
 - Neighbors with islands: a neighbor is asked for when the view shows any of the cap that its center and radius
   describe. A region with islands reaches beyond that cap, so its map may not be asked for while only an island of
   it is in view.

@@ -1237,8 +1237,8 @@ func TestRoads(t *testing.T) {
 }
 
 // TestHighwaysHeld checks that the map of a region has its continent's highways where the continent's map has them,
-// so that the maps of two regions agree on where a highway crosses from the one to the other, and that a highway ends
-// at the region's own city.
+// at a border of the region and everywhere outside it, so that the maps of two regions agree on where a highway is
+// wherever the one takes it up from the other, and that a highway ends at the region's own city.
 func TestHighwaysHeld(t *testing.T) {
 	c := check.New(t)
 	atlas := NewAtlas(smallWorld("hydrology"))
@@ -1262,7 +1262,7 @@ func TestHighwaysHeld(t *testing.T) {
 	if at == None {
 		t.Fatal("no highway runs from a city of one region straight into the region of another")
 	}
-	for _, cell := range crossing {
+	for k, cell := range crossing {
 		region := &continent.Regions[continent.Region[cell]]
 		m, nodeErr := atlas.Node(t.Context(), spec.Path("c1").Child(region.ID), nil)
 		c.NoError(nodeErr)
@@ -1274,6 +1274,25 @@ func TestHighwaysHeld(t *testing.T) {
 			return one.Parent == at && slices.Contains(one.Cells, mesh.Carried(crossing[0])) &&
 				slices.Contains(one.Cells, mesh.Carried(crossing[1]))
 		}), "the map of %s does not have highway %d where it crosses the border", region.ID, at)
+
+		// Outside the region, a stretch runs through each of the highway's cells that the map has the whole of.
+		beyond := 0
+		for i := range continent.Roads {
+			for _, cell := range continent.Roads[i].Cells {
+				held := mesh.Carried(cell)
+				if continent.Region[cell] == continent.Region[crossing[k]] || held == sphere.NoVertex ||
+					!mesh.Complete(held) || m.Elevation[held] < 0 || m.Lake[held] != None {
+					continue
+				}
+				beyond++
+				if !slices.ContainsFunc(m.Roads, func(one Road) bool {
+					return one.Parent == int32(i) && slices.Contains(one.Cells, held)
+				}) {
+					t.Fatalf("the map of %s does not have highway %d at cell %d, which is outside it", region.ID, i, cell)
+				}
+			}
+		}
+		c.True(beyond > 0, "the map of %s has no highway outside the region", region.ID)
 
 		ended := false
 		for i := range m.Roads {

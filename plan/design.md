@@ -269,10 +269,11 @@ backlog.
   each other, the product of their populations over the road distance between them, is then sent the shortest way by
   road, and a road is a track, a road or a highway by how much it carries, against the region's other roads.
 - Held highways: before its own roads, a region's map lays the stretches of the continent's highways that it shows.
-  A stretch passes through the cells that the continent's map has it in at each end and on either side of each border
-  between regions, so the maps of two regions agree on where a highway crosses from the one to the other, and ends at
-  the settlement that its city is on the region's map. Between those cells it finds its own way among the cells nearest
-  to the highway's own on the continent's map or to the ones beside those. The region's roads join the highways, two
+  A stretch passes through the cells that the continent's map has it in at each end, on either side of the region's
+  border and everywhere outside the region, so the maps of two regions agree on where a highway is wherever the one
+  takes it up from the other, be that at their border or in a third region that both show a part of. It ends at the
+  settlement that its city is on the region's map. Between those cells it finds its own way among the cells nearest to
+  the highway's own on the continent's map or to the ones beside those. The region's roads join the highways, two
   cities that a highway already joins get no other road, and a stretch of a highway is a highway whatever it carries.
 
 ## Rendering
@@ -289,8 +290,10 @@ backlog.
   the map's own cells to the triangle's three corners, and from the parent's map if none of them has it. The coastline
   goes by the same triangles, and a stretch of a river by the map that draws the cell it bends around. Each map has
   all of the roads between its own places and all of its settlements. The stretches of a highway on the maps of two
-  regions go the same way only through the continent's cells on either side of the border, so a map has its stretch
-  as far as the first of those cells that another map is nearer to, where that map's stretch takes the highway up.
+  regions go the same way only through the continent's cells that it runs through outside both regions or beside the
+  border of either, so a map has its stretch as far as the first of those cells that another map is nearer to, where
+  that map's stretch takes the highway up. From such a cell that no map has the whole of, the way on is drawn from the
+  map that is nearest to the next.
 - A region's roads are drawn in three widths, and its settlements in place of the continent's cities that are in it.
   A continent's highways are drawn on its own map and, on a region's, beyond the region's own stretch of each.
 - Overlays are drawn as paths on a `*unison.Canvas`: rivers by flux, the coastline, the graticule, the borders of a
@@ -399,7 +402,8 @@ Each test pins a stated guarantee:
   stage for one seed; changing one node's `reroll` leaves unchanged a sibling that lies apart from it, and changes one
   beside it only near where they meet; the maps of two regions that meet have the same heights and the same courses
   of the continent's rivers where they overlap, and near where they meet fill their hollows alike and have their
-  rivers in the same cells; the ocean share matches
+  rivers in the same cells; a region's stretch of a highway runs through the continent's cells of it outside the
+  region; the ocean share matches
   `ocean_fraction`; rivers only run downhill and end in sea or lake; every land cell belongs to exactly one continent;
   an atlas revised for an edit runs only the stages the edit bears on and has the maps that a new atlas generates;
   a stage that is running when an atlas is revised goes on if the edit does not bear on it; going back to the spec
@@ -407,8 +411,8 @@ Each test pins a stated guarantee:
   from a cache are those that are generated, and only what a change to the spec bears on is generated again.
 - `render`: projection forward then inverse returns the input; north at the middle of a globe lies along the meridian
   there however the globe is turned, and in no direction at a pole; a scene of two regions' maps is drawn from each
-  where its own cells are, and shows nothing of one where the other is drawn; a view shows a part of the sphere that
-  reaches into its image.
+  where its own cells are, and shows nothing of one where the other is drawn; a step of a highway that both
+  have is drawn from one of them; a view shows a part of the sphere that reaches into its image.
 
 Model behavior is tested in `model`. `ux` tests start a headless workspace through `ux/uxtest` only where the behavior
 needs the real UI, and never call `t.Parallel`.

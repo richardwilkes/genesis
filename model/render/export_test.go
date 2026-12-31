@@ -12,7 +12,9 @@ package render
 import (
 	"time"
 
+	"github.com/richardwilkes/genesis/model/gen"
 	"github.com/richardwilkes/genesis/model/spec"
+	"github.com/richardwilkes/genesis/model/sphere"
 )
 
 // This file gives the tests in package render_test access to what only they have a use for.
@@ -22,6 +24,12 @@ var TraceBorders = traceBorders
 
 // RoadLines returns the lines that a map's roads are drawn along.
 var RoadLines = roadLines
+
+// Kept returns the parts of a stretch of a highway on the map at an index among a scene's that are drawn from it.
+func Kept(s *Scene, i int, stretch *gen.Road) [][]sphere.Vec3 {
+	s.reaches()
+	return s.kept(i, stretch)
+}
 
 // Hillshade returns how brightly each cell of a map is lit.
 var Hillshade = hillshade

@@ -326,4 +326,40 @@ func TestSceneOverlays(t *testing.T) {
 		}
 	}
 	c.Equal(len(a.Settlements)+len(side.b.Settlements)+elsewhere, len(render.Places(render.NewScene(a, side.b))))
+
+	// A step of a highway from a cell at the rim of both maps to one that both have the whole of is drawn from one of
+	// them only.
+	state := func(m *gen.Map, cell int32) (has, whole bool) {
+		held := m.Mesh.Carried(cell)
+		return held != sphere.NoVertex, held != sphere.NoVertex && m.Mesh.Complete(held)
+	}
+	var step []int32
+	for cell := range int32(len(continent.Mesh.Pos)) {
+		hasA, wholeA := state(a, cell)
+		hasB, wholeB := state(side.b, cell)
+		if !hasA || !hasB || wholeA || wholeB {
+			continue
+		}
+		for _, neighbor := range continent.Mesh.Neighbors(cell) {
+			_, wholeA = state(a, neighbor)
+			if _, wholeB = state(side.b, neighbor); wholeA && wholeB {
+				step = []int32{cell, neighbor}
+			}
+		}
+	}
+	if step == nil {
+		t.Fatal("no cell at the rim of both maps is beside one that both have the whole of")
+	}
+	above.Roads = append(above.Roads, gen.Road{Cells: step, From: gen.None, To: gen.None, Kind: road.Highway})
+	drawn := 0
+	for i, m := range both.Maps() {
+		drawn += len(render.Kept(both, i, &gen.Road{
+			Cells:  []int32{m.Mesh.Carried(step[0]), m.Mesh.Carried(step[1])},
+			From:   gen.None,
+			To:     gen.None,
+			Kind:   road.Highway,
+			Parent: 1,
+		}))
+	}
+	c.Equal(1, drawn, "the maps that draw a step of a highway from a cell at the rim of both")
 }

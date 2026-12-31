@@ -10,6 +10,8 @@
 package gen
 
 import (
+	"slices"
+
 	"github.com/richardwilkes/genesis/model/enums/road"
 	"github.com/richardwilkes/genesis/model/sphere"
 )
@@ -59,9 +61,9 @@ func highways(ctx *StageCtx) error {
 // holdHighways lays the stretches of the continent's highways that cross a region's map, which become the first of
 // the map's roads. A stretch finds its own way over the region's finer land, but only among the cells that are nearer
 // to a cell of the continent's that the highway runs through, or to one beside it, than to any other. It passes
-// through the very cell that the continent's map has it in where it crosses from one region to another and where it
-// leaves the map, so that it meets what the map of the next region makes of it, and it ends at the region's own city
-// where the highway does.
+// through the very cell that the continent's map has it in on either side of the region's border, at every cell
+// outside the region and where it leaves the map, so that it meets what the map of any other region makes of it
+// wherever that map takes the highway up, and it ends at the region's own city where the highway does.
 func holdHighways(ctx *StageCtx, router *roadRouter) {
 	m := ctx.Map
 	parent := ctx.Parent
@@ -79,6 +81,7 @@ func holdHighways(ctx *StageCtx, router *roadRouter) {
 			seat[city] = int32(i)
 		}
 	}
+	own := int32(slices.IndexFunc(parent.Regions, func(one Region) bool { return one.ID == m.Path.ID() }))
 	// beside holds, for each of the continent's cells, the number of the last stretch whose way it was on or beside.
 	lineage := mesh.Lineage()
 	beside := make([]int32, len(parent.Mesh.Pos))
@@ -128,8 +131,8 @@ func holdHighways(ctx *StageCtx, router *roadRouter) {
 			for end < last && shown(end) {
 				end++
 			}
-			// The stretch is held at the first and the last of its cells that it can be, and on either side of each
-			// border that it crosses.
+			// The stretch is held at the first and the last of its cells that it can be, at each one outside the map's
+			// own region, and at those of the region that are next to one outside it.
 			first, final := -1, -1
 			for k := start; k <= end; k++ {
 				if at[k] != None {
@@ -140,10 +143,10 @@ func holdHighways(ctx *StageCtx, router *roadRouter) {
 				}
 			}
 			pins = pins[:0]
+			beyond := func(k int) bool { return parent.Region[cells[k]] != own }
 			for k := first; k >= 0 && k <= final; k++ {
-				border := (k > start && parent.Region[cells[k-1]] != parent.Region[cells[k]]) ||
-					(k < end && parent.Region[cells[k]] != parent.Region[cells[k+1]])
-				if at[k] != None && (border || k == first || k == final) {
+				if at[k] != None && (k == first || k == final || beyond(k) || (k > start && beyond(k-1)) ||
+					(k < end && beyond(k+1))) {
 					pins = append(pins, k)
 				}
 			}

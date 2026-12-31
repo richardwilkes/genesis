@@ -1,6 +1,6 @@
 # Phase 32: the world's tab draws finer maps as it is zoomed in
 
-Status: not started
+Status: in progress
 
 Goal: the world's tab asks for the maps of the continents and of the regions that its view shows closely enough to
 need them, nearest the middle first and within the limit on memory, draws them in place of the coarser map, and can
@@ -50,7 +50,7 @@ Asked through the question dialog once there are pictures and figures to show.
 
 ## Tasks
 
-- [ ] `model/render`: the maps that a view calls for, by what it shows and at what scale, nearest the middle first,
+- [x] `model/render`: the maps that a view calls for, by what it shows and at what scale, nearest the middle first,
       and when one that is held is let go.
 - [ ] `ux`: the world's tab asks for those maps within the limit, shows them, and lets them go.
 - [ ] `ux`: how far in a view can be zoomed goes by the finest mesh.
@@ -73,4 +73,15 @@ Asked through the question dialog once there are pictures and figures to show.
 
 ## Notes and deviations
 
-None yet.
+- How far apart the cells of a continent's map are is counted in points and not in pixels, so that a window calls
+  for the same maps on a display of any density. In pixels, a window on a display of two pixels to a point would
+  call for the regions of four times the area that the same window does on one of a single pixel to a point, and
+  hold four times the maps. It is three points until Rich has set it from pictures.
+- How far apart that is goes by the direction in which it is the least at the middle of the view, which matters
+  only while the flat map is still partly equirectangular.
+- A continent's map is not let go for being out of view, only for want of room. A globe that shows the whole world
+  has the continents of its far side out of view, and turning it would have each of them read again as it came
+  round.
+- Of two nodes, the nearer to the middle of a view is the one whose cap the middle is less far outside, and of two
+  that hold the middle the one whose own middle is nearer. Going by the edge of the cap alone, as the tab of a node
+  does for its neighbors, a large region beside the one at the middle of the view could come before it.

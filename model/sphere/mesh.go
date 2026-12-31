@@ -93,6 +93,13 @@ func NewIcosphere(level int) *Mesh {
 	return m
 }
 
+// Spacing returns the angle, in radians, between the middles of neighboring cells of a mesh of the given level, taking
+// every cell to be a hexagon of the same area.
+func Spacing(level int) float64 {
+	cells := float64(10*math.Pow(4, float64(level))) + 2
+	return math.Sqrt(8 * math.Pi / (math.Sqrt(3) * cells))
+}
+
 // Neighbors returns the cells that border cell i, counter-clockwise as seen from outside the sphere. For a whole cell,
 // the list starts with the neighbor that has the lowest ID, so it is the same in every mesh.
 func (m *Mesh) Neighbors(i int32) []int32 {

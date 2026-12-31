@@ -134,3 +134,7 @@ func StageTimes(reports [][2]string) map[string]time.Duration {
 	}
 	return times
 }
+
+// RegionsApart is how many points apart a view shows the cells of a continent's map when it calls for the maps of the
+// continent's regions.
+const RegionsApart = regionsApart

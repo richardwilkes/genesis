@@ -45,12 +45,17 @@ func TestIcosphere(t *testing.T) {
 		}
 
 		pentagons := 0
-		var area float64
+		var area, apart float64
+		var steps int
 		for i := range int32(cells) {
 			c.True(m.Complete(i))
 			c.True(math.Abs(m.Pos[i].Length()-1) < 1e-15)
 			area += m.Area[i]
 			neighbors := m.Neighbors(i)
+			for _, n := range neighbors {
+				apart += m.Pos[i].AngleTo(m.Pos[n])
+				steps++
+			}
 			switch len(neighbors) {
 			case 5:
 				pentagons++
@@ -78,6 +83,10 @@ func TestIcosphere(t *testing.T) {
 		}
 		c.Equal(12, pentagons, "level %d pentagons", level)
 		c.True(math.Abs(area-4*math.Pi) < 1e-11, "level %d area %v", level, area)
+		if level > 1 {
+			apart /= float64(steps)
+			c.True(math.Abs(sphere.Spacing(level)/apart-1) < 0.02, "level %d cells are %v apart", level, apart)
+		}
 	}
 }
 

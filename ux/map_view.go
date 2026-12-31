@@ -49,6 +49,9 @@ const (
 type MapFrames struct {
 	Flat  render.View
 	Globe render.View
+	// Cells is the angle, in radians, between the middles of the finest cells that the map has to show, which sets how
+	// far in it can be zoomed. There is no limit if it is 0.
+	Cells float64
 }
 
 // MapView is a panel that shows a map, either flat or on a globe. Dragging a flat map moves it and dragging a globe
@@ -128,7 +131,7 @@ func NewMapView(frames *MapFrames, globe bool, look style.Style, overlays render
 		frames: *frames,
 		globe:  globe,
 	}
-	v.port = newViewport(v.frame())
+	v.port = newViewport(v.frame(), frames.Cells)
 	v.Self = v
 	v.compass = newCompass(v)
 	v.AddChild(v.compass)
@@ -226,7 +229,20 @@ func (v *MapView) SetNeighbors(neighbors bool) {
 // SetFrames replaces the frames given to NewMapView and shows the one in use.
 func (v *MapView) SetFrames(frames *MapFrames) {
 	v.frames = *frames
+	v.port.setCells(frames.Cells)
 	v.showFrame()
+}
+
+// SetCells sets the angle, in radians, between the middles of the finest cells that the map has to show, and leaves
+// the view where it is unless that is now too far in.
+func (v *MapView) SetCells(cells float64) {
+	if v.frames.Cells != cells {
+		v.frames.Cells = cells
+		v.settle()
+		v.port.setCells(cells)
+		v.updateHover()
+		v.MarkForRedraw()
+	}
 }
 
 // Globe returns true if the map is shown on a globe.

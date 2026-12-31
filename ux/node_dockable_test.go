@@ -24,7 +24,7 @@ import (
 // TestNodeDockableFollowsItsWorld verifies what the tab for a continent does when its world is generated again.
 func TestNodeDockableFollowsItsWorld(t *testing.T) {
 	c := check.New(t)
-	world := &WorldDockable{mapView: &MapView{}}
+	world := &WorldDockable{spec: spec.New("world", gen.Version), mapView: &MapView{}}
 	generate := func(continents ...gen.Continent) {
 		world.mapView.wanted.scene = render.NewScene(&gen.Map{Continents: continents})
 	}

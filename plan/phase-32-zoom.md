@@ -53,7 +53,7 @@ Asked through the question dialog once there are pictures and figures to show.
 - [x] `model/render`: the maps that a view calls for, by what it shows and at what scale, nearest the middle first,
       and when one that is held is let go.
 - [x] `ux`: the world's tab asks for those maps within the limit, shows them, and lets them go.
-- [ ] `ux`: how far in a view can be zoomed goes by the finest mesh.
+- [x] `ux`: how far in a view can be zoomed goes by the finest mesh.
 - [ ] `ux`: the row under the world's map says while maps are on their way, and the readout and the menu serve a
       view of more than one continent.
 - [ ] Figures for "demo", zooming from the whole world to a village in each of the two windows of phase 26: the
@@ -93,6 +93,12 @@ Asked through the question dialog once there are pictures and figures to show.
   the atlas forgets a region's map along with its continent's.
 - A test starts with the world's tab showing the world's map alone, as it starts with no neighbors shown, and sets
   `ux.FinerMaps` if it is about the finer maps.
+- A view can be zoomed in until the finest cells that it has to show are 16 points apart at its middle, until Rich
+  has set that from pictures: those of a region's map for the tab of a world or of a region, and those of a
+  continent's for the tab of a continent. It was 64 times the scale at which the whole of the projected sphere
+  fits, which went by the size of the window: the cells of a region's map 2.6 points apart in the tab of a region
+  1,100 points square, and 1.7 in the tab of a world. That is far less than the tens of points that the approach
+  took the tab of a region to reach.
 - Of two nodes, the nearer to the middle of a view is the one whose cap the middle is less far outside, and of two
   that hold the middle the one whose own middle is nearer. Going by the edge of the cap alone, as the tab of a node
   does for its neighbors, a large region beside the one at the middle of the view could come before it.

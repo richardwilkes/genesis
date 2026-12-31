@@ -133,6 +133,7 @@ func (d *WorldDockable) addContent() {
 		Flat: render.Flat(0, 0, 2048/(2*math.Pi), 2048, 1024),
 		// The globe faces where the equator crosses longitude 0, which is in the middle of the flat map.
 		Globe: render.Globe(sphere.Vec3{X: 1}, math.Pi/2, 1024),
+		Cells: d.finestCells(),
 	}, global.MapGlobe, global.MapStyle, render.NewOverlays(global.MapOverlays...))
 	d.mapView.OpenCallback = d.OpenNode
 	d.mapView.menuCallback = d.placeMenu
@@ -163,6 +164,12 @@ func (d *WorldDockable) addContent() {
 		done:     d.generated,
 	}
 	d.AddChild(newReadoutRow(d.mapView, d.status, d.status.height()))
+}
+
+// finestCells returns the angle, in radians, between the middles of the cells of the maps of the world's regions, which
+// are the finest that its tab has to show.
+func (d *WorldDockable) finestCells() float64 {
+	return sphere.Spacing(d.spec.Params().RegionMeshLevel)
 }
 
 // newVersionNotice returns a panel that warns that the world may not be what it was when it was saved.
@@ -263,6 +270,7 @@ func newWrappingLabel(minHeight float32) *unison.Label {
 // as it is, and of the rest only the part that the changes bear on is generated again. What is being generated goes
 // on if the changes do not bear on it, and is abandoned if they do.
 func (d *WorldDockable) Regenerate() {
+	d.mapView.SetCells(d.finestCells())
 	// The atlas is revised before any generation is canceled, so that it keeps going what is running that still serves.
 	if d.atlas == nil {
 		d.atlas = gen.NewAtlas(d.spec)

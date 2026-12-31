@@ -18,6 +18,9 @@ import (
 	"github.com/richardwilkes/toolbox/v3/check"
 )
 
+// testCells is how far apart the finest cells of the maps of the tests are, in radians.
+const testCells = 0.0002
+
 // testFrames holds a frame for a map of the world and one for a map of part of it.
 func testFrames() map[string]render.View {
 	return map[string]render.View{
@@ -31,7 +34,7 @@ func TestViewportFitShowsTheWholeFrame(t *testing.T) {
 		for _, size := range [][2]int{{900, 300}, {300, 900}} {
 			t.Run(name, func(t *testing.T) {
 				c := check.New(t)
-				port := newViewport(&frame)
+				port := newViewport(&frame, testCells)
 				port.resize(size[0], size[1], 1)
 				left, top := port.view.Pixel(frame.Plane(0, 0))
 				right, bottom := port.view.Pixel(frame.Plane(float64(frame.Width), float64(frame.Height)))
@@ -48,7 +51,7 @@ func TestViewportZoomKeepsThePointUnderTheMouse(t *testing.T) {
 	for name, frame := range testFrames() {
 		t.Run(name, func(t *testing.T) {
 			c := check.New(t)
-			port := newViewport(&frame)
+			port := newViewport(&frame, testCells)
 			port.resize(800, 400, 1)
 			port.zoom(3, 400, 200)
 			// The last of these take the flat map of the world back to the equirectangular.
@@ -71,7 +74,7 @@ func TestViewportStaysWithinTheMap(t *testing.T) {
 	for name, frame := range testFrames() {
 		t.Run(name, func(t *testing.T) {
 			c := check.New(t)
-			port := newViewport(&frame)
+			port := newViewport(&frame, testCells)
 			port.resize(900, 300, 1)
 			halfWidth, halfHeight := frame.Projection.Extent()
 			least := min(900/(2*halfWidth), 300/(2*halfHeight))
@@ -81,8 +84,12 @@ func TestViewportStaysWithinTheMap(t *testing.T) {
 			c.Equal(0.0, port.view.X)
 			c.Equal(0.0, port.view.Y)
 
+			// As far in as can be, the finest cells are as many points apart as they may be, whatever the display.
 			port.zoom(1e6, 450, 150)
-			c.Equal(least*maxZoom, port.view.Scale)
+			c.Equal(finestApart/testCells, port.view.Scale)
+			port.resize(1800, 600, 2)
+			c.Equal(2*finestApart/testCells, port.view.Scale)
+			port.resize(900, 300, 1)
 			if follows(frame.Projection) {
 				return
 			}
@@ -116,7 +123,7 @@ func TestViewportDragsTheFlatMap(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c := check.New(t)
-			port := newViewport(&frame)
+			port := newViewport(&frame, testCells)
 			port.resize(900, 450, 1)
 			port.zoom(tc.zoom, 450, 225)
 			mixed, ok := port.view.Projection.(*render.Mixed)
@@ -188,7 +195,7 @@ func TestViewportDragsTheFlatMap(t *testing.T) {
 func TestViewportSetFrame(t *testing.T) {
 	c := check.New(t)
 	frame := render.Frame(sphere.FromLatLon(40, 100), 0.4, 500)
-	port := newViewport(&frame)
+	port := newViewport(&frame, testCells)
 	port.resize(900, 300, 2)
 	port.zoom(5, 100, 100)
 
@@ -207,7 +214,7 @@ func TestViewportSetFrame(t *testing.T) {
 func TestViewportResize(t *testing.T) {
 	c := check.New(t)
 	frame := render.Flat(0, 0, 2048/(2*math.Pi), 2048, 1024)
-	port := newViewport(&frame)
+	port := newViewport(&frame, testCells)
 	port.resize(800, 400, 1)
 	port.resize(400, 200, 1)
 	c.True(math.Abs(port.view.Scale-400/(2*math.Pi)) < 1e-9, "still fits when made smaller")
@@ -235,7 +242,7 @@ func TestViewportTurnsAGlobe(t *testing.T) {
 	c := check.New(t)
 	frame := render.Globe(sphere.FromLatLon(40, 100), 0.4, 500)
 	dragged := func(by ...[2]float64) *viewport {
-		port := newViewport(&frame)
+		port := newViewport(&frame, testCells)
 		port.resize(900, 300, 1)
 		port.grab(400, 100)
 		for _, to := range by {
@@ -302,7 +309,7 @@ func TestViewportReveal(t *testing.T) {
 	for name, frame := range frames {
 		t.Run(name, func(t *testing.T) {
 			c := check.New(t)
-			port := newViewport(&frame)
+			port := newViewport(&frame, testCells)
 			port.resize(900, 300, 1)
 			port.zoom(4, 450, 150)
 			under := func(px, py float64) sphere.Vec3 {

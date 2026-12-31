@@ -71,10 +71,11 @@ func newNodeDockable(world *WorldDockable, path spec.Path) *NodeDockable {
 	if !ok || path.Level() > level.Region {
 		return nil
 	}
+	look := world.mapView
 	d := &NodeDockable{
 		world:   world,
 		path:    path,
-		mapView: NewMapView(nodeFrames(&place), world.mapView.Globe(), world.mapView.Style(), world.mapView.Overlays()),
+		mapView: NewMapView(world.nodeFrames(path, &place), look.Globe(), look.Style(), look.Overlays()),
 		place:   place,
 	}
 	d.Self = d
@@ -102,11 +103,19 @@ func newNodeDockable(world *WorldDockable, path spec.Path) *NodeDockable {
 	return d
 }
 
-func nodeFrames(place *nodePlace) *MapFrames {
+// nodeFrames returns the frames for the tab of one of the world's continents or regions, given what the maps say of
+// it. The finest cells that such a tab has to show are those of its node's own map.
+func (d *WorldDockable) nodeFrames(path spec.Path, place *nodePlace) *MapFrames {
 	radius := place.radius * nodeFrameMargin
+	params := d.spec.Params()
+	finest := params.ContinentMeshLevel
+	if path.Level() == level.Region {
+		finest = params.RegionMeshLevel
+	}
 	return &MapFrames{
 		Flat:  render.Frame(place.center, radius, 1024),
 		Globe: render.Globe(place.center, radius, 1024),
+		Cells: sphere.Spacing(finest),
 	}
 }
 
@@ -126,8 +135,10 @@ func (d *NodeDockable) update() bool {
 	if !ok {
 		return false
 	}
-	if place.center != d.place.center || place.radius != d.place.radius {
-		d.mapView.SetFrames(nodeFrames(&place))
+	if frames := d.world.nodeFrames(d.path, &place); place.center != d.place.center || place.radius != d.place.radius {
+		d.mapView.SetFrames(frames)
+	} else {
+		d.mapView.SetCells(frames.Cells)
 	}
 	d.place = place
 	m := d.world.mapView.Map()

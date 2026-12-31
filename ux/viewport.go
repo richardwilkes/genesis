@@ -18,8 +18,9 @@ import (
 )
 
 const (
-	// maxZoom is how much larger than when all of it fits a map can be shown.
-	maxZoom = 64
+	// finestApart is how many points apart, at the most, a view shows the finest cells that its map has to show, which
+	// is as far in as it can be zoomed.
+	finestApart = 16
 	// revealMargin is how much wider than a part of the map the view is made when it is made smaller to show it, and
 	// revealPoints how many points around the part's edge stand for it.
 	revealMargin = 1.08
@@ -68,17 +69,36 @@ type viewport struct {
 	grabY float64
 	// density is the number of device pixels to a point.
 	density float64
+	// cells is the angle, in radians, between the middles of the finest cells that the map has to show.
+	cells float64
 	// fitted is true while the panel shows the frame, which it then goes on doing when resized.
 	fitted bool
 }
 
-func newViewport(frame *render.View) viewport {
+// newViewport returns a viewport that shows a frame of a map whose finest cells are the given angle apart, in radians.
+func newViewport(frame *render.View, cells float64) viewport {
 	return viewport{
 		view:    render.View{Projection: frame.Projection, Width: 1, Height: 1},
 		frame:   *frame,
 		density: 1,
+		cells:   cells,
 		fitted:  true,
 	}
+}
+
+// setCells sets the angle, in radians, between the middles of the finest cells that the map has to show.
+func (v *viewport) setCells(cells float64) {
+	if v.cells != cells {
+		v.cells = cells
+		v.constrain()
+	}
+}
+
+// most returns the largest scale that the view may have, which is the one at which the middle of the panel shows the
+// finest cells of the map finestApart points apart. A map is true to scale there, but for the flat map of a world
+// that is zoomed far out.
+func (v *viewport) most() float64 {
+	return finestApart * v.density / v.cells
 }
 
 // resize sets the size of the panel in device pixels and the number of those there are to a point. Unless zoomed to
@@ -113,7 +133,7 @@ func (v *viewport) fitView() render.View {
 	view.Scale *= min(float64(v.view.Width)/float64(v.frame.Width), float64(v.view.Height)/float64(v.frame.Height))
 	view.Width = v.view.Width
 	view.Height = v.view.Height
-	constrain(&view)
+	constrain(&view, v.most())
 	return view
 }
 
@@ -429,7 +449,7 @@ func (v *viewport) shows(p sphere.Vec3) bool {
 
 func (v *viewport) constrain() {
 	view := v.view
-	constrain(&view)
+	constrain(&view, v.most())
 	v.show(view)
 	// Rounding can leave a map zoomed all the way out a hair away from fitting.
 	fit := v.fitView()
@@ -465,21 +485,22 @@ func sameProjection(a, b render.Projection) bool {
 }
 
 // constrain brings the view's scale and position within the limits: no smaller than when all of the projected sphere
-// fits, no more than maxZoom times that, and no space beyond the edges of the map in a direction it is large enough to
-// fill. The flat map of a world is drawn as its scale has it, and can be moved as far as that allows.
-func constrain(view *render.View) {
+// fits, no larger than most unless that is smaller still, and no space beyond the edges of the map in a direction it
+// is large enough to fill. The flat map of a world is drawn as its scale has it, and can be moved as far as that
+// allows.
+func constrain(view *render.View, most float64) {
 	if mixed, ok := view.Projection.(*render.Mixed); ok {
 		halfWidth, halfHeight := render.Equirectangular{}.Extent()
 		least := min(float64(view.Width)/(2*halfWidth), float64(view.Height)/(2*halfHeight))
 		lon, lat := mixed.About()
 		density := view.Density
-		*view = render.Flat(lon, lat, min(max(view.Scale, least), least*maxZoom), view.Width, view.Height)
+		*view = render.Flat(lon, lat, min(max(view.Scale, least), max(most, least)), view.Width, view.Height)
 		view.Density = density
 		return
 	}
 	halfWidth, halfHeight := view.Projection.Extent()
 	least := min(float64(view.Width)/(2*halfWidth), float64(view.Height)/(2*halfHeight))
-	view.Scale = min(max(view.Scale, least), least*maxZoom)
+	view.Scale = min(max(view.Scale, least), max(most, least))
 	roomX := max(halfWidth-float64(view.Width)/(2*view.Scale), 0)
 	roomY := max(halfHeight-float64(view.Height)/(2*view.Scale), 0)
 	view.X = min(max(view.X, -roomX), roomX)

@@ -142,13 +142,22 @@ func (s *spotter) sight(reach float32) sphere.Cap {
 	return s.seen
 }
 
+// used returns the position nearest to one on the plane that the view's projection has a point for, if it is one that
+// uses only a part of the plane that has a point everywhere.
+func (s *spotter) used(x, y float64) (nearX, nearY float64) {
+	if s.mixed == nil {
+		return x, y
+	}
+	return min(max(x, -mixedHalfWidth), mixedHalfWidth), min(max(y, -mixedHalfHeight), mixedHalfHeight)
+}
+
 // look works out what sight returns. It goes by points around the edge of what the cap is to hold, the farthest of
 // which from the middle of the image is where the cap ends, and allows twice as much as any two of them are apart for
 // what lies between them.
 func (s *spotter) look(reach float32) sphere.Cap {
 	v := s.view
 	all := sphere.Cap{Center: sphere.Vec3{Z: 1}, Radius: math.Pi}
-	center, ok := v.Projection.Inverse(v.Plane(float64(v.Width)/2, float64(v.Height)/2))
+	center, ok := v.Projection.Inverse(s.used(v.Plane(float64(v.Width)/2, float64(v.Height)/2)))
 	if !ok {
 		return all
 	}
@@ -162,7 +171,7 @@ func (s *spotter) look(reach float32) sphere.Cap {
 		steps := int(math.Ceil(max(math.Abs(to[0]-from[0]), math.Abs(to[1]-from[1])) / sightStep))
 		for k := range steps + 1 {
 			along := float64(k) / float64(max(steps, 1))
-			p, shown := v.Projection.Inverse(v.Plane(from[0]+(to[0]-from[0])*along, from[1]+(to[1]-from[1])*along))
+			p, shown := v.Projection.Inverse(s.used(v.Plane(from[0]+(to[0]-from[0])*along, from[1]+(to[1]-from[1])*along)))
 			if !shown {
 				return all
 			}

@@ -24,6 +24,14 @@ import (
 // CapRun is how many steps of a line share a cap.
 const CapRun = capRun
 
+// FlatWide and FlatHigh are how much of the world a view of the flat map shows, in radians, when the map starts to
+// leave the equirectangular, and FlatTo the share of them at which it has become Lambert's.
+const (
+	FlatWide = flatWide
+	FlatHigh = flatHigh
+	FlatTo   = flatTo
+)
+
 // Thin returns the points that a thinner with the given slack draws a line through the given ones to.
 func Thin(points []geom.Point, slack float32) []geom.Point {
 	t := thinner{slack: slack}

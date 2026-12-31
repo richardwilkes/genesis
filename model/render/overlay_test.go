@@ -72,7 +72,14 @@ func TestOverlays(t *testing.T) {
 	rim := render.NewLambert(sphere.FromLatLon(29.4, 45))
 	// So does a stretch of coast on this map. Only the coastline is checked on it.
 	coastRim := render.NewLambert(coastPoint(t, m).Add(sphere.Vec3{X: 0.001, Y: 0.002, Z: 0.003}).Scale(-1))
+	// A flat map between the equirectangular and Lambert's, with the north pole and a little of what lies beyond it in
+	// view.
+	flat := render.Flat(0.5, 0.9, flatScale(256, 256, 0.8), 256, 256)
+	if mixed, ok := flat.Projection.(*render.Mixed); !ok || mixed.Share() < 0.2 || mixed.Share() > 0.8 {
+		t.Fatalf("the flat map is not between the equirectangular and Lambert's: %v", flat.Projection)
+	}
 	for _, projection := range []render.Projection{
+		flat.Projection,
 		render.Equirectangular{},
 		render.NewLambert(sphere.FromLatLon(20, 30)),
 		rim,
@@ -80,6 +87,9 @@ func TestOverlays(t *testing.T) {
 		render.NewOrthographic(sphere.FromLatLon(20, 30)),
 	} {
 		view := render.Fit(projection, 256, 256)
+		if projection == flat.Projection {
+			view = flat
+		}
 		// point returns the point of the sphere shown at a pixel.
 		point := func(px, py int) (sphere.Vec3, bool) {
 			return projection.Inverse(view.Plane(float64(px)+0.5, float64(py)+0.5))

@@ -34,9 +34,11 @@ type North struct {
 
 // NorthIsUp reports whether north is straight up everywhere on a projection's plane.
 func NorthIsUp(projection Projection) bool {
-	switch projection.(type) {
+	switch projection := projection.(type) {
 	case Equirectangular, *Equirectangular:
 		return true
+	case *Mixed:
+		return projection.share == 0
 	default:
 		return false
 	}

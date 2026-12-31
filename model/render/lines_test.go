@@ -114,6 +114,8 @@ func TestSightHoldsWhatIsShown(t *testing.T) {
 	globe := render.Globe(sphere.FromLatLon(-20, 100), math.Pi/2, 512)
 	globe.Scale *= 4
 	globe.X, globe.Y = 0.3, 0.2
+	// The flat map has nothing to show this far beyond the image when it has only just left the equirectangular.
+	flat := render.Flat(1, 0.5, flatScale(512, 256, 0.97), 512, 256)
 	for _, tc := range []struct {
 		view *render.View
 		name string
@@ -122,6 +124,7 @@ func TestSightHoldsWhatIsShown(t *testing.T) {
 		{name: "a region off the middle of its map", view: &region},
 		{name: "part of the world", view: &part},
 		{name: "part of a globe", view: &globe},
+		{name: "part of the flat map", view: &flat},
 		{name: "the world", view: &world, all: true},
 	} {
 		sight := render.Sight(tc.view, reach)

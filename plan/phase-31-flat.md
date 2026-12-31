@@ -1,6 +1,6 @@
 # Phase 31: a flat map that is true to shape wherever it is zoomed in
 
-Status: not started
+Status: in progress
 
 Goal: the flat map of the world's tab shows the whole world when it is zoomed out, as now, and what is at the middle
 of the view in its true shape when it is zoomed in, at any latitude, with no jump on the way from the one to the
@@ -61,10 +61,14 @@ and a continent, each drawn each way, and the handover at several zooms.
      straight up all over it and both directions are direct, but land away from that latitude is drawn too wide or
      too narrow: a continent of 6,000 km about 60° would be ten times too wide at its northern edge.
 
+Rich chose the first on 2026-12-31, from pictures of the world "demo": a region at 65° north, a continent about 42°
+north and one that lies over the north pole, each drawn the three ways, and the handover at seven zooms. He was also
+asked where the handover is to run, and took it as the prototype had it: see the notes.
+
 ## Tasks
 
-- [ ] A prototype and its pictures, and Rich's choice recorded here.
-- [ ] `model/render`: the projection, forward and inverse, with its extent, its north and where it is cut.
+- [x] A prototype and its pictures, and Rich's choice recorded here.
+- [x] `model/render`: the projection, forward and inverse, with its extent, its north and where it is cut.
 - [ ] `ux`: the viewport drags, zooms, fits and reveals with a projection that follows the view, and the flat map
       of the world has a compass once north leans.
 - [ ] Times of the base layer and the overlays at a share of 0, of a half and of 1, against the equirectangular and
@@ -82,4 +86,53 @@ and a continent, each drawn each way, and the handover at several zooms.
 
 ## Notes and deviations
 
-None yet.
+- The first two tasks are one commit. The prototype is the projection, and only its pictures and the scans below
+  were thrown away.
+- The two projections are mixed on the sphere, as hoped: `Mixed.Inverse` takes the point that each has at a position
+  and returns the point in the direction of their weighted mean. That is direct, so the base layer costs little
+  more than the equirectangular's. `Forward` is found by steps.
+- The plane has the middle of the view at its origin, as Lambert's has, and not at the equirectangular's own
+  position for it. A view of the flat map is then a projection about its middle with `X` and `Y` of 0, and
+  `render.Flat` makes one from a longitude, a latitude, a scale and the size of the image. At a share of 0 the
+  pixels are those of the equirectangular to the bit, and at 1 those of Lambert's about the middle.
+- The handover runs by how much of the world a view shows, not by its zoom, which means nothing without the shape of
+  the window. The map is equirectangular while a view shows half of the way around the world (π of longitude) or
+  1.8 radians of latitude, or more. It is Lambert's once a view shows 60% of both or less, and the share between
+  follows a smooth step of the logarithm. In a window of three by two that is from 2.3 to 3.9 times the size at
+  which the whole world fits. Rich took this as prototyped. A slower handover, ending when a view shows a quarter of
+  the way around, was the other choice.
+- It cannot start sooner. More than a quarter of the way around from the middle, the equirectangular's share runs
+  the other way near a pole than Lambert's, and the map folds there: some of the world is shown twice.
+- Between the two, the map uses only a part of the plane: 5% more each way than the largest view that the handover
+  allows. Further out a point of the sphere can fall at a second position, and Lambert's has no point at all for a
+  position 2 from the middle. `Inverse` shows nothing outside that part and `Forward` reports a point that falls
+  outside it as not shown. No view that `Flat` returns reaches it.
+- How far a view can be moved changes with the share, so that nothing jumps. At 0 the view is kept within the
+  equirectangular, as now. Side to side, it may cross the date line by the share of half its width, and at 1 it goes
+  all the way around. Toward a pole, the equirectangular's share is the wrong way round past the pole, and folds the
+  map once it outweighs Lambert's: where the map is as wide as it may be, that is about the square of the share over
+  what is left of 1, in radians past the pole. A view may reach a third of that past a pole, and no further than
+  puts the pole at its middle. Above a share of about a half that is no limit at all.
+- The scans that showed this were thrown away with the prototype. They took 126 shapes of view, each at the limit of
+  where it may be moved and at ten latitudes short of it, at shares from 0.001 to 0.999: no fold, and every one of
+  82,533 positions of each found again by `Forward`. `TestFlatShowsEachPointOnce` keeps a smaller scan of the same
+  kind.
+- `Forward` starts between where the two projections have the point and takes the step that would bring it there
+  if the map were straight, halved while it does not bring it nearer. Near a pole at a low share the guess can be
+  too far off, and near the edge of the part that is used the steps can find the second position. The point is then
+  followed from where Lambert's has it, as the share falls from 1 to the one wanted. A point costs about 180 ns that
+  way.
+- Two things keep the overlays near the equirectangular's time. A spotter looks for each point from where the last
+  one fell, if that is near, which takes two or three steps. And a grid over the plane of Lambert's marks where the
+  points that the map shows can fall, so that a point outside what a view can show is ruled out at once. Without
+  the grid such a point was followed all the way, and a picture at a low share took 2.7 times as long as the
+  equirectangular's.
+- A view's sight goes by positions around the image, and a little way outside it. Just past the start of the
+  handover those are outside the part of the plane that is used, which made the sight the whole sphere and left
+  nothing out. They are now brought in to the edge of that part.
+- With the prototype, in an image of 3,600 by 2,800 pixels of the world and its four continents, the base layer took
+  between 1.05 and 1.15 times as long as the equirectangular's and the picture with its overlays between 1.17 and
+  1.23 times. The times that count are those of the fourth task.
+- Halfway through the handover, the map of a large continent that fills the view is still partly equirectangular:
+  a continent of 9,700 km across is 3% of the way to Lambert's when it fits a window of three by two, and one of
+  7,600 km over the pole is 60% of the way.

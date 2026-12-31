@@ -47,6 +47,9 @@ const (
 	// lineSlack is how far, in pixels, a pen may move a line to draw a curve of it straight, and as far again to leave
 	// out a point of it.
 	lineSlack = lineFlatness / 2
+	// spotNear is how near to the last spot that was shown, in radians, a point has to be for its own to be looked
+	// for from there.
+	spotNear = 0.1
 )
 
 var (
@@ -185,6 +188,10 @@ type spotter struct {
 	view       *View
 	halfWidth  float64
 	halfHeight float64
+	// mixed is the view's projection if that finds where a point falls by steps, which are fewer from where a point
+	// near it falls, and last is then the last spot that was shown.
+	mixed *Mixed
+	last  spot
 	// seen is what sight last returned, for the reach that is seenReach, once sighted is true.
 	seen      sphere.Cap
 	seenReach float32
@@ -193,7 +200,11 @@ type spotter struct {
 
 func newSpotter(view *View) spotter {
 	halfWidth, halfHeight := view.Projection.Extent()
-	return spotter{view: view, halfWidth: halfWidth, halfHeight: halfHeight}
+	s := spotter{view: view, halfWidth: halfWidth, halfHeight: halfHeight}
+	if mixed, ok := view.Projection.(*Mixed); ok && mixed.share > 0 && mixed.share < 1 {
+		s.mixed = mixed
+	}
+	return s
 }
 
 // between returns the spot of the point of the sphere midway between two others.
@@ -202,12 +213,24 @@ func (s *spotter) between(a, b spot) spot {
 }
 
 func (s *spotter) spot(p sphere.Vec3) spot {
-	x, y, ok := s.view.Projection.Forward(p)
+	var x, y float64
+	var ok bool
+	if s.mixed == nil {
+		x, y, ok = s.view.Projection.Forward(p)
+	} else if apart := p.Sub(s.last.p); s.last.shown && apart.Dot(apart) < spotNear*spotNear {
+		x, y, ok = s.mixed.ForwardFrom(p, s.last.x, s.last.y)
+	} else {
+		x, y, ok = s.mixed.Forward(p)
+	}
 	if !ok {
 		return spot{p: p}
 	}
 	px, py := s.view.Pixel(x, y)
-	return spot{p: p, x: x, y: y, at: geom.NewPoint(float32(px), float32(py)), shown: true}
+	found := spot{p: p, x: x, y: y, at: geom.NewPoint(float32(px), float32(py)), shown: true}
+	if s.mixed != nil {
+		s.last = found
+	}
+	return found
 }
 
 // joined reports whether a line can be drawn straight from one spot to another. It cannot when either is not shown,
@@ -221,9 +244,20 @@ func (s *spotter) joined(a, b spot) bool {
 func (s *spotter) inReach(from spot, radians float64) bool {
 	// Along such a line, the other projections cover no more of the plane than the longitude or latitude covered.
 	reach := radians
-	if _, ok := s.view.Projection.(*Lambert); ok {
-		// The map is stretched by at most one over the cosine of half the angle from its center. That cosine falls by
-		// no more than half the angle moved.
+	stretched := false
+	switch projection := s.view.Projection.(type) {
+	case *Lambert:
+		stretched = true
+	case *Mixed:
+		if projection.share > 0 && projection.share < 1 {
+			// Between the equirectangular and Lambert's, a map has no such limit near a pole.
+			return true
+		}
+		stretched = projection.share == 1
+	}
+	if stretched {
+		// Lambert's map is stretched by at most one over the cosine of half the angle from its center. That cosine
+		// falls by no more than half the angle moved.
 		least := math.Sqrt(max(1-(from.x*from.x+from.y*from.y)/4, 0)) - radians/2
 		if least <= 0 {
 			return true

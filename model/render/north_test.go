@@ -18,9 +18,10 @@ import (
 	"github.com/richardwilkes/toolbox/v3/check"
 )
 
-// TestNorthAt checks which way a view has north lie: straight up on a flat map of the world and at the middle of any
-// other map as it starts, toward the north pole and away from the south pole at the middle of a globe however it is
-// turned, in no direction at a pole, and toward the middle meridian of a flat map of a continent to either side of it.
+// TestNorthAt checks which way a view has north lie: straight up on a flat map of the world that is zoomed out and at
+// the middle of any other map as it starts, toward the north pole and away from the south pole at the middle of a globe
+// however it is turned, in no direction at a pole, and toward the middle meridian to either side of it on a flat map of
+// a continent and on one of the world that is zoomed in.
 func TestNorthAt(t *testing.T) {
 	const size = 500
 	// turned returns a globe that faces somewhere at a latitude, turned so that north is not straight up there.
@@ -54,6 +55,13 @@ func TestNorthAt(t *testing.T) {
 		up   bool
 	}{
 		{name: "flat world", view: render.Fit(render.Equirectangular{}, 800, 400), px: 100, py: 50, up: true},
+		{name: "flat map zoomed out", view: render.Flat(0, 0, flatScale(800, 400, 2), 800, 400), px: 100, py: 50, up: true},
+		{
+			name: "middle of a flat map zoomed in",
+			view: render.Flat(0.3, 0.8, flatScale(size, size, 0.3), size, size),
+			px:   250,
+			py:   250,
+		},
 		{name: "middle of a flat continent", view: render.Frame(sphere.FromLatLon(45, 20), 0.5, size), px: 250, py: 250},
 		{name: "middle of a globe", view: render.Globe(sphere.FromLatLon(40, 100), math.Pi/2, size), px: 250, py: 250},
 		{
@@ -107,12 +115,17 @@ func TestNorthAt(t *testing.T) {
 	}
 
 	c := check.New(t)
-	continent := render.Frame(sphere.FromLatLon(45, 20), 0.5, size)
-	east, ok := continent.NorthAt(450, 250)
-	c.True(ok)
-	c.True(east.Angle < -0.01, "north is %v clockwise of up to the east of the middle", east.Angle)
-	west, ok := continent.NorthAt(50, 250)
-	c.True(ok)
-	c.True(math.Abs(west.Angle+east.Angle) < 1e-9, "north is %v clockwise of up to the west and %v to the east",
-		west.Angle, east.Angle)
+	for name, view := range map[string]render.View{
+		"a continent":               render.Frame(sphere.FromLatLon(45, 20), 0.5, size),
+		"the flat map zoomed in":    render.Flat(0.3, 0.8, flatScale(size, size, 0.3), size, size),
+		"the flat map between them": render.Flat(0.3, 0.8, flatScale(size, size, 0.8), size, size),
+	} {
+		east, ok := view.NorthAt(450, 250)
+		c.True(ok, name)
+		c.True(east.Angle < -0.01, "%s: north is %v clockwise of up to the east of the middle", name, east.Angle)
+		west, ok := view.NorthAt(50, 250)
+		c.True(ok, name)
+		c.True(math.Abs(west.Angle+east.Angle) < 1e-9, "%s: north is %v clockwise of up to the west and %v to the east",
+			name, west.Angle, east.Angle)
+	}
 }

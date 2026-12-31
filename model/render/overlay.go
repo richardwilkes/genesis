@@ -48,8 +48,10 @@ const (
 	// out a point of it.
 	lineSlack = lineFlatness / 2
 	// spotNear is how near to the last spot that was shown, in radians, a point has to be for its own to be looked
-	// for from there.
-	spotNear = 0.1
+	// for from there, and spotWithin how near to where the point falls the spot found that way is to be, in pixels.
+	// The steps that find it close in by about the square of what is left, so it is far nearer than that.
+	spotNear   = 0.1
+	spotWithin = 0.01
 )
 
 var (
@@ -189,9 +191,12 @@ type spotter struct {
 	halfWidth  float64
 	halfHeight float64
 	// mixed is the view's projection if that finds where a point falls by steps, which are fewer from where a point
-	// near it falls, and last is then the last spot that was shown.
-	mixed *Mixed
-	last  spot
+	// near it falls. landed is then true once a point has been shown, last is where the last one fell, and within how
+	// near to where a point falls its spot is to be, in radians.
+	mixed  *Mixed
+	last   landing
+	within float64
+	landed bool
 	// seen is what sight last returned, for the reach that is seenReach, once sighted is true.
 	seen      sphere.Cap
 	seenReach float32
@@ -203,6 +208,7 @@ func newSpotter(view *View) spotter {
 	s := spotter{view: view, halfWidth: halfWidth, halfHeight: halfHeight}
 	if mixed, ok := view.Projection.(*Mixed); ok && mixed.share > 0 && mixed.share < 1 {
 		s.mixed = mixed
+		s.within = max(spotWithin/view.Scale, mixedNear)
 	}
 	return s
 }
@@ -217,20 +223,23 @@ func (s *spotter) spot(p sphere.Vec3) spot {
 	var ok bool
 	if s.mixed == nil {
 		x, y, ok = s.view.Projection.Forward(p)
-	} else if apart := p.Sub(s.last.p); s.last.shown && apart.Dot(apart) < spotNear*spotNear {
-		x, y, ok = s.mixed.ForwardFrom(p, s.last.x, s.last.y)
 	} else {
-		x, y, ok = s.mixed.Forward(p)
+		var to landing
+		if apart := p.Sub(s.last.at); s.landed && apart.Dot(apart) < spotNear*spotNear {
+			to, ok = s.mixed.forwardNear(p, &s.last, s.within)
+		} else {
+			to, ok = s.mixed.forward(p)
+		}
+		if ok {
+			s.last, s.landed = to, true
+			x, y = to.x, to.y
+		}
 	}
 	if !ok {
 		return spot{p: p}
 	}
 	px, py := s.view.Pixel(x, y)
-	found := spot{p: p, x: x, y: y, at: geom.NewPoint(float32(px), float32(py)), shown: true}
-	if s.mixed != nil {
-		s.last = found
-	}
-	return found
+	return spot{p: p, x: x, y: y, at: geom.NewPoint(float32(px), float32(py)), shown: true}
 }
 
 // joined reports whether a line can be drawn straight from one spot to another. It cannot when either is not shown,

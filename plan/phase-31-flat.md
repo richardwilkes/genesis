@@ -71,7 +71,7 @@ asked where the handover is to run, and took it as the prototype had it: see the
 - [x] `model/render`: the projection, forward and inverse, with its extent, its north and where it is cut.
 - [x] `ux`: the viewport drags, zooms, fits and reveals with a projection that follows the view, and the flat map
       of the world has a compass once north leans.
-- [ ] Times of the base layer and the overlays at a share of 0, of a half and of 1, against the equirectangular and
+- [x] Times of the base layer and the overlays at a share of 0, of a half and of 1, against the equirectangular and
       Lambert's, in the views of [phase 26](phase-26-abreast.md).
 - [ ] `plan/design.md`: "Rendering" and "App".
 
@@ -83,6 +83,34 @@ asked where the handover is to run, and took it as the prototype had it: see the
   middle; and that a drag leaves the point that was grabbed under the mouse.
 - A picture at a share between 0 and 1 takes no more than half as long again as one of the equirectangular.
 - Rich has dragged and zoomed the world's flat map from the whole world to a region near a pole.
+
+## What was measured
+
+The views of phase 26 are of a region, and so are all at a share of 1, where the map is Lambert's. The times are
+therefore for the two windows of those views, about the middle of the same region, `c1/r1` of the world "demo" at
+9° south, at the scales that give the three shares. Each is drawn from the world's map and its four continents',
+which is what the world's tab has until [phase 32](phase-32-zoom.md), with the coastline, the rivers, the borders,
+the roads and the cities. The equirectangular and Lambert's are at the same scale about the same point. Times are
+the best of seven, in ms, on Rich's machine.
+
+| Window                 | Share | Base: mix | equirect. | Lambert's | Picture: mix | equirect. | Lambert's |
+| ---------------------- | ----- | --------- | --------- | --------- | ------------ | --------- | --------- |
+| 1,100 square, 1 px/pt  | 0     | 20        | 18        | 21        | 58           | 60        | 61        |
+| 1,100 square, 1 px/pt  | 0.5   | 21        | 19        | 19        | 69           | 56        | 53        |
+| 1,100 square, 1 px/pt  | 1     | 18        | 19        | 16        | 46           | 47        | 46        |
+| 1,800 × 1,400, 2 px/pt | 0     | 112       | 115       | 107       | 211          | 207       | 201       |
+| 1,800 × 1,400, 2 px/pt | 0.5   | 120       | 112       | 109       | 218          | 196       | 186       |
+| 1,800 × 1,400, 2 px/pt | 1     | 101       | 114       | 106       | 172          | 186       | 174       |
+
+- At a share of 0 and of 1 the mix is the other projection, and takes its time. The times differ by what two runs
+  of the same picture do.
+- Halfway, the base layer takes 1.07 times as long as the equirectangular's and the picture from 1.11 to 1.24
+  times, against the half as long again that was allowed. All of what the overlays add is in finding where each
+  point falls.
+- About a region at 65° north, `c3/r5`, the picture halfway took 37 ms in the small window and 175 ms in the large,
+  against 37 and 170 for Lambert's. The equirectangular cannot be moved that far north at that scale.
+- Before the overlays went on from the last point's landing and stopped once near enough for a picture, the small
+  window's picture halfway took 78 ms: 1.42 times the equirectangular's.
 
 ## Notes and deviations
 
@@ -122,17 +150,17 @@ asked where the handover is to run, and took it as the prototype had it: see the
   too far off, and near the edge of the part that is used the steps can find the second position. The point is then
   followed from where Lambert's has it, as the share falls from 1 to the one wanted. A point costs about 180 ns that
   way.
-- Two things keep the overlays near the equirectangular's time. A spotter looks for each point from where the last
-  one fell, if that is near, which takes two or three steps. And a grid over the plane of Lambert's marks where the
-  points that the map shows can fall, so that a point outside what a view can show is ruled out at once. Without
-  the grid such a point was followed all the way, and a picture at a low share took 2.7 times as long as the
-  equirectangular's.
+- Three things keep the overlays near the equirectangular's time. A spotter looks for each point from the landing of
+  the last one, if that is near: where it fell and how the map lies there, which saves working that out again. It
+  stops once a step is shorter than a hundredth of a pixel, after which the point is far nearer than that, since
+  each step leaves about the square of what the last one did. And a grid over the plane of Lambert's marks where
+  the points that the map shows can fall, so that a point outside what a view can show is ruled out at once.
+  Without the grid such a point was followed all the way, and a picture at a low share took 2.7 times as long as
+  the equirectangular's.
 - A view's sight goes by positions around the image, and a little way outside it. Just past the start of the
   handover those are outside the part of the plane that is used, which made the sight the whole sphere and left
   nothing out. They are now brought in to the edge of that part.
-- With the prototype, in an image of 3,600 by 2,800 pixels of the world and its four continents, the base layer took
-  between 1.05 and 1.15 times as long as the equirectangular's and the picture with its overlays between 1.17 and
-  1.23 times. The times that count are those of the fourth task.
+- The test that measured the times was not kept, as before.
 - The viewport keeps the point of the sphere that was grabbed, as it does for a globe, and finds the middle that
   shows it under the mouse. While the map is equirectangular that is a subtraction. After that it is found by steps
   that go by how the point under the mouse moves with the middle, a stretch of the way at a time when the mouse has

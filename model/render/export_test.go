@@ -48,6 +48,18 @@ func Thin(points []geom.Point, slack float32) []geom.Point {
 	return drawn
 }
 
+// ForwardNear returns where a projection between the equirectangular and Lambert's has the point p of the unit sphere
+// fall, found from the given position on the plane as a spotter finds it from the last spot, to within the given
+// number of radians.
+func ForwardNear(m *Mixed, p sphere.Vec3, fromX, fromY, within float64) (x, y float64, ok bool) {
+	from, ok := m.land(m.share, fromX, fromY)
+	if !ok {
+		return 0, 0, false
+	}
+	to, ok := m.forwardNear(p, &from, within)
+	return to.x, to.y, ok
+}
+
 // CapsOf returns the cap of each run of the steps of a line through the given points.
 func CapsOf(points []sphere.Vec3) []sphere.Cap {
 	return capsOf(len(points), func(i int) sphere.Vec3 { return points[i] })

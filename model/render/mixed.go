@@ -159,25 +159,42 @@ func (m *Mixed) Forward(p sphere.Vec3) (x, y float64, ok bool) {
 	case 1:
 		return m.round.Forward(p)
 	}
+	to, ok := m.forward(p)
+	return to.x, to.y, ok
+}
+
+// landing is a position on the plane of a projection between the equirectangular and Lambert's, the point of the unit
+// sphere that falls there, and how that point moves with the position along x and along y.
+type landing struct {
+	x   float64
+	y   float64
+	at  sphere.Vec3
+	byX sphere.Vec3
+	byY sphere.Vec3
+}
+
+// forward returns where the point p of the unit sphere falls, at a share between 0 and 1.
+func (m *Mixed) forward(p sphere.Vec3) (to landing, ok bool) {
 	roundX, roundY, ok := m.round.Forward(p)
 	if !ok || roundX*roundX+roundY*roundY >= mixedRim*mixedRim {
-		return 0, 0, false
+		return to, false
 	}
 	m.showed.Do(m.mark)
 	if m.shows[mixedCell(roundY)]&(1<<mixedCell(roundX)) == 0 {
-		return 0, 0, false
+		return to, false
 	}
 	// The steps start from between where the two projections have the point.
 	flatX, flatY, _ := Equirectangular{}.Forward(p)
 	flatX, flatY = math.Remainder(flatX-m.lon, 2*math.Pi), flatY-m.lat
-	x, y, ok = m.toward(p, m.share, (1-m.share)*flatX+m.share*roundX, (1-m.share)*flatY+m.share*roundY, mixedNear)
-	if ok && m.uses(x, y) {
-		return x, y, true
+	if to, ok = m.land(m.share, (1-m.share)*flatX+m.share*roundX, (1-m.share)*flatY+m.share*roundY); ok {
+		if to, ok = m.toward(p, m.share, &to, mixedNear); ok && m.uses(to.x, to.y) {
+			return to, true
+		}
 	}
 	// Near a pole the guess can be too far off for the steps to find the place, and further out they can find
 	// another place that the point falls at. It is then followed from where Lambert's has it, as the share falls from
 	// 1, for as long as that keeps near the part of the plane that is used.
-	x, y = roundX, roundY
+	x, y := roundX, roundY
 	share, fall := 1.0, (1-m.share)/2
 	for range mixedFalls {
 		if math.Abs(x) > mixedAstray*mixedHalfWidth || math.Abs(y) > mixedAstray*mixedHalfHeight ||
@@ -189,29 +206,29 @@ func (m *Mixed) Forward(p sphere.Vec3) (x, y float64, ok bool) {
 		if next == m.share {
 			within = mixedNear
 		}
-		nextX, nextY, found := m.toward(p, next, x, y, within)
+		if to, ok = m.land(next, x, y); ok {
+			to, ok = m.toward(p, next, &to, within)
+		}
 		switch {
-		case !found:
+		case !ok:
 			fall /= 2
 		case next == m.share:
-			return nextX, nextY, m.uses(nextX, nextY)
+			return to, m.uses(to.x, to.y)
 		default:
-			x, y, share = nextX, nextY, next
+			x, y, share = to.x, to.y, next
 			fall *= 2
 		}
 	}
-	return 0, 0, false
+	return to, false
 }
 
-// ForwardFrom returns what Forward does, and finds it sooner if the point is near one that falls at the given
-// position.
-func (m *Mixed) ForwardFrom(p sphere.Vec3, fromX, fromY float64) (x, y float64, ok bool) {
-	if m.share > 0 && m.share < 1 {
-		if x, y, ok = m.toward(p, m.share, fromX, fromY, mixedNear); ok && m.uses(x, y) {
-			return x, y, true
-		}
+// forwardNear returns what forward does, and finds it sooner if p is near the point of another landing. The place is
+// found to within about the given number of radians, which is to be mixedNear or more.
+func (m *Mixed) forwardNear(p sphere.Vec3, from *landing, within float64) (to landing, ok bool) {
+	if to, ok = m.toward(p, m.share, from, within); ok && m.uses(to.x, to.y) {
+		return to, true
 	}
-	return m.Forward(p)
+	return m.forward(p)
 }
 
 // uses reports whether a position is within the part of the plane that the projection uses at a share between 0 and
@@ -221,25 +238,21 @@ func (m *Mixed) uses(x, y float64) bool {
 }
 
 // toward returns where on the plane the point p of the unit sphere falls at a share between 0 and 1, by steps from a
-// position near it that end with one shorter than the given number of radians. ok is false if the steps do not find
+// landing near it that end with one shorter than the given number of radians. ok is false if the steps do not find
 // it.
-func (m *Mixed) toward(p sphere.Vec3, share, fromX, fromY, within float64) (x, y float64, ok bool) {
-	x, y = fromX, fromY
-	at, byX, byY, found := m.at(share, x, y)
-	if !found {
-		return 0, 0, false
-	}
-	off := p.Sub(at)
+func (m *Mixed) toward(p sphere.Vec3, share float64, from *landing, within float64) (to landing, ok bool) {
+	to = *from
+	off := p.Sub(to.at)
 	miss := off.Dot(off)
 	for range mixedSteps {
 		// The step that brings the point at the position nearest to p, were the plane to map onto the sphere the same
 		// way all around the position.
-		xx, xy, yy := byX.Dot(byX), byX.Dot(byY), byY.Dot(byY)
+		xx, xy, yy := to.byX.Dot(to.byX), to.byX.Dot(to.byY), to.byY.Dot(to.byY)
 		det := xx*yy - xy*xy
 		if det < 1e-300 {
-			return 0, 0, false
+			return to, false
 		}
-		offX, offY := byX.Dot(off), byY.Dot(off)
+		offX, offY := to.byX.Dot(off), to.byY.Dot(off)
 		stepX, stepY := (yy*offX-xy*offY)/det, (xx*offY-xy*offX)/det
 		long := math.Hypot(stepX, stepY)
 		if long > mixedStride {
@@ -250,18 +263,15 @@ func (m *Mixed) toward(p sphere.Vec3, share, fromX, fromY, within float64) (x, y
 		// Where the plane is folded onto the sphere, a whole step may lead to the other side of the fold, so a step is
 		// halved until it brings the point nearer.
 		for halvings := 0; ; halvings++ {
-			next, nextByX, nextByY, shown := m.at(share, x+stepX, y+stepY)
-			if shown {
-				nextOff := p.Sub(next)
+			if next, found := m.land(share, to.x+stepX, to.y+stepY); found {
+				nextOff := p.Sub(next.at)
 				if nextMiss := nextOff.Dot(nextOff); nextMiss < miss || long < within {
-					x += stepX
-					y += stepY
-					at, byX, byY, off, miss = next, nextByX, nextByY, nextOff, nextMiss
+					to, off, miss = next, nextOff, nextMiss
 					break
 				}
 			}
 			if halvings == mixedHalvings {
-				return 0, 0, false
+				return to, false
 			}
 			stepX /= 2
 			stepY /= 2
@@ -270,10 +280,11 @@ func (m *Mixed) toward(p sphere.Vec3, share, fromX, fromY, within float64) (x, y
 		if long < within {
 			// The steps also end where the point is as near as it gets without being there. And the side of a fold
 			// that is the wrong way round is not the one that a view shows.
-			return x, y, miss < mixedMiss*mixedMiss*(within/mixedNear)*(within/mixedNear) && byX.Cross(byY).Dot(at) > 0
+			most := mixedMiss * within / mixedNear
+			return to, miss < most*most && to.byX.Cross(to.byY).Dot(to.at) > 0
 		}
 	}
-	return 0, 0, false
+	return to, false
 }
 
 // Inverse implements Projection.
@@ -307,12 +318,13 @@ func (m *Mixed) Inverse(x, y float64) (p sphere.Vec3, ok bool) {
 	return p.Scale(1 / length), true
 }
 
-// at returns the point of the unit sphere that falls at a position on the plane at a share between 0 and 1, and how
-// the point moves with the position along x and along y.
-func (m *Mixed) at(share, x, y float64) (p, byX, byY sphere.Vec3, ok bool) {
+// land returns the landing at a position on the plane, at a share between 0 and 1. ok is false if the position is
+// further from the middle than the steps that Forward takes may go, or the two projections have points on opposite
+// sides of the sphere there.
+func (m *Mixed) land(share, x, y float64) (to landing, ok bool) {
 	rr := x*x + y*y
 	if rr >= mixedRim*mixedRim {
-		return p, byX, byY, false
+		return to, false
 	}
 	sinLat, cosLat := math.Sincos(m.lat + y)
 	sinLon, cosLon := math.Sincos(m.lon + x)
@@ -327,12 +339,16 @@ func (m *Mixed) at(share, x, y float64) (p, byX, byY sphere.Vec3, ok bool) {
 		Add(l.east.Scale(-x * y / (4 * k)).Add(l.north.Scale(k - y*y/(4*k))).Add(l.center.Scale(-y)).Scale(share))
 	length := q.Length()
 	if length < mixedLeast {
-		return p, byX, byY, false
+		return to, false
 	}
-	p = q.Scale(1 / length)
-	byX = qx.Sub(p.Scale(p.Dot(qx))).Scale(1 / length)
-	byY = qy.Sub(p.Scale(p.Dot(qy))).Scale(1 / length)
-	return p, byX, byY, true
+	at := q.Scale(1 / length)
+	return landing{
+		x:   x,
+		y:   y,
+		at:  at,
+		byX: qx.Sub(at.Scale(at.Dot(qx))).Scale(1 / length),
+		byY: qy.Sub(at.Scale(at.Dot(qy))).Scale(1 / length),
+	}, true
 }
 
 // Extent implements Projection. At a share of 0 it is the size of the equirectangular, which is not centered on the

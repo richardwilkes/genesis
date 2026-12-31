@@ -58,15 +58,20 @@ func TestFlatShowsEachPointOnce(t *testing.T) {
 							if at(x+nudge, y).Sub(p).Cross(at(x, y+nudge).Sub(p)).Dot(p) <= 0 {
 								t.Fatalf("share %v about %v, %v: the map is folded at %v, %v", mixed.Share(), lon, lat, x, y)
 							}
-							for _, from := range []string{"afresh", "near"} {
-								gotX, gotY, found := mixed.Forward(p)
-								if from == "near" {
-									gotX, gotY, found = mixed.ForwardFrom(p, x+0.02, y-0.01)
-								}
-								if !found || math.Hypot(gotX-x, gotY-y) > 1e-9 {
-									t.Fatalf("share %v about %v, %v: the point at %v, %v is found %s at %v, %v (%v)",
-										mixed.Share(), lon, lat, x, y, from, gotX, gotY, found)
-								}
+							gotX, gotY, found := mixed.Forward(p)
+							if !found || math.Hypot(gotX-x, gotY-y) > 1e-9 {
+								t.Fatalf("share %v about %v, %v: the point at %v, %v is found at %v, %v (%v)", mixed.Share(),
+									lon, lat, x, y, gotX, gotY, found)
+							}
+							if mixed.Share() == 0 || mixed.Share() == 1 {
+								continue
+							}
+							// From near, it is found as nearly as is asked for.
+							const within = 1e-5
+							gotX, gotY, found = render.ForwardNear(mixed, p, x+0.02, y-0.01, within)
+							if !found || math.Hypot(gotX-x, gotY-y) > within {
+								t.Fatalf("share %v about %v, %v: the point at %v, %v is found from near at %v, %v (%v)",
+									mixed.Share(), lon, lat, x, y, gotX, gotY, found)
 							}
 						}
 					}

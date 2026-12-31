@@ -241,10 +241,11 @@ func TestRerollReach(t *testing.T) {
 }
 
 // TestSiblingsAgree checks that the maps of two regions that meet have the same heights wherever both have the detail
-// in full, that each stretch of the continent's rivers near where they meet runs through the same cells in both, and
-// that near where they meet they fill their hollows to the same heights and have their rivers in the same cells. The
-// heights may differ at a hollow by the sea, which a map raises to sea level if it does not find it joined to the
-// sea, and one map may see further than the other.
+// in full, that each stretch of the continent's rivers near where they meet runs through the same cells in both and
+// carries the same there, from what the continent's map has leaving the cell that it starts from to no more than it
+// has leaving the next, and that near where they meet they fill their hollows to the same heights and have their
+// rivers in the same cells. The heights may differ at a hollow by the sea, which a map
+// raises to sea level if it does not find it joined to the sea, and one map may see further than the other.
 func TestSiblingsAgree(t *testing.T) {
 	c := check.New(t)
 	s := smallWorld("hydrology")
@@ -288,19 +289,20 @@ func TestSiblingsAgree(t *testing.T) {
 		}
 		return whole
 	}
-	// course returns the IDs of the cells that the water of one of the continent's cells runs through to the next.
-	course := func(m *Map, from, to int32) []uint64 {
-		var ids []uint64
+	// course returns the IDs of the cells that the water of one of the continent's cells runs through to the next, and
+	// what each of them before the last carries.
+	course := func(m *Map, from, to int32) (ids []uint64, flows []float64) {
 		end := m.Mesh.Carried(to)
 		for at := m.Mesh.Carried(from); at != None && len(ids) < len(m.Mesh.Pos); at = m.Downhill[at] {
 			ids = append(ids, m.Mesh.IDs[at])
 			if at == end {
-				return ids
+				return ids, flows
 			}
+			flows = append(flows, m.Flow[at])
 		}
-		return nil
+		return nil, nil
 	}
-	heights, hollows, stretches := 0, 0, 0
+	heights, hollows, stretches, gaining := 0, 0, 0, 0
 	filled, running, raised, apart := 0, 0, 0, 0
 	for _, pair := range pairs {
 		var rough, wet [2]*Map
@@ -366,11 +368,22 @@ func TestSiblingsAgree(t *testing.T) {
 		for r := range continent.Rivers {
 			along := continent.Rivers[r].Cells
 			for k := range len(along) - 1 {
-				if near(along[k]) && near(along[k+1]) {
-					stretches++
-					one := course(wet[0], along[k], along[k+1])
-					c.True(one != nil, "the map of %s has no course from cell %d of the continent", paths[pair[0]], along[k])
-					c.Equal(one, course(wet[1], along[k], along[k+1]), "the course from cell %d of the continent", along[k])
+				if !near(along[k]) || !near(along[k+1]) {
+					continue
+				}
+				stretches++
+				one, flows := course(wet[0], along[k], along[k+1])
+				if one == nil {
+					t.Fatalf("the map of %s has no course from cell %d of the continent", paths[pair[0]], along[k])
+				}
+				other, flowsOther := course(wet[1], along[k], along[k+1])
+				c.Equal(one, other, "the course from cell %d of the continent", along[k])
+				c.Equal(continent.Flow[along[k]], flows[0], "what the course from cell %d of the continent starts with", along[k])
+				c.Equal(flows, flowsOther, "what the course from cell %d of the continent carries", along[k])
+				last := flows[len(flows)-1]
+				c.True(last <= continent.Flow[along[k+1]], "the course from cell %d of the continent ends with %v", along[k], last)
+				if last > flows[0] {
+					gaining++
 				}
 			}
 		}
@@ -378,6 +391,8 @@ func TestSiblingsAgree(t *testing.T) {
 	c.True(heights > 1000, "only %d cells are in both of two maps", heights)
 	c.True(1000*hollows < heights, "%d of %d cells are in a hollow by the sea in one map only", hollows, heights)
 	c.True(stretches > 0, "no stretch of a river is near both of two regions")
+	c.True(2*gaining > stretches, "%d of %d stretches of a river carry more where they end than where they start", gaining,
+		stretches)
 	c.True(filled > 1000 && running > 100, "%d cells are near where two regions meet, %d of them with a river", filled,
 		running)
 	c.True(2000*raised < filled, "%d of %d cells near where two regions meet are filled to another height", raised, filled)
@@ -454,8 +469,9 @@ func TestPinnedHydrology(t *testing.T) {
 			m := generateNodeThrough(t, smallWorld("hydrology"), path, "hydrology")
 			parent := m.Parent
 			mesh := m.Mesh
+			how := pinnings[path.Level()]
 			// A course that the parent settles runs whatever it carries, so no flow is too small for a river here.
-			checkDrainage(t, m, 0)
+			checkDrainage(t, m, 0, how.carry)
 			checkSea(t, m)
 
 			// within reports whether all of the given cells of the parent are whole in the map.
@@ -468,8 +484,9 @@ func TestPinnedHydrology(t *testing.T) {
 				return true
 			}
 
-			// Each of the parent's lakes is where the parent has it, at the same level, and spills if it does there.
-			lakes := 0
+			// Each of the parent's lakes is where the parent has it, at the same level, and spills if it does there:
+			// as much as it does there, where the map's courses carry what the parent's map has.
+			lakes, spilling := 0, 0
 			for k := range parent.Lakes {
 				from := &parent.Lakes[k]
 				if !within(from.Cells) {
@@ -483,12 +500,17 @@ func TestPinnedHydrology(t *testing.T) {
 				lake := &m.Lakes[i]
 				c.Equal(from.Level, lake.Level)
 				c.Equal(from.Outlet == None, lake.Outlet == None, "lake %d", k)
+				if how.carry && lake.Outlet != None {
+					spilling++
+					c.Equal(parent.Flow[from.Outlet], m.Flow[lake.Outlet], "what lake %d spills", k)
+				}
 				c.True(len(lake.Cells) > len(from.Cells), "lake %d has %d cells", k, len(lake.Cells))
 				for _, cell := range from.Cells {
 					c.Equal(int32(i), m.Lake[mesh.Carried(cell)], "cell %d of lake %d", cell, k)
 				}
 			}
 			c.True(lakes > 0, "none of the parent's lakes is on the map")
+			c.True(spilling > 0 || !how.carry, "none of the parent's lakes that are on the map spills")
 
 			// Each of the parent's rivers is one river here, which runs through the same cells of the parent at the
 			// heights they have there. A river that drains a lake starts where the lake's finer shore puts its outlet.
@@ -539,7 +561,8 @@ func TestPinnedHydrology(t *testing.T) {
 			// Where the map keeps the way on from one of the parent's cells, it is for the parent's map to say whether
 			// a river runs there, by what it has leaving the cell, so that the maps of siblings have the same rivers.
 			// A river that the parent's map does not have therefore starts at such a cell if it carries too little.
-			how := pinnings[path.Level()]
+			// One that the map finds for itself may carry too little where it ends, if it has joined a way that
+			// carries what the parent's map has there.
 			least := how.rivers
 			drained := landDrained(parent)
 			enough := func(cell int32) bool {
@@ -551,7 +574,7 @@ func TestPinnedHydrology(t *testing.T) {
 				for _, cell := range river.Cells {
 					running[cell] = true
 				}
-				if head := river.Cells[0]; river.Parent == None && river.Flow < least.flow &&
+				if head := river.Cells[0]; river.Parent == None && max(river.Flow, m.Flow[head]) < least.flow &&
 					(int(head) >= len(mesh.Source) || !enough(mesh.Source[head])) {
 					t.Fatalf("river %d carries only %v", i, river.Flow)
 				}

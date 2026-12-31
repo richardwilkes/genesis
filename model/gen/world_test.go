@@ -73,8 +73,9 @@ func averageOver(t *testing.T, m *Map, value func(cell int) float64, match func(
 }
 
 // checkDrainage fails the test unless the map's water runs downhill to the sea or a lake without any of it going
-// missing, and its lakes and rivers agree with that. No river may carry less than leastFlow.
-func checkDrainage(t *testing.T, m *Map, leastFlow float64) {
+// missing, and its lakes and rivers agree with that. No river may carry less than leastFlow. Where carried is set,
+// the map's courses carry what its parent's map has and not what the map gathers, so water may go missing.
+func checkDrainage(t *testing.T, m *Map, leastFlow float64, carried bool) {
 	t.Helper()
 	mesh := m.Mesh
 	count := int32(len(mesh.Pos))
@@ -100,7 +101,7 @@ func checkDrainage(t *testing.T, m *Map, leastFlow float64) {
 			}
 		case down == None || !dry(down):
 			accounted += m.Flow[i]
-		case m.Flow[down] < m.Flow[i]:
+		case m.Flow[down] < m.Flow[i] && !carried:
 			t.Fatalf("cell %d carries %v but cell %d below it only %v", i, m.Flow[i], down, m.Flow[down])
 		}
 		steps := int32(0)
@@ -118,7 +119,7 @@ func checkDrainage(t *testing.T, m *Map, leastFlow float64) {
 			accounted += inflow.Flow
 		}
 	}
-	if math.Abs(accounted-runoff) > 1e-9*runoff {
+	if !carried && math.Abs(accounted-runoff) > 1e-9*runoff {
 		t.Errorf("%v runs off the land but %v reaches the sea, a lake or a dry hollow", runoff, accounted)
 	}
 
@@ -508,7 +509,7 @@ func TestPrecipitation(t *testing.T) {
 
 func TestHydrology(t *testing.T) {
 	m := generateThrough(t, smallWorld("hydrology"), "hydrology")
-	checkDrainage(t, m, riverFlow)
+	checkDrainage(t, m, riverFlow, false)
 	if len(m.Rivers) == 0 {
 		t.Error("the world has no rivers")
 	}
@@ -562,7 +563,7 @@ func TestLakes(t *testing.T) {
 				}
 			}
 			c.NoError(hydrology(&StageCtx{Context: t.Context(), Map: m}))
-			checkDrainage(t, m, riverFlow)
+			checkDrainage(t, m, riverFlow, false)
 			checkWarmth(t, m)
 			if tc.lake == 0 {
 				c.Equal(0, len(m.Lakes))
@@ -593,7 +594,7 @@ func TestStreamsMeet(t *testing.T) {
 		}
 		return 200 + 2000*(p.Z+0.5)
 	})
-	checkDrainage(t, m, riverFlow)
+	checkDrainage(t, m, riverFlow, false)
 	// A stream is a cell that drains as much land as four cells have.
 	drained := landDrained(m)
 	least := 4 * 4 * math.Pi / float64(len(drained))

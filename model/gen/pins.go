@@ -57,6 +57,9 @@ type pins struct {
 	// runs holds whether each cell of a course has a river in it, which it does if the parent's map has a river
 	// there or has as much leaving the cell that the course starts from as makes a river on this map.
 	runs []bool
+	// carried holds what each cell of a course carries, in cubic meters a second, where that is taken from the
+	// parent's map, and is nil where it is not.
+	carried []float64
 	// entry holds, for each cell outside the parent's lakes where water from beyond the edge enters the map, what the
 	// parent's map has running there.
 	entry map[int32]entry
@@ -109,6 +112,21 @@ func pin(ctx *StageCtx, how pinning) *pins {
 		runs:  make([]bool, count),
 		bays:  make(map[int32][]int32),
 		entry: make(map[int32]entry),
+	}
+	// arriving holds what the parent's map has reaching each of its cells from the cells above it, and above how many
+	// of those there are.
+	var arriving []float64
+	var above []int32
+	if how.carry {
+		p.carried = make([]float64, count)
+		arriving = make([]float64, len(parent.Flow))
+		above = make([]int32, len(parent.Flow))
+		for i, down := range parent.Downhill {
+			if down != None {
+				arriving[down] += parent.Flow[i]
+				above[down]++
+			}
+		}
 	}
 	lakeOf := make([]int32, count)
 	for i := range count {
@@ -237,6 +255,17 @@ func pin(ctx *StageCtx, how pinning) *pins {
 			}
 		}
 		bottom = max(bottom, 0)
+		// A course that runs all the way to a cell of the parent's dry land gains its share of what that cell adds to
+		// the water that reaches it.
+		var gain float64
+		if p.carried != nil && end == len(path)-1 && parent.Elevation[down] >= 0 && parent.Lake[down] == None {
+			gain = max(parent.Flow[down]-arriving[down], 0)
+			if arriving[down] > 0 {
+				gain *= parent.Flow[source] / arriving[down]
+			} else {
+				gain /= float64(above[down])
+			}
+		}
 		height := m.Elevation[path[start]]
 		for i := start; i < end; i++ {
 			cell := path[i]
@@ -247,6 +276,9 @@ func pin(ctx *StageCtx, how pinning) *pins {
 			p.gate[cell] = path[i+1]
 			p.river[cell] = river
 			p.runs[cell] = runs
+			if p.carried != nil {
+				p.carried[cell] = parent.Flow[source] + gain*float64(i-start)/float64(end-start)
+			}
 			if river != None && (i+1 < end || (carriesOn && end == len(path)-1)) {
 				p.trunk[path[i+1]] = cell
 			}
@@ -510,6 +542,14 @@ func (p *pins) trim(m *Map, cell int32, drained []float64) {
 	area := min(max(drained[cell]-most.area, 0), inflow.Area)
 	inflow.Area -= area
 	drained[cell] -= area
+}
+
+// carry gives a cell of a course what the parent's map has the course carry there, in place of what the map itself
+// has gathered, if that is what a course carries.
+func (p *pins) carry(m *Map, cell int32) {
+	if p.carried != nil && p.gate[cell] >= 0 {
+		m.Flow[cell] = p.carried[cell]
+	}
 }
 
 // place tells a flood about the lakes and the sinks: it makes each lake a basin, returning the cells they spill from,

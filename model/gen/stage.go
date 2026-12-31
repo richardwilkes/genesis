@@ -228,13 +228,19 @@ type pinning struct {
 	// the cell of the parent's that a cell at the edge is nearest to, or to one beside that. The rest then drains
 	// to what the map shows, so it is only for a map that keeps every course.
 	edge bool
+	// carry is whether what a course carries is taken from the parent's map, whatever the map itself gathers along
+	// it: what leaves the cell that the course starts from there, and more by the end of the course by its share of
+	// what the cell that it ends at adds to the water that reaches it. A river is then as large in the maps of
+	// siblings where they overlap as it is in the parent's.
+	carry bool
 }
 
-// A region keeps the way on from every cell of its continent's, and only the land beside its edge drains off it, so
-// that the maps of regions that meet drain alike where they do. Continents meet only at sea.
+// A region keeps the way on from every cell of its continent's, only the land beside its edge drains off it, and
+// what its courses carry is taken from the continent's map, so that the maps of regions that meet drain alike where
+// they do and have rivers of the same size. Continents meet only at sea.
 var pinnings = map[level.Level]pinning{
 	level.Continent: {rivers: riverLimits{flow: 60, basin: 3000}, course: 150},
-	level.Region:    {rivers: riverLimits{flow: 5, basin: 200}, course: 0, edge: true},
+	level.Region:    {rivers: riverLimits{flow: 5, basin: 200}, course: 0, edge: true, carry: true},
 }
 
 // parallel splits the indexes [0, n) into contiguous ranges and calls fn with each range on a goroutine of its own,

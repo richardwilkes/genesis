@@ -210,6 +210,17 @@ func (s *session) cellPoint(view *ux.MapView, cell int) geom.Point {
 	return s.PanelPoint(view, offset)
 }
 
+// shows reports whether a map view shows a point of the unit sphere.
+func (s *session) shows(view *ux.MapView, p sphere.Vec3) bool {
+	s.t.Helper()
+	return onUI(s, func() bool {
+		shown := view.View()
+		x, y, ok := shown.Projection.Forward(p)
+		px, py := shown.Pixel(x, y)
+		return ok && px >= 0 && py >= 0 && px <= float64(shown.Width) && py <= float64(shown.Height)
+	})
+}
+
 // highest returns the highest cell of the continent, and so one that is well clear of the sea.
 func highest(m *gen.Map, continent int) int {
 	best := -1
@@ -551,15 +562,6 @@ func TestSelectingInTheNavigatorShowsWhatIsSelected(t *testing.T) {
 	d, m := s.waitForMap()
 	view := d.MapView()
 	table := onUI(s, ux.Workspace.Navigator.Table)
-	// shows reports whether the map view shows a point of the sphere.
-	shows := func(p sphere.Vec3) bool {
-		return onUI(s, func() bool {
-			shown := view.View()
-			x, y, ok := shown.Projection.Forward(p)
-			px, py := shown.Pixel(x, y)
-			return ok && px >= 0 && py >= 0 && px <= float64(shown.Width) && py <= float64(shown.Height)
-		})
-	}
 	selectRow := func(row int) {
 		frame := onUI(s, func() geom.Rect { return table.CellFrame(row, 0) })
 		s.Click(s.PanelPoint(table, frame.Center()))
@@ -567,7 +569,7 @@ func TestSelectingInTheNavigatorShowsWhatIsSelected(t *testing.T) {
 
 	// Zoomed far in, the map has no room for at least one of the continents.
 	s.True(s.Do(func() { view.Zoom(16) }))
-	at := slices.IndexFunc(m.Continents, func(one gen.Continent) bool { return !shows(one.Center) })
+	at := slices.IndexFunc(m.Continents, func(one gen.Continent) bool { return !s.shows(view, one.Center) })
 	if at < 0 {
 		t.Fatal("the map shows the middle of every continent")
 	}
@@ -582,7 +584,7 @@ func TestSelectingInTheNavigatorShowsWhatIsSelected(t *testing.T) {
 	s.Equal(0, s.highlit(view), "the line was drawn before there was a picture of the new view")
 	release()
 	s.waitForMap()
-	s.True(shows(m.Continents[at].Center), "the continent that was selected is not in view")
+	s.True(s.shows(view, m.Continents[at].Center), "the continent that was selected is not in view")
 	s.True(onUI(s, view.View).Scale < zoomed, "the map still has no room for the continent")
 	s.True(s.highlit(view) > 100, "no line is drawn around the continent")
 	uxtest.Capture(t, s.HeadlessScreen, "selected")
@@ -592,7 +594,7 @@ func TestSelectingInTheNavigatorShowsWhatIsSelected(t *testing.T) {
 	selectRow(0)
 	s.Equal(0, s.highlit(view))
 	other := (at + 1) % len(m.Continents)
-	if !shows(m.Continents[other].Center) {
+	if !s.shows(view, m.Continents[other].Center) {
 		t.Fatal("the map, zoomed out for one continent, does not show the next")
 	}
 	selectRow(1 + other)
@@ -640,11 +642,17 @@ func TestSettlementsAreAddedRemovedAndRenamed(t *testing.T) {
 	regionPath := continentPath.Child(own.Regions[own.Cities[0].Region].ID)
 	s.True(s.Do(func() { world.OpenNode(regionPath) }))
 	tab, shown := s.waitForMap()
-	if len(shown.Settlements) < 4 {
-		t.Fatalf("the region has %d settlements", len(shown.Settlements))
+	// The two are the smallest that the tab shows, since an island of the region may lie beyond what it frames.
+	var small []gen.Settlement
+	for _, one := range slices.Backward(shown.Settlements) {
+		if len(small) < 2 && s.shows(tab.MapView(), shown.Mesh.Pos[one.Cell]) {
+			small = append(small, one)
+		}
 	}
-	here := shown.Settlements[len(shown.Settlements)-1]
-	there := shown.Settlements[len(shown.Settlements)-2]
+	if len(shown.Settlements) < 4 || len(small) < 2 {
+		t.Fatalf("the tab shows %d of the region's %d settlements", len(small), len(shown.Settlements))
+	}
+	here, there := small[0], small[1]
 	find := func(id string) *gen.Settlement {
 		for i := range shown.Settlements {
 			if shown.Settlements[i].ID == id {

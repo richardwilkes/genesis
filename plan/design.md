@@ -214,14 +214,19 @@ backlog.
   way. Water also runs off the edge of a region's map only from the land beside it: from the cells nearest to the
   cell of the continent's that a cell at the edge is nearest to, or to one beside that. What lies further in drains
   to what the map shows, as it does in the map of a neighbor, which has no edge there.
+- What a course carries on a region's map is taken from the continent's map, whatever the region's map gathers
+  along it. A course starts with what the continent's map has leaving the cell that it starts from, and gains along
+  its way a share of what the cell that it ends at adds to the water that reaches it, as large as its share of that
+  water. A lake of the continent's spills what it spills there. A river is therefore as large in the maps of regions
+  that meet as it is in the continent's. A stream that a region's map finds for itself may join a course that
+  carries less than it does.
 - A river counts from 60 m³/s and 3,000 km² drained on a continent's map, and from 5 m³/s and 200 km² on a region's.
   On a course that goes by what the parent's map has leaving the cell that the course starts from, so that the maps
   of siblings have a river in the same cells, and elsewhere by what the map itself gathers. A river runs on down
   whatever it joins.
-- What a map works out for itself may still differ from its neighbor's where they overlap: how much a stream
-  carries, since each map takes the water from beyond its edge as the parent's map has it, a stream that is on no
-  course, a hollow whose way out leads through the outermost ring of one map's halo, and a hollow by the sea, which
-  is sea in the map that finds it joined to the sea and land in one that does not.
+- What a map works out for itself may still differ from its neighbor's where they overlap: a stream that is on no
+  course and what it carries, a hollow whose way out leads through the outermost ring of one map's halo, and a hollow
+  by the sea, which is sea in the map that finds it joined to the sea and land in one that does not.
 - Where a course starts at the edge of a map, on land that the map does not show, the water that the parent's map has
   running there enters the map with it, less what the map itself gathers there, and is recorded as one of the map's
   inflows along with the area it has drained. What is too little there for a course enters where it meets one within the
@@ -400,15 +405,15 @@ Each test pins a stated guarantee:
   rejected.
 - `gen`: the same spec twice gives identical layer hashes, including under a different `GOMAXPROCS`; a golden hash per
   stage for one seed; changing one node's `reroll` leaves unchanged a sibling that lies apart from it, and changes one
-  beside it only near where they meet; the maps of two regions that meet have the same heights and the same courses
-  of the continent's rivers where they overlap, and near where they meet fill their hollows alike and have their
-  rivers in the same cells; a region's stretch of a highway runs through the continent's cells of it outside the
-  region; the ocean share matches
-  `ocean_fraction`; rivers only run downhill and end in sea or lake; every land cell belongs to exactly one continent;
-  an atlas revised for an edit runs only the stages the edit bears on and has the maps that a new atlas generates;
-  a stage that is running when an atlas is revised goes on if the edit does not bear on it; going back to the spec
-  before the last change generates nothing; an atlas counts once the memory that a node's maps share; maps taken
-  from a cache are those that are generated, and only what a change to the spec bears on is generated again.
+  beside it only near where they meet; the maps of two regions that meet have the same heights and the same courses of
+  the continent's rivers where they overlap, which carry the same in both, and near where they meet fill their hollows
+  alike and have their rivers in the same cells; a region's stretch of a highway runs through the continent's cells of
+  it outside the region; the ocean share matches `ocean_fraction`; rivers only run downhill and end in sea or lake;
+  every land cell belongs to exactly one continent; an atlas revised for an edit runs only the stages the edit bears on
+  and has the maps that a new atlas generates; a stage that is running when an atlas is revised goes on if the edit does
+  not bear on it; going back to the spec before the last change generates nothing; an atlas counts once the memory that
+  a node's maps share; maps taken from a cache are those that are generated, and only what a change to the spec bears on
+  is generated again.
 - `render`: projection forward then inverse returns the input; north at the middle of a globe lies along the meridian
   there however the globe is turned, and in no direction at a pole; a scene of two regions' maps is drawn from each
   where its own cells are, and shows nothing of one where the other is drawn; a step of a highway that both

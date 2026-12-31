@@ -106,8 +106,8 @@ func hydrology(ctx *StageCtx) error {
 // they are shallow and with lakes where they are deep, so that every cell has a way down to the sea or to a lake. Then
 // it gathers each cell's runoff down those ways, and takes the largest flows as the rivers. Where fixed is not nil, it
 // holds the water whose place the map's parent has settled, which is left where it is, and says where the map's own
-// rivers run. Where it is nil the map is the world's, whose relief is too coarse to bring its streams together, so a
-// gatherer picks their ways down.
+// rivers run and what a course carries. Where it is nil the map is the world's, whose relief is too coarse to bring
+// its streams together, so a gatherer picks their ways down.
 func drain(ctx *StageCtx, fixed *pins, least riverLimits) error {
 	m := ctx.Map
 	mesh := m.Mesh
@@ -220,6 +220,9 @@ func drain(ctx *StageCtx, fixed *pins, least riverLimits) error {
 		}
 		basin := m.Lake[cell]
 		if basin == None {
+			if fixed != nil {
+				fixed.carry(m, cell)
+			}
 			if gather != nil {
 				m.Downhill[cell] = gather.wayDown(cell)
 			}
@@ -256,7 +259,11 @@ func drain(ctx *StageCtx, fixed *pins, least riverLimits) error {
 		exit := exits[basin]
 		spilled := gathered[basin] - lost[basin]
 		if fixed != nil && basin < len(fixed.lakes) {
-			fixed.lakes[basin].fill(m, max(spilled, 0), reach[basin], drained)
+			lake := &fixed.lakes[basin]
+			lake.fill(m, max(spilled, 0), reach[basin], drained)
+			if lake.outlet != None {
+				fixed.carry(m, lake.outlet)
+			}
 			continue
 		}
 		if spilled > 0 {

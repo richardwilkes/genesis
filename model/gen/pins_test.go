@@ -238,7 +238,7 @@ func TestWaterFromBeyondEdge(t *testing.T) {
 			for {
 				c.NoError(drain(ctx, pin(ctx, how), how.rivers))
 				m := ctx.Map
-				checkDrainage(t, m, 0)
+				checkDrainage(t, m, 0, false)
 				checkWarmth(t, m)
 				cell := m.Mesh.Carried(at)
 				if on := m.Lake[cell]; on != None {
@@ -278,7 +278,7 @@ func TestEdgeDrainsWhatNothingElseDoes(t *testing.T) {
 	if err := drain(ctx, pin(ctx, how), how.rivers); err != nil {
 		t.Fatal(err)
 	}
-	checkDrainage(t, ctx.Map, 0)
+	checkDrainage(t, ctx.Map, 0, false)
 }
 
 // TestLandDrainedAboveDryOutlet checks that the land above a lake that a finer map finds to spill nothing, though its

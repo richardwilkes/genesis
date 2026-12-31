@@ -314,15 +314,19 @@ backlog.
   interpolated, the coastline at the interpolated sea-level contour, and hillshade. Outside a patch it falls back to
   the parent map, so a continent is never drawn in a void, and so do the overlays. A style whose layers a node's map
   lacks, such as the plates, is drawn from the nearest map above it that has them.
-- A picture is drawn from a scene: a map, the maps of any of its siblings that are to be drawn beside it, and the maps
-  above them. Each triangle of the parent's cells is drawn from the map that is nearest to it, going by the steps from
-  the map's own cells to the triangle's three corners, and from the parent's map if none of them has it. The coastline
-  goes by the same triangles, and a stretch of a river by the map that draws the cell it bends around. Each map has
-  all of the roads between its own places and all of its settlements. The stretches of a highway on the maps of two
-  regions go the same way only through the continent's cells that it runs through outside both regions or beside the
-  border of either, so a map has its stretch as far as the first of those cells that another map is nearer to, where
-  that map's stretch takes the highway up. From such a cell that no map has the whole of, the way on is drawn from the
-  map that is nearest to the next.
+- A picture is drawn from a scene: the maps of any of the nodes of a world, and the maps above each of them. The maps of
+  a scene that were refined from the same parent share out the triangles of the parent's cells. Each triangle is drawn
+  from the map that is nearest to it, going by the steps from the map's own cells to the triangle's three corners, and
+  from the parent's map if none of them has it. The parent's map is in turn one of those below the map above it. So a
+  point is looked for in the world's map, then in the map of the continent that draws it there, then in the map of the
+  region that draws it there. A map that is the only one of the scene below its parent is drawn wherever it reaches. A
+  map is left out of a scene that already has another map of its node, or of a node above it, as one made before its
+  parent was last generated would bring. The coastline goes by the same triangles, and a stretch of a river by the map
+  that draws the cell it bends around. Each map has all of the roads between its own places and all of its settlements.
+  The stretches of a highway on the maps of two regions go the same way only through the continent's cells that it runs
+  through outside both regions or beside the border of either, so a map has its stretch as far as the first of those
+  cells that another map is nearer to, where that map's stretch takes the highway up. From such a cell that no map has
+  the whole of, the way on is drawn from the map that is nearest to the next.
 - A pixel that is in the same triangle of the parent's cells as the one before it is looked for in that triangle's
   map alone. A map's coastline is worked out once and kept with it, as chains of steps from triangle to triangle. Of
   the coastline, the rivers and the roads, what is sure to miss the image is left out, and the steps that follow one
@@ -337,10 +341,10 @@ backlog.
   without covering another. What is placed is noted in the squares of the image that it comes into, so that a mark or
   a name is looked at against what is near it alone. A view carries the density of the display it is for, which sizes
   what has no size on the map, such as the letters of a name.
-- The coastline, the rivers, the borders and the roads are worked out for each map of the scene, and for each map
-  above them that is drawn from, on a goroutine of its own, while the base layer is drawn. What each comes to is
-  joined in the order of the maps and not in the order that they are done, so a picture does not depend on which was
-  done first.
+- The coastline, the rivers, the borders and the roads are worked out for each map of the scene, less what the maps
+  below it cover, on a goroutine of its own, while the base layer is drawn. What each comes to is joined in the order
+  of the maps, each after those below it, and not in the order that they are done, so a picture does not depend on
+  which was done first.
 - Styles: biome, elevation, temperature, precipitation, plates.
 - One renderer serves the app and the command line. Off screen it uses `unison.NewImageFromDrawing`, which is CPU-only
   (see `../unison/image.go`), and `Image.ToPNG`. If that turns out to need a running app, it falls back to
@@ -457,8 +461,10 @@ Each test pins a stated guarantee:
   are those that are generated, and only what a change to the spec bears on is generated again.
 - `render`: projection forward then inverse returns the input; north at the middle of a globe lies along the meridian
   there however the globe is turned, and in no direction at a pole; a scene of two regions' maps is drawn from each
-  where its own cells are, and shows nothing of one where the other is drawn; a step of a highway that both
-  have is drawn from one of them; a view shows a part of the sphere that reaches into its image.
+  where its own cells are, and shows nothing of one where the other is drawn; a scene of regions of two continents is
+  drawn from each region's map where that region is, and a point is found in the map that it is drawn from whichever map
+  the point before it was in; a step of a highway that both have is drawn from one of them; a view shows a part of the
+  sphere that reaches into its image.
 
 Model behavior is tested in `model`. `ux` tests start a headless workspace through `ux/uxtest` only where the behavior
 needs the real UI, and never call `t.Parallel`.

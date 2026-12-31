@@ -1,6 +1,6 @@
 # Phase 30: a picture drawn from the maps of more than one parent
 
-Status: in progress
+Status: done
 
 Goal: a picture is drawn from the world's map and from whichever maps of its continents and of their regions are
 given with it, each part from the finest of them that has it, so that the regions of two continents can be drawn in
@@ -126,7 +126,7 @@ at density 2, and shows the regions of either continent that are 48 points acros
 - [x] `ux`: the tabs and the readout make their scenes through it, with nothing changed in what they show.
 - [x] Times before and after, of the four views of [phase 26](phase-26-abreast.md) and of a view across two
       continents with regions of each.
-- [ ] `plan/design.md`: "Rendering".
+- [x] `plan/design.md`: "Rendering" and "Tests".
 
 ## Done when
 
@@ -171,3 +171,14 @@ at density 2, and shows the regions of either continent that are 48 points acros
   itself and the view across two continents added.
 - The pictures of the view across two continents were looked at: the land, the coasts, the roads and the names of
   both sides of the strait are those of the regions' maps, with no seam between the maps of either continent.
+
+## Verification
+
+- `./build.sh -a` passes.
+- The pictures of the four views of phase 26, alone and with their neighbors, were compared byte for byte with those
+  drawn before the change, and are the same.
+- With any one of these put in, a test fails: a finder that does not try the maps below a map that it found the
+  point in by another way, the rivers of only the first maps of a scene drawn, the cities of a region whose map is
+  there kept among those of the second continent, a second map of a node taken into a scene, and nothing hidden by
+  the maps below a map.
+- The times above are of pictures drawn off screen in a test. The app was not run by hand.

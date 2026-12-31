@@ -68,7 +68,7 @@ const (
 )
 
 var (
-	borderColor = unison.ARGB(0.85, 96, 22, 44)
+	borderColor = unison.ARGB(0.85, 118, 44, 168)
 	roadColor   = unison.RGB(104, 58, 30)
 	cityColor   = unison.RGB(30, 26, 26)
 	cityFill    = unison.RGB(250, 246, 236)

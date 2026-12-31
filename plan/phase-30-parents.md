@@ -64,6 +64,37 @@ The order is the order of need. Phases 30 and 31 change nothing that is seen and
 make the world's tab the continuous map while the tabs of continents and regions are still there, and Rich tries
 that before phase 34 takes those tabs away. Phase 35 can follow 33 or 34.
 
+## What was measured
+
+As in [phase 26](phase-26-abreast.md): the region `c1/r1` of the seed "demo" at the usual mesh levels, on 16 cores, a
+picture being the base layer and all five overlays. Each time is of the picture alone and then with the neighbors
+shown, and is the best of seven, in the better of two runs. From one run to the next a time moves by a few
+milliseconds.
+
+| View                             | Neighbors | Before        | After         |
+|----------------------------------|-----------|---------------|---------------|
+| 1100 square, density 1           | 13        | 38 / 71 ms    | 38 / 71 ms    |
+| 1800 by 1400, density 2          | 15        | 58 / 128 ms   | 58 / 127 ms   |
+| The same, zoomed out to a half   | 30        | 78 / 241 ms   | 77 / 243 ms   |
+| The same, zoomed in four times   | 3         | 47 / 49 ms    | 46 / 46 ms    |
+
+A search for the point that a pixel shows, timed by itself on one core over every pixel of a view:
+
+| View                             | Before          | After           |
+|----------------------------------|-----------------|-----------------|
+| The second, alone and with 15    | 76 / 215 ns     | 74 / 210 ns     |
+| The third, with 30               | 434 ns          | 431 ns          |
+| The fourth, alone and with 3     | 59 / 71 ns      | 55 / 68 ns      |
+
+A view across two continents, which could not be drawn before: the regions `c2/r29` and `c4/r22`, which of all the
+regions of different continents lie the nearest to each other, across a strait. It is framed on the two, 1800 by 1400
+at density 2, and shows the regions of either continent that are 48 points across or more.
+
+| View                             | Regions          | The first alone | All of them |
+|----------------------------------|------------------|-----------------|-------------|
+| Framed on the two                | 3 of c2, 2 of c4 | 47 ms           | 64 ms       |
+| The same, zoomed out to a half   | 17 of the two    | 45 ms           | 108 ms      |
+
 ## Approach
 
 - A scene is the world's map, the maps of any of its continents and the maps of any of their regions. The maps that
@@ -93,7 +124,7 @@ that before phase 34 takes those tabs away. Phase 35 can follow 33 or 34.
       triangle worked out group by group.
 - [x] `model/render`: the finder, the base layer and each overlay drawn from such a scene.
 - [x] `ux`: the tabs and the readout make their scenes through it, with nothing changed in what they show.
-- [ ] Times before and after, of the four views of [phase 26](phase-26-abreast.md) and of a view across two
+- [x] Times before and after, of the four views of [phase 26](phase-26-abreast.md) and of a view across two
       continents with regions of each.
 - [ ] `plan/design.md`: "Rendering".
 
@@ -136,3 +167,7 @@ that before phase 34 takes those tabs away. Phase 35 can follow 33 or 34.
 - `Scene.Map` is gone. A scene is not of one map, but a view is: the map of its tab's node, which it gives its
   scene first. `MapView.Map` and the readout take the first of `Scene.Maps`, and nothing else in `ux` changed. A tab
   gives its scene the maps that it gave it before, so no test was added for it.
+- The test that measured the times was not kept, as before. It is the one of phase 26, with the search timed by
+  itself and the view across two continents added.
+- The pictures of the view across two continents were looked at: the land, the coasts, the roads and the names of
+  both sides of the strait are those of the regions' maps, with no seam between the maps of either continent.

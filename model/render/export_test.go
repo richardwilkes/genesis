@@ -60,6 +60,28 @@ func Apart(jobs []func() int) func() []int {
 // Joined returns one path for each index that any of the given parts has a path at.
 var Joined = joined
 
+// Taken returns which of the given rectangles are taken in turn as claims on an image of the given size, by squares of
+// the given side.
+func Taken(width, height int, step float32, boxes ...geom.Rect) []bool {
+	c := newClaims(width, height, step)
+	taken := make([]bool, len(boxes))
+	for i, box := range boxes {
+		taken[i] = c.take(box)
+	}
+	return taken
+}
+
+// Spaced returns which of the given circles, each the place of its middle and then its radius, are added in turn to
+// those that keep a space between them on an image of the given size, with claims by squares of the given side.
+func Spaced(width, height int, step, space float32, circles [][3]float32) []bool {
+	s := spaced{taken: newClaims(width, height, step), space: space}
+	added := make([]bool, len(circles))
+	for i, one := range circles {
+		added[i] = s.add(geom.NewPoint(one[0], one[1]), one[2])
+	}
+	return added
+}
+
 // TraceBorders returns the lines along which the regions of a continent's map meet.
 var TraceBorders = traceBorders
 

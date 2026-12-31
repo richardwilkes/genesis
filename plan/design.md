@@ -318,8 +318,9 @@ backlog.
   A continent's highways are drawn on its own map and, on a region's, beyond the region's own stretch of each.
 - Overlays are drawn as paths on a `*unison.Canvas`: rivers by flux, the coastline, the graticule, the borders of a
   continent's regions as dashed lines, and its cities as marks with their names, largest first, wherever a name fits
-  without covering another. A view carries the density of the display it is for, which sizes what has no size on the
-  map, such as the letters of a name.
+  without covering another. What is placed is noted in the squares of the image that it comes into, so that a mark or
+  a name is looked at against what is near it alone. A view carries the density of the display it is for, which sizes
+  what has no size on the map, such as the letters of a name.
 - The coastline, the rivers, the borders and the roads are worked out for each map of the scene, and for each map
   above them that is drawn from, on a goroutine of its own, while the base layer is drawn. What each comes to is
   joined in the order of the maps and not in the order that they are done, so a picture does not depend on which was

@@ -304,6 +304,54 @@ func TestJoinedKeepsPathsApart(t *testing.T) {
 	}
 }
 
+// TestClaimsKeepRectanglesApart checks that a rectangle is taken unless it intersects one that was taken before it,
+// whichever squares of the image the two come into and whether or not they lie on it.
+func TestClaimsKeepRectanglesApart(t *testing.T) {
+	// The image is 100 by 60 pixels and its squares 16, so some of these have an edge on the edge of a square, and
+	// some lie off the image.
+	sizes := [][2]float32{{3, 3}, {40, 5}, {5, 40}, {300, 300}}
+	left := []float32{-320, -40, -1, 0, 15.5, 16, 31.5, 47, 96, 101, 130}
+	top := []float32{-40, 0, 16, 31, 59, 80}
+	boxes := make([]geom.Rect, 0, len(sizes)*len(left)*len(top))
+	for _, size := range sizes {
+		for _, x := range left {
+			for _, y := range top {
+				boxes = append(boxes, geom.NewRect(x, y, size[0], size[1]))
+			}
+		}
+	}
+	for _, held := range boxes {
+		for _, box := range boxes {
+			if got := render.Taken(100, 60, 16, held, box); !got[0] || got[1] == box.Intersects(held) {
+				t.Fatalf("%v and then %v: taken %v", held, box, got)
+			}
+		}
+	}
+}
+
+// TestSpacedKeepsCirclesApart checks that a circle is left out when one added before it is nearer to it than the space
+// between circles, and only then, whichever squares of the image the two are in, and that a circle left out keeps no
+// other out.
+func TestSpacedKeepsCirclesApart(t *testing.T) {
+	const space = 2
+	// The squares are 32 pixels, so the first circles are beside the edges of squares, on them and clear of them.
+	for _, first := range [][3]float32{{33.5, 40, 1.2}, {30.5, 34, 5.5}, {48, 48, 1.2}, {1, 95, 5.5}} {
+		for _, radius := range []float32{1.2, 5.5} {
+			for dx := float32(-15); dx <= 15; dx += 0.75 {
+				for dy := float32(-15); dy <= 15; dy += 0.75 {
+					want := math.Hypot(float64(dx), float64(dy)) >= float64(first[2]+radius+space)
+					second := [3]float32{first[0] + dx, first[1] + dy, radius}
+					if got := render.Spaced(96, 96, 32, space, [][3]float32{first, second}); !got[0] || got[1] != want {
+						t.Fatalf("%v after %v: added %v", second, first, got)
+					}
+				}
+			}
+		}
+	}
+	check.New(t).Equal([]bool{true, false, true},
+		render.Spaced(96, 96, 32, space, [][3]float32{{40, 40, 1.2}, {43, 40, 1.2}, {46.5, 40, 1.2}}))
+}
+
 // TestGraticuleReachesEdge pins that a line of the graticule is drawn up to the edge of the globe, not just up to the
 // last whole degree before it.
 func TestGraticuleReachesEdge(t *testing.T) {
@@ -822,7 +870,8 @@ func TestContinentOverlays(t *testing.T) {
 	c.True(turned < 10, "the borders turn by %v degrees a point", turned)
 
 	// Each city is marked where it is, and nothing is drawn further from a city than its name reaches. On a map of so
-	// small a scale that the marks would crowd one another, a city too near a larger one is left out.
+	// small a scale that the marks would crowd one another, a city too near a larger one is left out. No name covers
+	// the middle of a mark, so the marks of the cities that no larger one is near are all of one color there.
 	roomy := render.Frame(continent.Center, continent.Radius, 1024)
 	far := view
 	far.Scale /= 4
@@ -854,15 +903,26 @@ func TestContinentOverlays(t *testing.T) {
 		}
 		c.True(len(spots) > 0 && named > 0, "%d cities have %d pixels of names", len(spots), named)
 		hidden := 0
+		drawn := picture(t, m, shown, render.NewOverlays(overlay.Cities))
+		first := -1
 		for i, spot := range spots {
-			if spot[0] < 0 || spot[1] < 0 || spot[0] >= float64(shown.Width) || spot[1] >= float64(shown.Height) ||
-				marked[[2]int{int(spot[0]), int(spot[1])}] {
+			if spot[0] < 0 || spot[1] < 0 || spot[0] >= float64(shown.Width) || spot[1] >= float64(shown.Height) {
 				continue
 			}
-			hidden++
-			c.True(slices.ContainsFunc(spots[:i], func(larger [2]float64) bool {
+			crowded := slices.ContainsFunc(spots[:i], func(larger [2]float64) bool {
 				return math.Hypot(larger[0]-spot[0], larger[1]-spot[1]) < 13.5
-			}), "city %d is not marked", i)
+			})
+			switch {
+			case !marked[[2]int{int(spot[0]), int(spot[1])}]:
+				hidden++
+				c.True(crowded, "city %d is not marked", i)
+			case crowded:
+			case first < 0:
+				first = i
+			default:
+				c.Equal(drawn.NRGBAAt(int(spots[first][0]), int(spots[first][1])),
+					drawn.NRGBAAt(int(spot[0]), int(spot[1])), "a name covers the mark of city %d", i)
+			}
 		}
 		c.Equal(shown == &far, hidden > 0, "%d cities are left out", hidden)
 	}

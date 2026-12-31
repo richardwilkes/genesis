@@ -63,6 +63,8 @@ const (
 	labelSize = 9
 	labelHalo = 2.4
 	labelGap  = 2
+	// claimStep is the side of the squares of an image that the marks and the names are kept by, in points.
+	claimStep = 32
 	// villageLabel is the size of the letters of the name of a village.
 	villageLabel = 7.5
 )
@@ -559,8 +561,9 @@ func drawCities(canvas *unison.Canvas, s *Scene, view *View) {
 		kind   settlement.Kind
 	}
 	var marks []mark
-	// taken holds the parts of the image that a name may not cover.
-	var taken []geom.Rect
+	// taken holds the parts of the image that a name may not cover: the marks, and then the names.
+	taken := newClaims(view.Width, view.Height, claimStep*size)
+	apart := spaced{taken: taken, space: citySpace * size}
 	for i := range places {
 		one := &places[i]
 		at := spots.spot(one.At)
@@ -581,14 +584,9 @@ func drawCities(canvas *unison.Canvas, s *Scene, view *View) {
 			radius = min(radius, cityRadiusLimit)
 		}
 		radius *= size
-		if slices.ContainsFunc(marks, func(other mark) bool {
-			apart := at.at.Sub(other.at)
-			return math.Hypot(float64(apart.X), float64(apart.Y)) < float64(radius+other.radius+citySpace*size)
-		}) {
-			continue
+		if apart.add(at.at, radius) {
+			marks = append(marks, mark{name: one.Name, at: at.at, radius: radius, kind: one.Kind})
 		}
-		marks = append(marks, mark{name: one.Name, at: at.at, radius: radius, kind: one.Kind})
-		taken = append(taken, geom.NewRect(at.at.X-radius, at.at.Y-radius, 2*radius, 2*radius))
 	}
 	fill := unison.NewPaint()
 	fill.SetColor(cityFill)
@@ -623,8 +621,7 @@ func drawCities(canvas *unison.Canvas, s *Scene, view *View) {
 			geom.NewPoint(one.at.X-width/2, one.at.Y+reach),
 		} {
 			box := geom.NewRect(corner.X, corner.Y, width, height)
-			if !slices.ContainsFunc(taken, box.Intersects) {
-				taken = append(taken, box)
+			if taken.take(box) {
 				baseline := geom.NewPoint(corner.X, corner.Y+font.Baseline())
 				canvas.DrawSimpleString(one.name, baseline, font, halo)
 				canvas.DrawSimpleString(one.name, baseline, font, ink)
@@ -632,4 +629,91 @@ func drawCities(canvas *unison.Canvas, s *Scene, view *View) {
 			}
 		}
 	}
+}
+
+// claims holds rectangles of an image by the squares of it that each comes into, so that those near a rectangle can be
+// gone through without the rest.
+type claims struct {
+	boxes []geom.Rect
+	// cells holds the indexes of the rectangles that come into each square, a row of squares at a time. What lies off
+	// the image counts as in the squares along the nearest edge of it.
+	cells [][]int32
+	cols  int
+	rows  int
+	step  float32
+}
+
+// newClaims returns claims on an image of the given size, in pixels, that go by squares with sides of the given
+// number of pixels.
+func newClaims(width, height int, step float32) *claims {
+	c := &claims{cols: int(float32(width)/step) + 1, rows: int(float32(height)/step) + 1, step: step}
+	c.cells = make([][]int32, c.cols*c.rows)
+	return c
+}
+
+// span returns the first and the last column and row of the squares that a rectangle comes into.
+func (c *claims) span(box geom.Rect) (left, right, top, bottom int) {
+	at := func(v float32, count int) int { return int(min(max(v/c.step, 0), float32(count-1))) }
+	return at(box.X, c.cols), at(box.Right(), c.cols), at(box.Y, c.rows), at(box.Bottom(), c.rows)
+}
+
+// add adds a rectangle, at the index after that of the one added before it.
+func (c *claims) add(box geom.Rect) {
+	i := int32(len(c.boxes))
+	c.boxes = append(c.boxes, box)
+	left, right, top, bottom := c.span(box)
+	for row := top; row <= bottom; row++ {
+		for col := left; col <= right; col++ {
+			c.cells[row*c.cols+col] = append(c.cells[row*c.cols+col], i)
+		}
+	}
+}
+
+// any reports whether hit does for any of the rectangles that come into a square that box does, each given as its
+// index. Every rectangle that intersects box is one of them.
+func (c *claims) any(box geom.Rect, hit func(i int32) bool) bool {
+	left, right, top, bottom := c.span(box)
+	for row := top; row <= bottom; row++ {
+		for col := left; col <= right; col++ {
+			if slices.ContainsFunc(c.cells[row*c.cols+col], hit) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// take adds a rectangle and returns true, unless it intersects one that was added before it.
+func (c *claims) take(box geom.Rect) bool {
+	if c.any(box, func(i int32) bool { return box.Intersects(c.boxes[i]) }) {
+		return false
+	}
+	c.add(box)
+	return true
+}
+
+// spaced holds circles on an image that keep a space between them. The square around each is a claim on the image, at
+// the index that the circle has, so no other claim may be made before the last of the circles is added.
+type spaced struct {
+	taken  *claims
+	at     []geom.Point
+	radius []float32
+	space  float32
+}
+
+// add adds a circle and returns true, unless one that was added before it is nearer to it than the space.
+func (s *spaced) add(at geom.Point, radius float32) bool {
+	// The square around a circle that is too near comes within the space of the square around this one. The pixel more
+	// is for rounding.
+	reach := radius + s.space + 1
+	if s.taken.any(geom.NewRect(at.X-reach, at.Y-reach, 2*reach, 2*reach), func(i int32) bool {
+		apart := at.Sub(s.at[i])
+		return math.Hypot(float64(apart.X), float64(apart.Y)) < float64(radius+s.radius[i]+s.space)
+	}) {
+		return false
+	}
+	s.at = append(s.at, at)
+	s.radius = append(s.radius, radius)
+	s.taken.add(geom.NewRect(at.X-radius, at.Y-radius, 2*radius, 2*radius))
+	return true
 }

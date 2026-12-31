@@ -39,6 +39,7 @@ checklist, and [backlog.md](backlog.md) holds ideas that are not yet scheduled.
 | [24](phase-24-lines.md)     | Lines drawn through fewer points, and passed over out of sight  | done        |
 | [25](phase-25-bands.md)     | The stroke of a long line filled in bands by the canvas library | done        |
 | [26](phase-26-abreast.md)   | The lines of each map worked out on a goroutine of its own      | done        |
+| [27](phase-27-claims.md)    | A city's mark and its name placed by what is near them alone    | done        |
 
 Phases 0–3 were built first, and Rich reviewed the world-level output on 2026-12-29. Phases 4 and 5 followed, and Rich
 has yet to review their continents and regions. The phases from 6 on are items that Rich took from the

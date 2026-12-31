@@ -1,0 +1,33 @@
+full_name: Genesis
+executable_name: genesis
+app_icon: pkgicons/app.png
+description: Genesis procedurally generates a world and lets you drill down into its continents, regions and population centers.
+copyright_holder: Richard A. Wilkes
+copyright_years: "2026"
+trademarks: ""
+file_info:
+  - name: Genesis World
+    icon: pkgicons/genesis_doc.png
+    role: Editor
+    rank: Owner
+    uti: com.trollworks.genesis.genesis
+    conforms_to:
+      - public.json
+    extensions:
+      - genesis
+    mime_types:
+      - application/x-genesis
+mac:
+  finder_app_name: Genesis
+  app_id: com.trollworks.genesis
+  minimum_system_version_amd64: "11.0"
+  minimum_system_version_arm64: "11.0"
+  category_uti: public.app-category.role-playing-games
+  code_signing:
+    identity: Richard Wilkes
+    credentials: gcs-notary
+    api_key: ""
+    api_key_id: ""
+    api_key_issuer: ""
+    options:
+      - runtime

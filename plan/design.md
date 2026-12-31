@@ -11,6 +11,8 @@ main.go                 entry: early.Configure, run-mode dispatch, unison.Start 
 early/                  app identity (pattern: ../gcs/early)
 runmode/                Mode + Factories registry (pattern: ../gcs/runmode)
 cmd/enumgen/            generates *_gen.go enums from a table (pattern: ../gcs/cmd/enumgen)
+cmd/genpkg/             draws the icons and writes packaging.yml (pattern: ../gcs/cmd/genpkg)
+cmd/pack/               packages the application with unison's packager (pattern: ../gcs/cmd/pack)
 model/enums/...         the generated enums, one package each
 model/fmatest           test helper: fails if a package's floating point depends on fused multiply-add
 model/jio               JSON load/save, file header and version check (pattern: ../gcs/model/jio)
@@ -25,11 +27,15 @@ model/settings          app preferences
 model/memory            how much memory the machine has
 ux/                     workspace, navigator, document dock, map dockable, inspector, menus, actions, file types
 ux/uxtest               headless workspace helpers for ux tests (pattern: ../gcs/ux/uxtest)
+ux/images/              the icon that the application gives its windows, written by cmd/genpkg
+pkgicons/               the app icon and the document icon that the packaging uses, written by cmd/genpkg
+packaging.yml           what the packager goes by, written by cmd/genpkg
 plan/                   this plan
 AGENTS.md               formatting, comment, source and build conventions (pattern: ../gcs/AGENTS.md)
 ```
 
 Only `model/render` and `model/settings` import unison; `seed`, `noise`, `sphere`, `spec`, `gen` and `naming` do not.
+`cmd/genpkg` and `cmd/pack` use unison's packager and nothing else of it.
 Enums with stored keys and display names (level, biome, style, boundary kind, settlement type) are generated.
 
 ## Conventions
@@ -43,7 +49,11 @@ Repository conventions follow GCS:
 - Dependencies: `github.com/richardwilkes/toolbox/v3 v3.0.0` and `github.com/richardwilkes/unison v0.128.0`. `go.mod`
   also names v0.4.1 of `github.com/richardwilkes/canvas`, the library that unison draws with, which is newer than the
   one that unison asks for.
-- No app bundle packaging yet.
+- Packaging follows GCS. `cmd/genpkg` writes `packaging.yml` from the application's identity and the types of file
+  that `ux` opens, and draws the icons: a world that the application generates, as a globe on a black field with
+  rounded sides, and the same globe on a page for a `.genesis` file. `cmd/pack` hands `packaging.yml` to unison's
+  packager, which makes `Genesis.app` on macOS and the icon and version resources of the executable on Windows, and
+  for a distribution a signed and notarized disk image on macOS, a zip on Windows and a tarball on Linux.
 
 ## Determinism
 

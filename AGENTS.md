@@ -31,7 +31,8 @@ Any comments you add or edit:
   and a root test backstops it for the files lint never loads (generated files and those behind build tags), so copy
   the header into every new file.
 - User-visible strings go through `i18n.Text`.
-- Only `model/render`, `model/settings` and `ux` may import unison. The generation packages stay UI-free.
+- Only `model/render`, `model/settings` and `ux` may import unison. The generation packages stay UI-free. The
+  commands that package the application, `cmd/genpkg` and `cmd/pack`, use unison's packager and nothing else of it.
 - Generated output must be reproducible: nothing may depend on map iteration order, goroutine scheduling or
   `math/rand`. Random values come from `model/seed`.
 - Tests that start a headless workspace must not call `t.Parallel`: a session owns most of unison's mutable globals
@@ -43,11 +44,16 @@ Prefer `./build.sh` over calling `go` directly. It exports `GOEXPERIMENT=simd` a
 the binary's deployment target at 11.0. `./build.sh -h` lists every option; the ones that matter day to day are:
 
 - `./build.sh` with no options regenerates the generated sources and builds the application. `-G` only regenerates and
-  `-g` only builds.
+  `-g` only builds, and then packages what it built: on macOS that makes `Genesis.app`.
+- `./build.sh -p` draws the icons again and writes `packaging.yml`. Both come from `cmd/genpkg`, so change that and
+  run it, never the files themselves. A test fails when `packaging.yml` is behind the application.
+- `./build.sh -d` makes a distribution of the release that `GENESIS_RELEASE` names. On macOS it signs the application
+  and sends it to Apple to be notarized, so it is Rich's to run.
 - `./build.sh -t` runs `go test ./...`. `-r` runs the same tests with the race detector.
 - `./build.sh -f` checks the formatting, printing the diff of anything `golangci-lint fmt` would change.
 - `./build.sh -l` runs `golangci-lint run` for this machine's GOOS only.
-- `./build.sh -a` does all of the above: generate, build, format check, lint and tests with the race detector.
+- `./build.sh -a` does all of the above but `-p` and `-d`: generate, build, format check, lint, tests with the race
+  detector and packaging.
 
 Every `-f` or `-l` run asks GitHub for the latest golangci-lint release and installs it into `$(go env GOPATH)/bin`
 when the local copy differs, so those runs need network access and may upgrade the tool. Set `GOLANGCI_LINT` to the

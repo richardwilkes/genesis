@@ -10,17 +10,40 @@
 package ux
 
 import (
+	_ "embed"
+	"sync"
+
 	"github.com/richardwilkes/genesis/model/settings"
+	"github.com/richardwilkes/toolbox/v3/errs"
+	"github.com/richardwilkes/toolbox/v3/geom"
 	"github.com/richardwilkes/toolbox/v3/i18n"
 	"github.com/richardwilkes/toolbox/v3/xos"
 	"github.com/richardwilkes/unison"
 )
+
+// appIconBytes holds the icon of the application, which cmd/genpkg writes, at twice the size that it is shown at.
+//
+//go:embed images/app-256.png
+var appIconBytes []byte
+
+// appIcon returns the icon of the application, or nil if it cannot be read.
+var appIcon = sync.OnceValue(func() *unison.Image {
+	icon, err := unison.NewImageFromBytes(appIconBytes, geom.NewPoint(0.5, 0.5))
+	if err != nil {
+		errs.Log(errs.NewWithCause("unable to read the icon of the application", err))
+		return nil
+	}
+	return icon
+})
 
 // StartOptions returns the options to pass to unison.Start for starting the Genesis UI and opening the files.
 func StartOptions(files []string) []unison.StartupOption {
 	settings.Global() // Loads the settings now, so that any problem with them is logged at startup
 	return []unison.StartupOption{
 		unison.StartupFinishedCallback(func() {
+			if icon := appIcon(); icon != nil {
+				unison.DefaultTitleIcons = []*unison.Image{icon}
+			}
 			wnd, err := unison.NewWindow(xos.AppName)
 			xos.ExitIfErr(err)
 			SetupMenuBar(wnd)

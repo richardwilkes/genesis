@@ -41,12 +41,24 @@ func ShowAbout(_ unison.MenuItem) {
 	wnd.WillCloseCallback = func() { aboutWnd = nil }
 	SetupMenuBar(wnd)
 	content := wnd.Content()
-	content.SetLayout(&unison.FlexLayout{
-		Columns: 1,
-		HAlign:  align.Middle,
-		VAlign:  align.Middle,
-	})
+	layout := &unison.FlexLayout{
+		Columns:  1,
+		HSpacing: 16,
+		HAlign:   align.Middle,
+		VAlign:   align.Middle,
+	}
+	content.SetLayout(layout)
 	content.SetBorder(unison.NewEmptyBorder(geom.NewUniformInsets(16)))
+	if icon := appIcon(); icon != nil {
+		layout.Columns = 2
+		picture := unison.NewPanel()
+		picture.SetSizer(func(_ geom.Size) (minSize, prefSize, maxSize geom.Size) {
+			size := icon.LogicalSize()
+			return size, size, size
+		})
+		picture.DrawCallback = func(canvas *unison.Canvas, rect geom.Rect) { icon.DrawInRect(canvas, rect, nil, nil) }
+		content.AddChild(picture)
+	}
 	md := unison.NewMarkdown(false)
 	md.SetContent(aboutText(), aboutTextWidth)
 	content.AddChild(md)

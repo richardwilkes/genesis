@@ -1,5 +1,10 @@
+/Genesis.app/
 /genesis
 /genesis.exe
+/rsrc_windows_*.syso
+/*.dmg
+/*.zip
+/*.tgz
 /go.work
 /go.work.sum
 /*.log

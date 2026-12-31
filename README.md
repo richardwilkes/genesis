@@ -12,6 +12,12 @@ Genesis relies on [Unison](https://github.com/richardwilkes/unison) for the UI a
 [prerequisites](https://github.com/richardwilkes/unison/blob/main/README.md) apply here too. Once you have them, build
 with `./build.sh`. Add `-h` to see the available options.
 
+`./build.sh -g` also packages what it builds, which on macOS makes `Genesis.app`. `./build.sh -d` makes a
+distribution of the release that the `GENESIS_RELEASE` environment variable names: a signed and notarized disk image
+on macOS, which needs [create-dmg](https://github.com/create-dmg/create-dmg) and the signing identity that
+`packaging.yml` names, a zip on Windows and a tarball on Linux. `./build.sh -p` draws the icons again and writes
+`packaging.yml`.
+
 ## Drawing a map from the command line
 
 Genesis can write a map of a world to a PNG file without opening a window. The world is either the one a seed

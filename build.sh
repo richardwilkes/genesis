@@ -32,6 +32,7 @@ while [ $# -gt 0 ]; do
 		LINT=1
 		TEST=1
 		RACE=-race
+		PACKAGER=1
 		SOMETHING=1
 		;;
 	--most | -m)
@@ -40,14 +41,20 @@ while [ $# -gt 0 ]; do
 		FMT=1
 		LINT=1
 		TEST=1
+		PACKAGER=1
 		SOMETHING=1
 		;;
 	--go | -g)
 		BUILD_GO=1
+		PACKAGER=1
 		SOMETHING=1
 		;;
 	--gen | -G)
 		BUILD_GEN=1
+		SOMETHING=1
+		;;
+	--genpkg | -p)
+		RUN_GENPKG=1
 		SOMETHING=1
 		;;
 	--fmt | -f)
@@ -67,17 +74,33 @@ while [ $# -gt 0 ]; do
 		RACE=-race
 		SOMETHING=1
 		;;
+	--dist | -d)
+		if [ -z "$GENESIS_RELEASE" ]; then
+			echo "GENESIS_RELEASE must be set" >&2
+			exit 1
+		fi
+		EXTRA_LD_FLAGS="-s -w"
+		EXTRA_BUILD_FLAGS="-a -trimpath"
+		RELEASE="$GENESIS_RELEASE"
+		PACKAGER=1
+		DIST=--dist
+		BUILD_GO=1
+		BUILD_GEN=1
+		SOMETHING=1
+		;;
 	--help | -h)
 		echo "$0 [options]"
-		echo "  -a, --all   Equivalent to --gen --go --fmt --lint --race"
-		echo "  -m, --most  Equivalent to --gen --go --fmt --lint --test"
-		echo "  -f, --fmt   Verify the source formatting (gofumpt)"
-		echo "  -g, --go    Build the Go code"
-		echo "  -G, --gen   Generate the source"
-		echo "  -l, --lint  Run the linters"
-		echo "  -r, --race  Run the tests with the race detector"
-		echo "  -t, --test  Run the tests"
-		echo "  -h, --help  This help text"
+		echo "  -a, --all     Equivalent to --gen --go --fmt --lint --race"
+		echo "  -m, --most    Equivalent to --gen --go --fmt --lint --test"
+		echo "  -d, --dist    Create a distribution of the release that GENESIS_RELEASE names"
+		echo "  -f, --fmt     Verify the source formatting (gofumpt)"
+		echo "  -g, --go      Build the Go code and package it"
+		echo "  -G, --gen     Generate the source"
+		echo "  -p, --genpkg  Generate the icons and the packaging.yml file"
+		echo "  -l, --lint    Run the linters"
+		echo "  -r, --race    Run the tests with the race detector"
+		echo "  -t, --test    Run the tests"
+		echo "  -h, --help    This help text"
 		exit 0
 		;;
 	*)
@@ -102,24 +125,36 @@ case "$(go env GOOS)" in
 darwin)
 	export MACOSX_DEPLOYMENT_TARGET="$MACOS_MIN_VERSION"
 	export GOFLAGS="$GOFLAGS -ldflags=-macos=$MACOS_MIN_VERSION"
-	EXTRA_LD_FLAGS="-macos=$MACOS_MIN_VERSION"
+	EXTRA_LD_FLAGS="$EXTRA_LD_FLAGS -macos=$MACOS_MIN_VERSION"
 	;;
 windows)
-	EXTRA_LD_FLAGS="-H windowsgui"
+	EXTRA_LD_FLAGS="$EXTRA_LD_FLAGS -H windowsgui"
 	;;
 esac
 
 LDFLAGS_ALL="-X github.com/richardwilkes/toolbox/v3/xos.AppVersion=$RELEASE $EXTRA_LD_FLAGS"
 
+# The tools need no cgo and always run on this machine.
+if [ "$RUN_GENPKG"x == "1x" ]; then
+	echo -e "\033[33mGenerating the icons and packaging.yml...\033[0m"
+	CGO_ENABLED=0 go run ./cmd/genpkg
+fi
+
 if [ "$BUILD_GEN"x == "1x" ]; then
 	echo -e "\033[33mGenerating...\033[0m"
-	# The generator needs no cgo and always runs on this machine.
 	CGO_ENABLED=0 go run ./cmd/enumgen -root "$ROOT"
 fi
 
 if [ "$BUILD_GO"x == "1x" ]; then
+	# On Windows the app icon and the version info come from a .syso resource object, which the Go linker links in
+	# only if it exists when `go build` runs. The packager writes it, so it is run here first. The packaging step at
+	# the end writes it again, too late for this build.
+	if [ "$PACKAGER"x == "1x" ] && [ "$(go env GOOS)" == "windows" ]; then
+		echo -e "\033[33mGenerating Windows resources...\033[0m"
+		CGO_ENABLED=0 go run ./cmd/pack --release "$RELEASE"
+	fi
 	echo -e "\033[33mBuilding the Go code...\033[0m"
-	go build -v -buildvcs=true -ldflags all="$LDFLAGS_ALL" .
+	go build -v -buildvcs=true $EXTRA_BUILD_FLAGS -ldflags all="$LDFLAGS_ALL" .
 fi
 
 # Both the formatting check and the linters come out of golangci-lint, so whichever of them runs first installs it.
@@ -169,4 +204,11 @@ if [ "$TEST"x == "1x" ]; then
 		exit 1
 	}
 	grep -v "no test files" <<<"$TEST_OUTPUT" || true
+fi
+
+# On macOS this makes the application bundle. With --dist it also makes what is given out: a signed and notarized disk
+# image there, and an archive of the executable elsewhere.
+if [ "$PACKAGER"x == "1x" ]; then
+	echo -e "\033[33mPackaging...\033[0m"
+	CGO_ENABLED=0 go run ./cmd/pack --release "$RELEASE" $DIST
 fi

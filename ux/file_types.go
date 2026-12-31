@@ -25,14 +25,24 @@ import (
 
 // fileInfo describes a type of file the application can open.
 type fileInfo struct {
+	name string
 	uti  *uti.DataType
 	load func(filePath string) (unison.Dockable, error)
+}
+
+// FileType is a type of file that the application opens and saves.
+type FileType struct {
+	// Name is what a file of the type is called.
+	Name string
+	// UTI identifies the type to the system.
+	UTI *uti.DataType
 }
 
 // knownFileTypes returns the types of file the application can open, registering them on the first call.
 var knownFileTypes = sync.OnceValue(func() []*fileInfo {
 	return []*fileInfo{
 		{
+			name: i18n.Text("Genesis World"),
 			uti: uti.Register(&uti.DataType{
 				UTI:        xos.AppIdentifier + spec.Extension,
 				Parents:    []*uti.DataType{uti.JSON},
@@ -43,6 +53,16 @@ var knownFileTypes = sync.OnceValue(func() []*fileInfo {
 		},
 	}
 })
+
+// FileTypes returns the types of file that the application opens and saves, which its packaging tells the system of.
+func FileTypes() []FileType {
+	known := knownFileTypes()
+	types := make([]FileType, len(known))
+	for i, info := range known {
+		types[i] = FileType{Name: info.name, UTI: info.uti}
+	}
+	return types
+}
 
 func openableExtensions() []string {
 	var extensions []string

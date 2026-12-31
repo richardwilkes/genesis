@@ -182,3 +182,16 @@ that scale by being dragged about, since it keeps a map until that is half of it
 - Of two nodes, the nearer to the middle of a view is the one whose cap the middle is less far outside, and of two
   that hold the middle the one whose own middle is nearer. Going by the edge of the cap alone, as the tab of a node
   does for its neighbors, a large region beside the one at the middle of the view could come before it.
+
+## Verification
+
+- `./build.sh -a` passes.
+- With any one of these put in, a test fails: how far apart cells are counted in pixels, a region's map let go the
+  moment that it is out of view or that the view is further out than calls for it, the regions called for in no
+  order, every continent called for whether in view or not, a map asked for with no room for it, every map kept
+  once the view is zoomed out, the maps not handed to the view, nothing said while maps are on their way, whose
+  land a point is on looked for only in the tab of a region, and the row sized for the first map of a scene alone.
+- The app was driven off screen through "demo", not by hand, from the whole world to as far in as it goes and back:
+  the pictures were looked at where the regions' maps arrive and at the limit, and the maps held fell back to the
+  four continents' when it was zoomed out. The item of "Done when" that is Rich's is open, so the phase stays in
+  progress.

@@ -40,7 +40,9 @@ Repository conventions follow GCS:
 - `build.sh` and `.golangci.yml` are adapted from `../gcs`, and `AGENTS.md` carries the same rules.
 - User-visible strings go through `i18n.Text`.
 - The module is cgo-free and builds with `GOEXPERIMENT=simd`.
-- Dependencies: `github.com/richardwilkes/toolbox/v3 v3.0.0` and `github.com/richardwilkes/unison v0.127.0`.
+- Dependencies: `github.com/richardwilkes/toolbox/v3 v3.0.0` and `github.com/richardwilkes/unison v0.128.0`. `go.mod`
+  also names v0.4.1 of `github.com/richardwilkes/canvas`, the library that unison draws with, which is newer than the
+  one that unison asks for.
 - No app bundle packaging yet.
 
 ## Determinism

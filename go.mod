@@ -12,7 +12,7 @@ require (
 	github.com/HugoSmits86/nativewebp v1.3.0 // indirect
 	github.com/ebitengine/purego v0.11.3 // indirect
 	github.com/go-text/typesetting v0.3.5 // indirect
-	github.com/richardwilkes/canvas v0.4.0 // indirect
+	github.com/richardwilkes/canvas v0.4.1 // indirect
 	github.com/yuin/goldmark v1.8.8 // indirect
 	github.com/zeebo/xxh3 v1.2.1 // indirect
 	golang.org/x/image v0.49.0 // indirect

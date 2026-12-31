@@ -379,6 +379,35 @@ func TestAtlasSize(t *testing.T) {
 	c.True(other >= 2*land && other < 3*land, "two maps with %d bytes of land each are said to take %d", land, other)
 }
 
+// TestChildSizes checks that a map says about how much memory the maps of its continents or its regions take before
+// there are any, and that it says no less than they do.
+func TestChildSizes(t *testing.T) {
+	c := check.New(t)
+	a := NewAtlas(smallWorld("sizes"))
+	world, err := a.Node(t.Context(), spec.WorldPath, nil)
+	c.NoError(err)
+	continent, err := a.Node(t.Context(), "c1", nil)
+	c.NoError(err)
+	if len(continent.Regions) < 3 {
+		t.Fatalf("the continent has %d regions", len(continent.Regions))
+	}
+	near := func(path spec.Path, said int64) {
+		_, err = a.Node(t.Context(), path, nil)
+		c.NoError(err)
+		takes := a.Size(path)
+		c.True(said >= takes && said < takes+takes/4, "the map of %q is said to take %d bytes and takes %d", path, said, takes)
+	}
+	sizes := world.ChildSizes()
+	c.Equal(len(world.Continents), len(sizes))
+	near("c1", sizes[0])
+	sizes = continent.ChildSizes()
+	c.Equal(len(continent.Regions), len(sizes))
+	// The largest region and the smallest are the first and the last.
+	for _, i := range []int{0, len(sizes) - 1} {
+		near(spec.Path("c1").Child(continent.Regions[i].ID), sizes[i])
+	}
+}
+
 // watched returns the pipelines with each stage made to add the path of its node and its name to ran when it is run.
 func watched(ran *[]string) map[level.Level][]Stage {
 	all := make(map[level.Level][]Stage, len(pipelines))

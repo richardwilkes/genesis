@@ -11,6 +11,7 @@ package ux
 
 import (
 	"cmp"
+	"maps"
 	"slices"
 
 	"github.com/richardwilkes/genesis/model/enums/level"
@@ -31,11 +32,14 @@ var regionLimit = max(int64(memory.Physical()/2), minRegionLimit)
 // regionLimit between them, it has those of the other regions let go, starting with the one whose tab was in front
 // the longest ago. Such a tab stays open.
 //
-// A map that is kept only to be shown beside another is let go once no open tab has it in view, going by what each
-// had in view when it was last in front. Those that are left count against the limit too, and are let go before any
-// other: first those that no tab in front has in view, the one that was in view the longest ago first. While there is
-// room, it then has one more generated for each tab in front that has a node in view beside its own without a map.
-// Each tab in front then shows whether any such map is on its way. Returns true if any map was let go.
+// A map that is kept for a view alone, to be shown beside another or in the tab of a world, is let go once no open tab
+// has it in view, going by what each had in view when it was last in front, or by what the tab of a world was then to
+// keep. Those that are left count against the limit too, and are let go before any other: first those that no tab in
+// front calls for, the one that was called for the longest ago first, and then the furthest from the middle of the
+// view that calls for it. A continent's goes after those of its regions. While there is room, it then has one more
+// generated for each tab in front whose view calls for a map that is not there, letting go first of those that no tab
+// in front calls for if the tab is a world's and that makes the room. Each tab in front then shows whether any such
+// map is on its way. Returns true if any map was let go.
 func limitRegions() bool {
 	if Workspace.limiting {
 		return false
@@ -44,12 +48,20 @@ func limitRegions() bool {
 	defer func() { Workspace.limiting = false }()
 	Workspace.shown++
 	var front []*NodeDockable
+	var worlds []*WorldDockable
 	Workspace.DocumentDock.RootDockLayout().ForEachDockContainer(func(dc *unison.DockContainer) bool {
-		if tab, ok := dc.CurrentDockable().(*NodeDockable); ok && !tab.closed {
-			front = append(front, tab)
-			if tab.path.Level() == level.Region {
-				tab.world.wantNode(tab.path)
-				tab.world.nodes[tab.path].shown = Workspace.shown
+		switch tab := dc.CurrentDockable().(type) {
+		case *NodeDockable:
+			if !tab.closed {
+				front = append(front, tab)
+				if tab.path.Level() == level.Region {
+					tab.world.wantNode(tab.path)
+					tab.world.nodes[tab.path].shown = Workspace.shown
+				}
+			}
+		case *WorldDockable:
+			if !tab.closed {
+				worlds = append(worlds, tab)
 			}
 		}
 		return false
@@ -62,10 +74,23 @@ func limitRegions() bool {
 			}
 		}
 	}
+	// rank holds how many maps the view of a world's tab in front calls for ahead of that of a node.
+	rank := make(map[*nodeMap]int)
+	for _, world := range worlds {
+		world.look()
+		for i, path := range world.calls {
+			if node := world.nodes[path]; node != nil && node.beside {
+				node.shown = Workspace.shown
+				rank[node] = i
+			}
+		}
+	}
 	type kept struct {
 		world *WorldDockable
 		node  *nodeMap
 		path  spec.Path
+		// shown is when the map was last called for, or one of a node below it that is wanted for a view alone.
+		shown int
 	}
 	var behind []kept
 	var total int64
@@ -75,7 +100,10 @@ func limitRegions() bool {
 		if !ok {
 			continue
 		}
-		inView := make(map[spec.Path]bool)
+		inView := maps.Clone(world.keeps)
+		if inView == nil {
+			inView = make(map[spec.Path]bool)
+		}
 		for _, tab := range world.nodeTabs() {
 			if !tab.closed {
 				for _, path := range tab.beside {
@@ -83,31 +111,52 @@ func limitRegions() bool {
 				}
 			}
 		}
-		for path, node := range world.nodes {
-			if node.beside && !inView[path] {
+		// Letting go of one map may let go of others, so all of that is done before any is counted.
+		for _, path := range slices.Collect(maps.Keys(world.nodes)) {
+			if node := world.nodes[path]; node != nil && node.beside && !inView[path] {
 				world.dropNode(path)
 				let = true
-				continue
 			}
+		}
+		for path, node := range world.nodes {
 			total += node.size
 			if node.size != 0 && (node.beside || node.shown != Workspace.shown) {
-				behind = append(behind, kept{world: world, node: node, path: path})
+				behind = append(behind, kept{world: world, node: node, path: path, shown: node.shown})
+			}
+		}
+		for i := range behind {
+			if one := &behind[i]; one.world == world && one.node.beside {
+				for path, node := range world.nodes {
+					if node.beside && path.Parent() == one.path {
+						one.shown = max(one.shown, node.shown)
+					}
+				}
 			}
 		}
 	}
 	slices.SortStableFunc(behind, func(a, b kept) int {
 		switch {
 		case a.node.beside == b.node.beside:
-			return cmp.Or(cmp.Compare(a.node.shown, b.node.shown), cmp.Compare(a.path, b.path))
+			return cmp.Or(cmp.Compare(a.shown, b.shown), cmp.Compare(rank[b.node], rank[a.node]),
+				cmp.Compare(b.path.Level(), a.path.Level()), cmp.Compare(a.path, b.path))
 		case a.node.beside:
 			return -1
 		default:
 			return 1
 		}
 	})
-	for _, one := range behind {
-		if total <= regionLimit {
-			break
+	next := 0
+	letGo := func() {
+		one := behind[next]
+		next++
+		// A map that went along with another has been taken off the total already.
+		if one.world.nodes[one.path] != one.node {
+			return
+		}
+		for path, node := range one.world.nodes {
+			if node.beside && path.Parent() == one.path {
+				total -= node.size
+			}
 		}
 		if one.node.beside {
 			one.world.dropNode(one.path)
@@ -117,13 +166,36 @@ func limitRegions() bool {
 		total -= one.node.size
 		let = true
 	}
+	for next < len(behind) && total > regionLimit {
+		letGo()
+	}
+	// room reports whether there is room for a map that takes the given number of bytes, which it then counts, having
+	// let go of maps that no tab in front calls for if that is what it takes.
+	room := func(need int64) bool {
+		for total+need > regionLimit && next < len(behind) && behind[next].node.beside &&
+			behind[next].shown != Workspace.shown {
+			letGo()
+		}
+		if total+need > regionLimit {
+			return false
+		}
+		total += need
+		return true
+	}
 	for _, tab := range front {
 		total = tab.askNeighbor(total)
 		tab.showNeighbors()
 	}
+	for _, world := range worlds {
+		world.askFiner(room)
+		world.showFiner()
+	}
 	// What a tab waits for may depend on what a later one asked for.
 	for _, tab := range front {
 		tab.showNeighborProgress()
+	}
+	for _, world := range worlds {
+		world.showFinerProgress()
 	}
 	return let
 }

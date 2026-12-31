@@ -41,7 +41,8 @@ var settingsOwner testing.TB
 
 // Start starts a headless session that runs the workspace as the application does at startup, opening the files, and
 // returns the screen that drives it. The settings of a test's first session start out as the defaults, other than that
-// a view does not show its neighbors, whose maps a test would otherwise have generated whatever it is about. They are
+// a view does not show its neighbors, whose maps a test would otherwise have generated whatever it is about. For the
+// same reason the tab of a world shows the map of the world alone, until a test sets ux.FinerMaps. The settings are
 // kept in a temporary directory. A later session of the same test, started once the one before it has quit, loads what
 // that one saved there, as the application does when it is run again. The session is stopped when the test ends, and
 // anything it recorded as an error fails the test.
@@ -63,6 +64,7 @@ func StartScaled(t testing.TB, scale float32, files ...string) *unison.HeadlessS
 		loaded.MapNeighbors = false
 	}
 	Swap(t, &settings.Global, func() *settings.Settings { return loaded })
+	Swap(t, &ux.FinerMaps, false)
 	screen, err := unison.StartHeadless(unison.HeadlessConfig{Width: 1200, Height: 800, Scale: scale},
 		ux.StartOptions(files)...)
 	if err != nil {

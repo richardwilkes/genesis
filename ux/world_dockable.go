@@ -41,7 +41,9 @@ var (
 	_ MapDockable        = &WorldDockable{}
 )
 
-// WorldDockable is the document for a world. It owns the world's spec.
+// WorldDockable is the document for a world. It owns the world's spec. Its tab shows the map of the world and, drawn in
+// place of that where they reach, the maps of the continents and the regions that its view calls for, if limitRegions
+// has room for them. The row under the map says while any of them is on its way.
 type WorldDockable struct {
 	unison.Panel
 	spec      *spec.Spec
@@ -52,13 +54,21 @@ type WorldDockable struct {
 	// nodes holds the continents and regions whose maps are wanted, which are brought up to date whenever the spec
 	// changes. A continent's is wanted from when it is first opened. A region's is wanted while its tab is open, other
 	// than for as long as limitRegions has it let go. Either is also wanted while limitRegions has it shown beside
-	// the map of another.
-	nodes     map[spec.Path]*nodeMap
+	// the map of another, or in the world's own tab.
+	nodes map[spec.Path]*nodeMap
+	// calls holds the nodes whose maps the view of the world's tab called for when the tab was last found to be in
+	// front, the one to ask for first first, and keeps those whose maps it was then to keep, which the ones it called
+	// for are among.
+	calls []spec.Path
+	keeps map[spec.Path]bool
+	// below is how much memory the maps of the world's continents are taken to need.
+	below     sized
 	highlight highlighting // What the world's maps draw attention to
 	status    *generationPanel
 	notice    *unison.Panel // Shown while the file was saved by another version of the generator, until dismissed
 	path      string        // Empty until the world has been saved
 	current   bool          // True once the map shown is of the world as the spec describes it now
+	closed    bool          // True once the tab is being closed
 	// savedData is the spec as it was when created, loaded or last saved, in the form it is saved in.
 	savedData []byte
 }
@@ -126,6 +136,12 @@ func (d *WorldDockable) addContent() {
 	}, global.MapGlobe, global.MapStyle, render.NewOverlays(global.MapOverlays...))
 	d.mapView.OpenCallback = d.OpenNode
 	d.mapView.menuCallback = d.placeMenu
+	// The view may now call for other maps.
+	d.mapView.ViewCallback = func() {
+		if limitRegions() {
+			documentsChanged()
+		}
+	}
 	d.AddChild(newMapToolbar(d.mapView, false))
 	if d.spec.GenVersion != gen.Version {
 		d.notice = d.newVersionNotice()
@@ -272,7 +288,7 @@ func (d *WorldDockable) Regenerate() {
 	}
 	for path, node := range d.nodes {
 		if node.beside && atlas.Ready(path) == nil {
-			// The maps that are only shown beside others are asked for again one at a time.
+			// The maps that are wanted for a view alone are asked for again one at a time.
 			d.dropNode(path)
 			continue
 		}
@@ -296,6 +312,7 @@ func (d *WorldDockable) generated(m *gen.Map, err error) {
 			d.dropNode(path)
 		}
 	}
+	d.showFiner()
 	d.updateTabs(func(*NodeDockable) bool { return true })
 	documentsChanged()
 }
@@ -325,12 +342,15 @@ type nodeMap struct {
 	// of a region or is wanted only to be shown beside another. It is 0 for a continent that has been opened, whose
 	// map is kept however much that is.
 	size int64
-	// shown is what Workspace.shown was when the node's tab was last found to be in front, or a tab that has its map
-	// beside its own in view.
+	// shown is what Workspace.shown was when the node's tab was last found to be in front, or a tab whose view has the
+	// node beside its own or calls for its map.
 	shown int
 	// fraction is how much of the generation that is running is done, from 0 to 1.
 	fraction float64
-	// beside is true while the map is wanted only to be shown beside that of another node.
+	// below is how much memory the maps of a continent's regions are taken to need.
+	below sized
+	// beside is true while the map is wanted for a view alone: to be shown beside that of another node, or in the
+	// world's tab.
 	beside bool
 }
 
@@ -348,8 +368,8 @@ func (d *WorldDockable) wantNode(path spec.Path) {
 	d.addNode(path, false)
 }
 
-// wantBeside has the world generate the map of one of its continents or regions to be shown beside that of another,
-// and keep it until limitRegions has it let go.
+// wantBeside has the world generate the map of one of its continents or regions for a view alone, to be shown beside
+// that of another node or in the world's tab, and keep it until limitRegions has it let go.
 func (d *WorldDockable) wantBeside(path spec.Path) {
 	if d.nodes[path] == nil {
 		d.addNode(path, true)
@@ -377,20 +397,31 @@ func (d *WorldDockable) addNode(path spec.Path, beside bool) {
 	d.generateNode(path)
 }
 
-// dropNode has the world let go of the map of one of its nodes and no longer keep it generated. The tabs that show
-// the map beside their own no longer do, nor wait for it.
+// dropNode has the world let go of the map of one of its nodes and no longer keep it generated, along with the maps
+// of the nodes below it that are wanted for a view alone, which the atlas forgets with it. The tabs that show any of
+// them no longer do, nor wait for it.
 func (d *WorldDockable) dropNode(path spec.Path) {
-	if node := d.nodes[path]; node != nil {
-		node.generator.cancel()
-		delete(d.nodes, path)
-		d.atlas.Forget(path)
-		for _, tab := range d.nodeTabs() {
-			if tab.path.Parent() == path.Parent() {
-				tab.showNeighbors()
-				tab.showNeighborProgress()
-			}
+	node := d.nodes[path]
+	if node == nil {
+		return
+	}
+	for other, one := range d.nodes {
+		if one.beside && other.Parent() == path {
+			one.generator.cancel()
+			delete(d.nodes, other)
 		}
 	}
+	node.generator.cancel()
+	delete(d.nodes, path)
+	d.atlas.Forget(path)
+	for _, tab := range d.nodeTabs() {
+		if tab.path.Parent() == path.Parent() {
+			tab.showNeighbors()
+			tab.showNeighborProgress()
+		}
+	}
+	d.showFiner()
+	d.showFinerProgress()
 }
 
 // letGoRegion has the world let go of the map of a region whose tab stays open, and which shows the map of the
@@ -464,6 +495,7 @@ func (d *WorldDockable) nodeGenerated(path spec.Path, m *gen.Map, err error) {
 		node.size = d.atlas.Size(path)
 	}
 	d.showStatus(path, d.showNodeStatus)
+	d.showFiner()
 	// The tab of a region frames what its continent's map says is the region, and the tab of a node may show the map
 	// beside its own.
 	d.updateTabs(func(tab *NodeDockable) bool {
@@ -486,7 +518,7 @@ func (d *WorldDockable) showNodeStatus(tab *NodeDockable) {
 }
 
 // showStatus calls own with each of the tabs for the node at path, which is to show how the generation of the node's
-// map is going, and has the tabs that may show that map beside their own show how theirs are coming on.
+// map is going, and has the tabs that may show that map along with their own show how theirs are coming on.
 func (d *WorldDockable) showStatus(path spec.Path, own func(tab *NodeDockable)) {
 	for _, tab := range d.nodeTabs() {
 		switch {
@@ -496,9 +528,10 @@ func (d *WorldDockable) showStatus(path spec.Path, own func(tab *NodeDockable)) 
 			tab.showNeighborProgress()
 		}
 	}
+	d.showFinerProgress()
 }
 
-// generatingBeside returns true while a map that is wanted only to be shown beside another is being generated.
+// generatingBeside returns true while a map that is wanted for a view alone is being generated.
 func (d *WorldDockable) generatingBeside() bool {
 	for _, node := range d.nodes {
 		if node.beside && node.generator.current != nil {
@@ -657,6 +690,7 @@ func (d *WorldDockable) nodeTabs() []*NodeDockable {
 
 // closing implements closeObserver.
 func (d *WorldDockable) closing() {
+	d.closed = true
 	d.generator.cancel()
 	for _, node := range d.nodes {
 		node.generator.cancel()

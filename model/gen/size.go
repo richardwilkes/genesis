@@ -11,6 +11,62 @@ package gen
 
 import "reflect"
 
+// childCellBytes is roughly how many bytes of memory a map takes for each of its cells.
+const childCellBytes = 216
+
+// ChildSizes returns roughly how many bytes of memory the map of each node that the map divides into takes once it
+// has been generated: the continents of the map of a world, or the regions of that of a continent, in their order
+// there. It goes by how many of the map's cells each node has with its halo and the rim around that, of which its
+// map has only a part, so it errs on the side of too many.
+func (m *Map) ChildSizes() []int64 {
+	var own [][]int32
+	levels := m.Params.ContinentMeshLevel
+	if len(m.Continents) != 0 {
+		own = make([][]int32, len(m.Continents))
+		for i := range m.Continents {
+			own[i] = m.Continents[i].Cells
+		}
+	} else {
+		levels = m.Params.RegionMeshLevel
+		own = make([][]int32, len(m.Regions))
+		for i := range m.Regions {
+			own[i] = m.Regions[i].Cells
+		}
+	}
+	levels -= m.Mesh.Level
+	// reached holds one more than the index of the last node whose cells and halo have a cell.
+	reached := make([]int32, len(m.Mesh.Pos))
+	sizes := make([]int64, len(own))
+	for i, cells := range own {
+		mark := int32(i + 1)
+		count := 0
+		frontier := make([]int32, 0, len(cells))
+		for _, cell := range cells {
+			if reached[cell] != mark {
+				reached[cell] = mark
+				frontier = append(frontier, cell)
+				count++
+			}
+		}
+		for range patchHalo + 1 {
+			var next []int32
+			for _, cell := range frontier {
+				for _, neighbor := range m.Mesh.Neighbors(cell) {
+					if reached[neighbor] != mark {
+						reached[neighbor] = mark
+						next = append(next, neighbor)
+						count++
+					}
+				}
+			}
+			frontier = next
+		}
+		// Each level has four times the cells of the one before.
+		sizes[i] = int64(count) << (2 * levels) * childCellBytes
+	}
+	return sizes
+}
+
 // measure returns roughly how many bytes of memory the maps take between them, counting once what they share. The
 // maps of the nodes that hold them are left out.
 func measure(all []*Map) int64 {

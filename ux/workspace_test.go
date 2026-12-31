@@ -25,6 +25,7 @@ import (
 	"testing"
 	"weak"
 
+	"github.com/richardwilkes/genesis/model/enums/level"
 	"github.com/richardwilkes/genesis/model/enums/overlay"
 	"github.com/richardwilkes/genesis/model/enums/settlement"
 	"github.com/richardwilkes/genesis/model/enums/style"
@@ -950,6 +951,110 @@ func TestNeighborsAreShownWithinTheLimit(t *testing.T) {
 	s.click(box)
 	s.Equal(0, len(beside()))
 	s.Equal(0, kept(more))
+}
+
+// TestWorldTabDrawsFinerMapsWithinTheLimit pins that the tab of a world shows the maps of the continents in view and
+// of no region while all of the world is in view, that zoomed in on a region it calls for that region's map and asks
+// for none while there is no room for one, that once there is room it shows the region's map and names a settlement
+// of it under the mouse, and that zoomed back out it lets the maps of the regions go.
+func TestWorldTabDrawsFinerMapsWithinTheLimit(t *testing.T) {
+	// The limit and whether finer maps are shown are changed on the UI thread, and put back once the session has ended.
+	uxtest.Swap(t, ux.RegionLimit, *ux.RegionLimit)
+	s := start(t, writeWorld(t, "world"))
+	d, m := s.waitForMap()
+	world := d.World()
+	view := d.MapView()
+	// shown returns the paths of the maps that the tab shows along with the world's, in order.
+	shown := func() []spec.Path {
+		return onUI(s, func() []spec.Path {
+			paths := make([]spec.Path, 0, len(view.Beside()))
+			for _, one := range view.Beside() {
+				paths = append(paths, one.Path)
+			}
+			return paths
+		})
+	}
+	// regions returns those of the paths that are of regions.
+	regions := func(paths []spec.Path) []spec.Path {
+		return slices.DeleteFunc(slices.Clone(paths), func(path spec.Path) bool { return path.Level() != level.Region })
+	}
+	// arrive waits for the tab to show the map of every node that its view calls for.
+	arrive := func() {
+		uxtest.WaitFor(t, s.HeadlessScreen, "the maps that the view calls for to be generated and drawn", func() bool {
+			for _, path := range world.Calls() {
+				if world.NodeMap(path) == nil {
+					return false
+				}
+			}
+			return len(world.Calls()) != 0 && view.Drawn()
+		})
+	}
+	s.Equal(0, len(shown()))
+	s.True(s.Do(func() {
+		ux.FinerMaps = true
+		ux.LimitRegions()
+	}))
+	arrive()
+	every := make([]spec.Path, len(m.Continents))
+	for i := range m.Continents {
+		every[i] = spec.WorldPath.Child(m.Continents[i].ID)
+	}
+	slices.Sort(every)
+	s.Equal(every, shown())
+
+	// With room for the maps of the continents alone, zooming in on a region calls for its map and asks for none.
+	continentPath := spec.WorldPath.Child(m.Continents[0].ID)
+	continent := onUI(s, func() *gen.Map { return world.NodeMap(continentPath) })
+	region := &continent.Regions[continent.Cities[0].Region]
+	regionPath := continentPath.Child(region.ID)
+	s.True(s.Do(func() {
+		*ux.RegionLimit = 0
+		for _, path := range every {
+			*ux.RegionLimit += world.NodeSize(path)
+		}
+	}))
+	// at returns where on the screen the view shows a point of the unit sphere.
+	at := func(p sphere.Vec3) geom.Point {
+		return s.PanelPoint(view, onUI(s, func() geom.Point {
+			now := view.View()
+			x, y, ok := now.Projection.Forward(p)
+			s.True(ok)
+			px, py := now.Pixel(x, y)
+			return geom.NewPoint(float32(px), float32(py)).Div(s.Scale())
+		}))
+	}
+	for range 3 {
+		s.Wheel(at(region.Center), geom.NewPoint(0, 1000), mod.None)
+	}
+	s.waitForMap()
+	calls := onUI(s, world.Calls)
+	s.True(slices.Contains(calls, regionPath), "the view does not call for the map of the region that it is zoomed in on")
+	for _, path := range regions(calls) {
+		s.False(onUI(s, func() bool { return world.Wants(path) }), "%s was asked for with no room for it", path)
+	}
+	s.Equal(every, shown())
+
+	s.True(s.Do(func() {
+		*ux.RegionLimit = math.MaxInt64
+		ux.LimitRegions()
+	}))
+	arrive()
+	s.True(slices.Contains(shown(), regionPath), "the map of the region is not shown")
+	own := onUI(s, func() *gen.Map { return world.NodeMap(regionPath) })
+	if len(own.Settlements) == 0 {
+		t.Fatal("the region has no settlements")
+	}
+	place := &own.Settlements[len(own.Settlements)-1]
+	s.MouseMove(at(own.Mesh.Pos[place.Cell]), mod.None)
+	panel(s, d, func(l *unison.Label) bool { return containsAll(l.String(), "°", place.Name) })
+	uxtest.Capture(t, s.HeadlessScreen, "finer")
+
+	s.True(s.Do(view.ZoomToFit))
+	s.waitForMap()
+	s.Equal(every, shown())
+	for _, path := range regions(calls) {
+		s.False(onUI(s, func() bool { return world.Wants(path) }), "%s is kept though the view is zoomed out", path)
+	}
 }
 
 // TestSettingsLimitTheMapCache pins that the maps a world generates are kept in the directory for them, and that the

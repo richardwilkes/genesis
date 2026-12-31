@@ -66,6 +66,12 @@ func (d *WorldDockable) Wants(path spec.Path) bool {
 	return d.nodes[path] != nil
 }
 
+// Calls returns the nodes whose maps the view of the world's tab called for when the tab was last found to be in
+// front.
+func (d *WorldDockable) Calls() []spec.Path {
+	return d.calls
+}
+
 // NeighborWidth is the least width, in points, that a tab's view must show a node beside its own at for that node's
 // map to be shown.
 var NeighborWidth = &neighborWidth

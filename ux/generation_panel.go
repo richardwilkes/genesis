@@ -19,7 +19,7 @@ import (
 )
 
 // generationPanel shows how a generation is going, with a button to cancel it, that there is no up-to-date map, with a
-// button to generate one, or that the maps to be shown beside the map are on their way. It is empty when there is
+// button to generate one, or that the maps to be shown along with the map are on their way. It is empty when there is
 // nothing to say.
 type generationPanel struct {
 	unison.Panel
@@ -74,6 +74,13 @@ func (p *generationPanel) showStopped(reason string) {
 func (p *generationPanel) showNeighbors(fraction float64) {
 	p.bar.SetCurrent(float32(fraction))
 	p.show(i18n.Text("Generating the neighbors…"), p.label, p.bar)
+}
+
+// showFiner shows that the maps that a view of a world calls for are on their way, and how much of them there is,
+// from 0 to 1. There is no button to cancel them, since moving the view away does that.
+func (p *generationPanel) showFiner(fraction float64) {
+	p.bar.SetCurrent(float32(fraction))
+	p.show(i18n.Text("Generating more detail…"), p.label, p.bar)
 }
 
 // clear empties the panel.

@@ -52,7 +52,7 @@ Asked through the question dialog once there are pictures and figures to show.
 
 - [x] `model/render`: the maps that a view calls for, by what it shows and at what scale, nearest the middle first,
       and when one that is held is let go.
-- [ ] `ux`: the world's tab asks for those maps within the limit, shows them, and lets them go.
+- [x] `ux`: the world's tab asks for those maps within the limit, shows them, and lets them go.
 - [ ] `ux`: how far in a view can be zoomed goes by the finest mesh.
 - [ ] `ux`: the row under the world's map says while maps are on their way, and the readout and the menu serve a
       view of more than one continent.
@@ -82,6 +82,17 @@ Asked through the question dialog once there are pictures and figures to show.
 - A continent's map is not let go for being out of view, only for want of room. A globe that shows the whole world
   has the continents of its far side out of view, and turning it would have each of them read again as it came
   round.
+- What a map is taken to need before it is asked for is 216 bytes for each cell that it will have, counting the
+  rim of its halo whole, of which it has only a part. Against what the maps of "demo" then take, that is 3% to 7%
+  over for the four continents and 7% to 12% over for nine regions from the largest to the smallest, and it is
+  never under. `Map.ChildSizes` works it out, for a continent's map as for a region's.
+- A map that is asked for takes the room of maps that are kept and no longer called for, the one called for the
+  longest ago first. Without that, a view that had been moved about would keep what it had left behind and leave
+  what it now shows undrawn.
+- When the limit is passed, a continent's map is let go after those of its regions that are held for a view, since
+  the atlas forgets a region's map along with its continent's.
+- A test starts with the world's tab showing the world's map alone, as it starts with no neighbors shown, and sets
+  `ux.FinerMaps` if it is about the finer maps.
 - Of two nodes, the nearer to the middle of a view is the one whose cap the middle is less far outside, and of two
   that hold the middle the one whose own middle is nearer. Going by the edge of the cap alone, as the tab of a node
   does for its neighbors, a large region beside the one at the middle of the view could come before it.

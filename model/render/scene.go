@@ -34,11 +34,10 @@ type Scene struct {
 
 // turf is the part of one map of a scene that is drawn from it.
 type turf struct {
-	// runs holds the ranges of the map's triangles that are drawn from it, as the indexes of the first of each range
-	// and of the one after the last.
-	runs [][2]int
-	// by holds the index of the map that each of the triangles that the map's mesh started with is drawn from.
+	// by holds the index of the map that each of the triangles that the map's mesh started with is drawn from, and each
+	// is how many of the mesh's triangles every one of those has become.
 	by   []int32
+	each int
 	once sync.Once
 }
 
@@ -135,30 +134,23 @@ func (s *Scene) turf(i int) *turf {
 	own.once.Do(func() {
 		mesh := s.maps[i].Mesh
 		roots, each := mesh.Roots()
+		own.each = each
 		own.by = make([]int32, len(roots))
 		for k, root := range roots {
 			own.by[k] = int32(s.drawer(mesh.Source[root[0]], mesh.Source[root[1]], mesh.Source[root[2]]))
-			if own.by[k] != int32(i) {
-				continue
-			}
-			start := k * each
-			if last := len(own.runs) - 1; last >= 0 && own.runs[last][1] == start {
-				own.runs[last][1] += each
-			} else {
-				own.runs = append(own.runs, [2]int{start, start + each})
-			}
 		}
 	})
 	return own
 }
 
-// triangles returns the ranges of the triangles of one of the scene's maps that are drawn from it, as the indexes of
-// the first of each range and of the one after the last.
-func (s *Scene) triangles(i int) [][2]int {
-	if own := s.turf(i); own != nil {
-		return own.runs
+// drawsTriangle returns a function that reports whether one of the triangles of one of the scene's maps is drawn from
+// that map, as all of them are if the map is alone.
+func (s *Scene) drawsTriangle(i int) func(tri int32) bool {
+	own := s.turf(i)
+	if own == nil {
+		return func(_ int32) bool { return true }
 	}
-	return [][2]int{{0, len(s.maps[i].Mesh.Tris)}}
+	return func(tri int32) bool { return own.by[int(tri)/own.each] == int32(i) }
 }
 
 // draws returns a function that reports whether what is at a cell of one of the scene's maps is drawn from it. A cell

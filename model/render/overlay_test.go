@@ -10,6 +10,7 @@
 package render_test
 
 import (
+	"cmp"
 	"image"
 	"math"
 	"slices"
@@ -394,6 +395,302 @@ func TestLinesNearRim(t *testing.T) {
 		}
 		// A border is dashed, so it does not cover all of them.
 		c.True(covered >= 10, "%s: only %d of 20 points of the line along the rim are drawn on", tc.name, covered)
+	}
+}
+
+// TestLinesAreDrawnWhole pins that the coastline, a river and the roads of a map are drawn all the way along what a
+// view shows of them and nowhere else, whether the view shows all of the map, a small part of it, or so much that the
+// steps of a line are far smaller than a pixel, and that a line which leaves the view and comes back into it is not
+// drawn across what lies between.
+func TestLinesAreDrawnWhole(t *testing.T) {
+	c := check.New(t)
+	s := spec.New("render", gen.Version)
+	s.World.MeshLevel.World = new(spec.MinWorldMeshLevel)
+	atlas := gen.NewAtlas(s)
+	continent, err := atlas.Node(t.Context(), "c1", nil)
+	c.NoError(err)
+	at := slices.IndexFunc(continent.Regions, func(region gen.Region) bool { return len(region.Cities) != 0 })
+	if at < 0 {
+		t.Fatal("no region has a city")
+	}
+	m, err := atlas.Node(t.Context(), spec.Path("c1").Child(continent.Regions[at].ID), nil)
+	c.NoError(err)
+	if len(m.Rivers) == 0 || len(m.Roads) == 0 {
+		t.Fatalf("the region has %d rivers and %d roads", len(m.Rivers), len(m.Roads))
+	}
+	mesh := m.Mesh
+	// The maps above the copies of the region's map that follow have no rivers or roads of their own to draw.
+	top := *continent.Parent
+	top.Rivers = nil
+	above := *continent
+	above.Parent = &top
+	above.Rivers, above.Roads = nil, nil
+	// along returns the points that a line which bends around the given ones is drawn through: its ends, and midway
+	// between each two that follow one another.
+	along := func(line []sphere.Vec3) []sphere.Vec3 {
+		points := []sphere.Vec3{line[0]}
+		for i := 1; i < len(line); i++ {
+			points = append(points, line[i-1].Add(line[i]).Normalize())
+		}
+		return append(points, line[len(line)-1])
+	}
+
+	// The coastline passes through each point at which an edge of the mesh runs from the land into the sea.
+	var coast []sphere.Vec3
+	for _, tri := range mesh.Tris {
+		for k, from := range tri {
+			to := tri[(k+1)%3]
+			if a, b := m.Elevation[from], m.Elevation[to]; a >= 0 && b < 0 {
+				p := mesh.Pos[from]
+				coast = append(coast, p.Add(mesh.Pos[to].Sub(p).Scale(a/(a-b))).Normalize())
+			}
+		}
+	}
+	// river returns a copy of the map whose only river runs through the given cells, and carries enough to be drawn
+	// at any scale, along with the middles of those cells.
+	river := func(cells []int32) (*gen.Map, []sphere.Vec3) {
+		wet := *m
+		wet.Parent = &above
+		wet.Flow = slices.Clone(m.Flow)
+		course := make([]sphere.Vec3, len(cells))
+		for i, cell := range cells {
+			wet.Flow[cell] = 2000
+			course[i] = mesh.Pos[cell]
+		}
+		wet.Rivers = []gen.River{{Cells: cells, Flow: 2000, Into: gen.None, Parent: gen.None}}
+		return &wet, course
+	}
+	longest := slices.MaxFunc(m.Rivers, func(a, b gen.River) int { return len(a.Cells) - len(b.Cells) })
+	wet, course := river(longest.Cells)
+	own := *m
+	own.Parent = &above
+	var roads []sphere.Vec3
+	for _, line := range render.RoadLines(&own) {
+		if len(line) > 1 {
+			roads = append(roads, along(line)...)
+		}
+	}
+	// A line that leaves a view and comes back runs east above the middle of the view, around the view further from it
+	// than any step that is drawn, and back from the west below the middle. Its corners are counted in steps between
+	// cells to the east and to the north of the middle, and the view shows two and a half steps to each side.
+	region := &continent.Regions[at]
+	extent := region.Extent
+	start := mesh.Carried(slices.MinFunc(region.Cells, func(a, b int32) int {
+		return cmp.Compare(continent.Mesh.Pos[a].AngleTo(region.Center), continent.Mesh.Pos[b].AngleTo(region.Center))
+	}))
+	stride := mesh.Pos[start].AngleTo(mesh.Pos[mesh.Neighbors(start)[0]])
+	east, north := sphere.Tangent(mesh.Pos[start])
+	finder := render.NewFinder(render.NewScene(m))
+	var loop []int32
+	corners := [][2]float64{{0.4, 1.8}, {7, 1.8}, {7, 7}, {-7, 7}, {-7, -1.8}, {-0.4, -1.8}}
+	for i := 1; i < len(corners); i++ {
+		from, to := corners[i-1], corners[i]
+		steps := int(math.Ceil(math.Hypot(to[0]-from[0], to[1]-from[1])))
+		for k := min(i-1, 1); k <= steps; k++ {
+			along := float64(k) / float64(steps)
+			eastward, northward := from[0]+(to[0]-from[0])*along, from[1]+(to[1]-from[1])*along
+			p := mesh.Pos[start].Add(east.Scale(eastward * stride)).Add(north.Scale(northward * stride)).Normalize()
+			_, cells, weights, found := finder.Find(p)
+			if !found {
+				t.Fatalf("the map has no cell %g steps to the east and %g to the north of its middle", eastward, northward)
+			}
+			nearest := 0
+			for j := range weights {
+				if weights[j] > weights[nearest] {
+					nearest = j
+				}
+			}
+			if len(loop) == 0 || loop[len(loop)-1] != cells[nearest] {
+				loop = append(loop, cells[nearest])
+			}
+		}
+	}
+	around := render.Frame(mesh.Pos[start], 2.5*stride, 512)
+	streaming, stream := river(loop)
+	looped := *m
+	looped.Parent = &above
+	looped.Roads = []gen.Road{{Cells: loop, From: gen.None, To: gen.None, Kind: road.Highway, Parent: gen.None}}
+
+	whole := render.Frame(extent.Center, extent.Radius, 512)
+	far := whole
+	far.Scale /= 16
+	// part returns the view of a small part of the map that has the last of the given points at its middle.
+	part := func(points []sphere.Vec3) *render.View {
+		view := whole
+		view.Scale *= 8
+		x, y, ok := view.Projection.Forward(points[len(points)-1])
+		c.True(ok)
+		view.X, view.Y = x, y
+		return &view
+	}
+	// byWater returns a function that reports whether a pixel of a view of the region's map has both land and water
+	// within three pixels of it, as one that the coastline is drawn on does. A lake or an island that is smaller than
+	// a pixel is found only at the cell in its middle.
+	byWater := func(view *render.View) func(px, py int) bool {
+		return func(px, py int) bool {
+			var wet, dry bool
+			note := func(isWet bool) {
+				wet = wet || isWet
+				dry = dry || !isWet
+			}
+			for dy := -3.0; dy <= 3 && (!wet || !dry); dy += 0.5 {
+				for dx := -3.0; dx <= 3; dx += 0.5 {
+					p, ok := view.Projection.Inverse(view.Plane(float64(px)+0.5+dx, float64(py)+0.5+dy))
+					if !ok {
+						continue
+					}
+					from, cells, weights, found := finder.Find(p)
+					if !found {
+						continue
+					}
+					var height, lake float64
+					for i, cell := range cells {
+						height += weights[i] * from.Elevation[cell]
+						if from.Lake[cell] != gen.None {
+							lake += weights[i]
+						}
+						x, y, _ := view.Projection.Forward(from.Mesh.Pos[cell])
+						cpx, cpy := view.Pixel(x, y)
+						if math.Abs(cpx-float64(px)-0.5) < 3.5 && math.Abs(cpy-float64(py)-0.5) < 3.5 {
+							note(from.Elevation[cell] < 0 || from.Lake[cell] != gen.None)
+						}
+					}
+					note(height < 0 || lake > 0.5)
+				}
+			}
+			return wet && dry
+		}
+	}
+	// byPoints returns a function that reports whether a pixel of a view is no further from one of the given points
+	// than three quarters of a step between cells and the width of a line.
+	byPoints := func(points []sphere.Vec3) func(view *render.View) func(px, py int) bool {
+		return func(view *render.View) func(px, py int) bool {
+			reach := int(0.75*stride*view.Scale) + 4
+			allowed := make(map[[2]int]bool)
+			for _, p := range points {
+				x, y, ok := view.Projection.Forward(p)
+				if !ok {
+					continue
+				}
+				px, py := view.Pixel(x, y)
+				if px < float64(-reach) || py < float64(-reach) || px > float64(view.Width+reach) ||
+					py > float64(view.Height+reach) {
+					continue
+				}
+				for dy := -reach; dy <= reach; dy++ {
+					for dx := -reach; dx <= reach; dx++ {
+						allowed[[2]int{int(px) + dx, int(py) + dy}] = true
+					}
+				}
+			}
+			return func(px, py int) bool { return allowed[[2]int{px, py}] }
+		}
+	}
+	type shown struct {
+		view *render.View
+		name string
+	}
+	for _, tc := range []struct {
+		m      *gen.Map
+		near   func(view *render.View) func(px, py int) bool
+		name   string
+		points []sphere.Vec3
+		views  []shown
+		kind   overlay.Overlay
+	}{
+		{
+			name:   "coastline",
+			m:      m,
+			kind:   overlay.Coastline,
+			points: coast,
+			near:   byWater,
+			// Where the cells are far smaller than a pixel, so are the bays and the islands.
+			views: []shown{{name: "all of the map", view: &whole}, {name: "part of it", view: part(coast)}},
+		},
+		{name: "coastline", m: m, kind: overlay.Coastline, points: coast, views: []shown{{name: "far more", view: &far}}},
+		{
+			name:   "river",
+			m:      wet,
+			kind:   overlay.Rivers,
+			points: along(course),
+			near:   byPoints(course),
+			views: []shown{
+				{name: "all of the map", view: &whole},
+				{name: "part of it", view: part(course)},
+				{name: "far more", view: &far},
+			},
+		},
+		{
+			name:   "roads",
+			m:      &own,
+			kind:   overlay.Roads,
+			points: roads,
+			near:   byPoints(roads),
+			views: []shown{
+				{name: "all of the map", view: &whole},
+				{name: "part of it", view: part(roads)},
+				{name: "far more", view: &far},
+			},
+		},
+		{
+			name:   "river that leaves and comes back",
+			m:      streaming,
+			kind:   overlay.Rivers,
+			points: along(stream),
+			near:   byPoints(stream),
+			views:  []shown{{name: "part of it", view: &around}},
+		},
+		{
+			name:   "road that leaves and comes back",
+			m:      &looped,
+			kind:   overlay.Roads,
+			points: along(render.RoadLines(&looped)[0]),
+			near:   byPoints(render.RoadLines(&looped)[0]),
+			views:  []shown{{name: "part of it", view: &around}},
+		},
+	} {
+		if len(tc.points) < 20 {
+			t.Fatalf("the %s passes through %d points", tc.name, len(tc.points))
+		}
+		for _, one := range tc.views {
+			view := one.view
+			plain := picture(t, tc.m, view, 0)
+			drawn := picture(t, tc.m, view, render.NewOverlays(tc.kind))
+			changed := func(px, py int) bool { return drawn.NRGBAAt(px, py) != plain.NRGBAAt(px, py) }
+			count := 0
+			for _, p := range tc.points {
+				x, y, ok := view.Projection.Forward(p)
+				if !ok {
+					continue
+				}
+				px, py := view.Pixel(x, y)
+				if px < 2 || py < 2 || px > float64(view.Width-2) || py > float64(view.Height-2) {
+					continue
+				}
+				count++
+				marked := false
+				for dy := -1; dy <= 1; dy++ {
+					for dx := -1; dx <= 1; dx++ {
+						marked = marked || changed(int(px)+dx, int(py)+dy)
+					}
+				}
+				if !marked {
+					t.Fatalf("the %s is not drawn at pixel %d, %d of a view of %s", tc.name, int(px), int(py), one.name)
+				}
+			}
+			c.True(count > 5, "a view of %s shows %d points of the %s", one.name, count, tc.name)
+			if tc.near == nil {
+				continue
+			}
+			near := tc.near(view)
+			for py := range view.Height {
+				for px := range view.Width {
+					if changed(px, py) && !near(px, py) {
+						t.Fatalf("pixel %d, %d of a view of %s is drawn on, away from the %s", px, py, one.name, tc.name)
+					}
+				}
+			}
+		}
 	}
 }
 

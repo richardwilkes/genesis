@@ -143,9 +143,11 @@ type finder struct {
 	// near holds the cell of each map that held the last point found in it, or sphere.NoVertex.
 	near []int32
 	// between holds the cells of the map above the scene's that the last point looked for among several of the
-	// scene's maps lay between, and by the index of the map that the triangle between them is drawn from.
+	// scene's maps lay between, by the index of the map that the triangle between them is drawn from, and sides what
+	// a point within that triangle is on the positive side of, for each of the triangle's sides.
 	between [3]int32
 	by      int
+	sides   [3]sphere.Vec3
 }
 
 func newFinder(s *Scene) *finder {
@@ -165,6 +167,7 @@ func (f *finder) reset() {
 	}
 	f.near[len(f.near)-1] = 0
 	f.between = [3]int32{sphere.NoVertex, sphere.NoVertex, sphere.NoVertex}
+	f.by = -1
 }
 
 // sample returns the point p as a sample of the map that it is drawn from, and that map's place among the finder's.
@@ -181,7 +184,15 @@ func (f *finder) locate(p sphere.Vec3) (cells [3]int32, weights [3]float64, at i
 	if f.scene.alone() {
 		return f.descend(p, 0)
 	}
-	// Which of several maps a point is drawn from goes by the triangle of the cells above them that it is in.
+	// Which of several maps a point is drawn from goes by the triangle of the cells above them that it is in. A point
+	// that is still in the triangle that the last one was in is drawn from the same map, so only that one is searched.
+	missed := false
+	if f.by >= 0 && p.Dot(f.sides[0]) > 0 && p.Dot(f.sides[1]) > 0 && p.Dot(f.sides[2]) > 0 {
+		if cells, weights, ok = f.drawn(p); ok {
+			return cells, weights, f.by, true
+		}
+		missed = true
+	}
 	above := len(f.scene.maps)
 	if cells, weights, at, ok = f.descend(p, above); !ok || at != above {
 		return cells, weights, at, ok
@@ -189,24 +200,45 @@ func (f *finder) locate(p sphere.Vec3) (cells [3]int32, weights [3]float64, at i
 	if cells != f.between {
 		f.between = cells
 		f.by = f.scene.drawer(cells[0], cells[1], cells[2])
+		pos := f.maps[above].Mesh.Pos
+		a, b, c := pos[cells[0]], pos[cells[1]], pos[cells[2]]
+		f.sides = [3]sphere.Vec3{b.Cross(c), c.Cross(a), a.Cross(b)}
+		missed = false
 	}
-	if f.by < 0 {
-		return cells, weights, at, true
-	}
-	// The search of the map starts from where the last point was found in it, and failing that from its cell at a
-	// corner of the triangle, since it could stop at the wrong side of a gap in the map from elsewhere.
-	mesh := f.maps[f.by].Mesh
-	for _, start := range [2]int32{f.near[f.by], mesh.Carried(cells[0])} {
-		if start == sphere.NoVertex {
-			continue
-		}
-		if own, ownWeights, found := mesh.Locate(p, start); found {
-			f.near[f.by] = own[0]
+	if f.by >= 0 && !missed {
+		if own, ownWeights, found := f.drawn(p); found {
 			return own, ownWeights, f.by, true
 		}
 	}
-	f.near[f.by] = sphere.NoVertex
 	return cells, weights, at, true
+}
+
+// drawn finds p in the map that the triangle it lies in is drawn from. The search starts from where the last point
+// was found in that map, and failing that from the map's cell at the corner of the triangle nearest to p, since it
+// could stop at the wrong side of a gap in the map from elsewhere.
+func (f *finder) drawn(p sphere.Vec3) (cells [3]int32, weights [3]float64, ok bool) {
+	mesh := f.maps[f.by].Mesh
+	if start := f.near[f.by]; start != sphere.NoVertex {
+		if cells, weights, ok = mesh.Locate(p, start); ok {
+			f.near[f.by] = cells[0]
+			return cells, weights, true
+		}
+	}
+	pos := f.maps[len(f.scene.maps)].Mesh.Pos
+	corner := f.between[0]
+	for _, other := range f.between[1:] {
+		if p.Dot(pos[other]) > p.Dot(pos[corner]) {
+			corner = other
+		}
+	}
+	if start := mesh.Carried(corner); start != sphere.NoVertex {
+		if cells, weights, ok = mesh.Locate(p, start); ok {
+			f.near[f.by] = cells[0]
+			return cells, weights, true
+		}
+	}
+	f.near[f.by] = sphere.NoVertex
+	return cells, weights, false
 }
 
 // descend finds p in the first map that holds it, among the map at a place among the finder's and those after it,

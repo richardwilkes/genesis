@@ -2,9 +2,9 @@
 
 Ideas that are not scheduled in any phase. Move an item into a phase file when work on it is agreed.
 
-- The speed of drawing with neighbors on a world of the usual size: a pixel takes two searches where a map alone
-  needs one, and the cost has been measured only at the least mesh level, where a picture 1100 pixels square took
-  38 ms alone and 150 ms with thirty neighbors.
+- The time that the canvas takes to stroke the lines in view, which is most of what is left of drawing with neighbors
+  on a world of the usual size: a picture 1100 pixels square takes 104 ms alone and 244 ms with thirteen neighbors.
+  Lines made simpler to within the quarter of a pixel that they may stray would give it less to stroke.
 - City street maps: a generated street-level map for a settlement that matches the terrain around it.
 - Political states, cultures and religions, as layers over regions.
 - Daily weather: conditions for a given place and date, drawn from the seasonal climate normals.

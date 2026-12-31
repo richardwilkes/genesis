@@ -305,6 +305,10 @@ backlog.
   border of either, so a map has its stretch as far as the first of those cells that another map is nearer to, where
   that map's stretch takes the highway up. From such a cell that no map has the whole of, the way on is drawn from the
   map that is nearest to the next.
+- A pixel that is in the same triangle of the parent's cells as the one before it is looked for in that triangle's
+  map alone. A map's coastline is worked out once and kept with it, as chains of steps from triangle to triangle. Of
+  the coastline, the rivers and the roads, what is sure to miss the image is left out, and the steps that follow one
+  another go to the canvas as one line, less each point that is within a quarter of a pixel of the one before.
 - A region's roads are drawn in three widths, and its settlements in place of the continent's cities that are in it.
   A continent's highways are drawn on its own map and, on a region's, beyond the region's own stretch of each.
 - Overlays are drawn as paths on a `*unison.Canvas`: rivers by flux, the coastline, the graticule, the borders of a

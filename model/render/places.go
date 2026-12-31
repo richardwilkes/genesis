@@ -102,7 +102,8 @@ func drawRegions(canvas *unison.Canvas, s *Scene, view *View) {
 	for _, m := range s.continents() {
 		for _, border := range regionBorders(m) {
 			one.Reset()
-			spots.trace(one, border)
+			// A dash falls where it does by how long the line is up to it, so the whole of the line is traced.
+			spots.trace(one, border, -1)
 			// Dashes take as long to make out of sight as in it, so a line that does not come into the image is left
 			// out.
 			if one.Bounds().Inset(geom.NewUniformInsets(-borderWidth * size)).Intersects(image) {
@@ -232,25 +233,50 @@ func soften(line []sphere.Vec3, passes int) []sphere.Vec3 {
 // trace adds a line through the given points of the unit sphere to a path, as far as the view shows it. The line bends
 // around each point on its way from the middle of one step to the middle of the next, which rounds off the corners
 // that following the cells of a mesh gives it. Nothing is added for fewer than two points, as for a road between two
-// places in the same cell.
-func (s *spotter) trace(path *unison.Path, points []sphere.Vec3) {
+// places in the same cell. Unless reach is negative, it is how far from its middle what is drawn of the line may
+// reach, in pixels: what is then sure to miss the image is left out, as is a point that is beside the one before.
+func (s *spotter) trace(path *unison.Path, points []sphere.Vec3, reach float32) {
 	if len(points) < 2 {
 		return
 	}
 	line := pen{spots: s, path: path}
+	// back and previous are the spots of the last two points that the line makes for, and start is that of the middle
+	// between them, once known is true.
 	previous := s.spot(points[0])
-	start := previous
-	for i, p := range points[1:] {
-		next := s.spot(p)
-		middle := s.between(previous, next)
-		if i == 0 {
-			line.straight(previous, middle)
-		} else {
-			line.bend(start, previous, middle, lineHalvings)
+	back, start := previous, previous
+	known := true
+	first := true
+	last := len(points) - 1
+	for i := 1; i <= last; i++ {
+		next := s.spot(points[i])
+		if reach >= 0 && i != last && s.beside(previous, next) {
+			continue
 		}
-		previous, start = next, middle
+		// What is drawn on the way to a point lies between it and the two before it.
+		if reach >= 0 && s.outside(back, previous, next, reach) {
+			line.drawing = false
+			known = false
+		} else {
+			if !known {
+				start = s.between(back, previous)
+			}
+			middle := s.between(previous, next)
+			if first {
+				line.straight(previous, middle)
+			} else {
+				line.bend(start, previous, middle, lineHalvings)
+			}
+			start, known = middle, true
+		}
+		back, previous = previous, next
+		first = false
 	}
-	line.straight(start, previous)
+	if reach < 0 || !s.outside(back, previous, previous, reach) {
+		if !known {
+			start = s.between(back, previous)
+		}
+		line.straight(start, previous)
+	}
 }
 
 // drawRoads draws a scene's roads, the wider the more of a road each is, with the lesser ones beneath. Each part of the
@@ -268,6 +294,11 @@ func drawRoads(canvas *unison.Canvas, s *Scene, view *View) {
 		return paths[kind]
 	}
 	has := func(m *gen.Map) bool { return len(m.Roads) != 0 }
+	// What is drawn of a road reaches no further from its middle than this.
+	reach := float32(roadHighway*float64(size)/2 + 1)
+	// highways holds the cells of each highway of the map above the scene's that a stretch has been drawn of, in the
+	// order of their indexes.
+	highways := make(map[int32][]int32)
 	finest := true
 	for i, m := range s.maps {
 		if !has(m) {
@@ -278,14 +309,19 @@ func drawRoads(canvas *unison.Canvas, s *Scene, view *View) {
 		for k := range m.Roads {
 			one := &m.Roads[k]
 			if s.alone() || one.Parent == gen.None {
-				spots.trace(path(one.Kind), lines[k])
+				spots.trace(path(one.Kind), lines[k], reach)
 				continue
 			}
-			for _, part := range s.kept(i, one) {
+			highway, found := highways[one.Parent]
+			if !found {
+				highway = slices.Sorted(slices.Values(m.Parent.Roads[one.Parent].Cells))
+				highways[one.Parent] = highway
+			}
+			for _, part := range s.kept(i, one, highway) {
 				if len(part) == len(one.Cells) {
-					spots.trace(path(one.Kind), lines[k])
+					spots.trace(path(one.Kind), lines[k], reach)
 				} else {
-					spots.trace(path(one.Kind), soften(part, roadPasses))
+					spots.trace(path(one.Kind), soften(part, roadPasses), reach)
 				}
 			}
 		}
@@ -300,7 +336,7 @@ func drawRoads(canvas *unison.Canvas, s *Scene, view *View) {
 		for i := range m.Roads {
 			one := &m.Roads[i]
 			if lines != nil {
-				spots.trace(path(one.Kind), lines[i])
+				spots.trace(path(one.Kind), lines[i], reach)
 				continue
 			}
 			// What is left of a road that a finer map covers a part of is drawn a stretch at a time. The ends of a
@@ -309,7 +345,7 @@ func drawRoads(canvas *unison.Canvas, s *Scene, view *View) {
 			for k, cell := range one.Cells {
 				if k > 0 && skip(one.Cells[k-1], cell, sphere.NoVertex) {
 					if len(points) > 1 {
-						spots.trace(path(one.Kind), soften(points, roadPasses))
+						spots.trace(path(one.Kind), soften(points, roadPasses), reach)
 					}
 					points = points[:0]
 					continue
@@ -320,7 +356,7 @@ func drawRoads(canvas *unison.Canvas, s *Scene, view *View) {
 				points = append(points, m.Mesh.Pos[cell])
 			}
 			if len(points) > 1 {
-				spots.trace(path(one.Kind), soften(points, roadPasses))
+				spots.trace(path(one.Kind), soften(points, roadPasses), reach)
 			}
 		}
 	})
@@ -337,15 +373,17 @@ func drawRoads(canvas *unison.Canvas, s *Scene, view *View) {
 // runs through outside the regions of both or beside the border of either. So a stretch is drawn as far as the first
 // such cell that another map is nearer to, where that map's stretch takes the highway up, and again from the next
 // that this map is the nearest to. From one that no map has the whole of, it is drawn if this map is the nearest to
-// the one after it.
-func (s *Scene) kept(i int, stretch *gen.Road) [][]sphere.Vec3 {
-	m := s.maps[i]
-	mesh := m.Mesh
-	highway := m.Parent.Roads[stretch.Parent].Cells
+// the one after it. highway holds the cells of the continent's that the highway runs through, in the order of their
+// indexes.
+func (s *Scene) kept(i int, stretch *gen.Road, highway []int32) [][]sphere.Vec3 {
+	mesh := s.maps[i].Mesh
 	// held returns whether a cell of the stretch is one of the continent's that the highway runs through, and the
 	// map that keeps it if so.
 	held := func(cell int32) (nearest int, ok bool) {
-		if int(cell) >= len(mesh.Source) || !slices.Contains(highway, mesh.Source[cell]) {
+		if int(cell) >= len(mesh.Source) {
+			return -1, false
+		}
+		if _, found := slices.BinarySearch(highway, mesh.Source[cell]); !found {
 			return -1, false
 		}
 		return s.keeper(mesh.Source[cell]), true

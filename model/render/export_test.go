@@ -10,6 +10,7 @@
 package render
 
 import (
+	"slices"
 	"time"
 
 	"github.com/richardwilkes/genesis/model/gen"
@@ -28,7 +29,7 @@ var RoadLines = roadLines
 // Kept returns the parts of a stretch of a highway on the map at an index among a scene's that are drawn from it.
 func Kept(s *Scene, i int, stretch *gen.Road) [][]sphere.Vec3 {
 	s.reaches()
-	return s.kept(i, stretch)
+	return s.kept(i, stretch, slices.Sorted(slices.Values(s.maps[i].Parent.Roads[stretch.Parent].Cells)))
 }
 
 // Hillshade returns how brightly each cell of a map is lit.

@@ -258,40 +258,43 @@ func (p *pen) bend(a, b, c spot, halvings int) {
 	p.bend(half, after, c, halvings-1)
 }
 
-// drawCoastline outlines the seas and the lakes, along the same lines that the base layer changes from land to water.
-// Each part of the world is outlined from the map that the base layer draws it from.
-func drawCoastline(canvas *unison.Canvas, s *Scene, view *View) {
-	spots := newSpotter(view)
-	path := unison.NewPath()
-	trace := func(m *gen.Map, tris [][3]int32, skip func(a, b, c int32) bool) {
-		traceContour(path, m.Mesh, tris, &spots, m.Elevation, 0, skip)
-		if len(m.Lakes) != 0 {
-			traceContour(path, m.Mesh, tris, &spots, lakeCover(m), 0.5, skip)
-		}
+// outside reports whether a line or a curve between three spots, two of which may be the same, is sure to miss the
+// image, given how far from its middle what is drawn of it may reach, in pixels. It may bulge beyond the spots, but by
+// less than they are apart.
+func (s *spotter) outside(a, b, c spot, reach float32) bool {
+	if !a.shown || !b.shown || !c.shown {
+		return false
 	}
-	for i, m := range s.maps {
-		for _, run := range s.triangles(i) {
-			trace(m, m.Mesh.Tris[run[0]:run[1]], nil)
-		}
-	}
-	s.above(func(_ *gen.Map) bool { return true }, func(m *gen.Map, skip func(a, b, c int32) bool) {
-		trace(m, m.Mesh.Tris, skip)
-	})
-	canvas.DrawPath(path, strokePaint(coastColor, max(math.Sqrt(view.Scale/referenceScale), 0.75)))
+	left, right := min(a.at.X, b.at.X, c.at.X), max(a.at.X, b.at.X, c.at.X)
+	top, bottom := min(a.at.Y, b.at.Y, c.at.Y), max(a.at.Y, b.at.Y, c.at.Y)
+	reach += max(right-left, bottom-top)
+	return right < -reach || bottom < -reach || left > float32(s.view.Width)+reach || top > float32(s.view.Height)+reach
 }
 
-// traceContour adds to the path the line along which a layer's value, interpolated between cells, crosses a level in
-// the given triangles of a mesh, leaving out those that skip reports, if it is not nil.
-func traceContour(path *unison.Path, mesh *sphere.Mesh, tris [][3]int32, spots *spotter, layer []float64,
-	level float64, skip func(a, b, c int32) bool,
-) {
-	// The line crosses a triangle straight from one of its sides to another.
-	var ends [2]sphere.Vec3
-	line := pen{spots: spots, path: path}
-	for _, tri := range tris {
-		if skip != nil && skip(tri[0], tri[1], tri[2]) {
-			continue
-		}
+// beside reports whether two spots are shown no further apart than a line may stray from where it belongs.
+func (s *spotter) beside(a, b spot) bool {
+	return a.shown && b.shown && math.Hypot(float64(a.at.X-b.at.X), float64(a.at.Y-b.at.Y)) <= lineFlatness
+}
+
+// chain is a run of the steps of a line that follow one another, each of which crosses one triangle of a mesh. Step i
+// runs from points[i] to points[i+1], which are points of the unit sphere, across the triangle tris[i].
+type chain struct {
+	points []sphere.Vec3
+	tris   []int32
+}
+
+// traceContour returns the line along which a layer's value, interpolated between cells, crosses a level, as the
+// chains that its steps make up. The line crosses a triangle straight from one of its sides to another.
+func traceContour(mesh *sphere.Mesh, layer []float64, level float64) []chain {
+	// step is the part of the line in one triangle, with the edge of the mesh that each of its ends is on.
+	type step struct {
+		ends  [2]sphere.Vec3
+		edges [2][2]int32
+		tri   int32
+	}
+	var steps []step
+	for i, tri := range mesh.Tris {
+		var one step
 		count := 0
 		for k, from := range tri {
 			to := tri[(k+1)%3]
@@ -301,48 +304,181 @@ func traceContour(path *unison.Path, mesh *sphere.Mesh, tris [][3]int32, spots *
 				continue
 			}
 			p := mesh.Pos[from]
-			ends[count] = p.Add(mesh.Pos[to].Sub(p).Scale(a / (a - b)))
+			one.ends[count] = p.Add(mesh.Pos[to].Sub(p).Scale(a / (a - b))).Normalize()
+			one.edges[count] = [2]int32{min(from, to), max(from, to)}
 			count++
 		}
-		if count != 2 {
-			continue
+		if count == 2 {
+			one.tri = int32(i)
+			steps = append(steps, one)
 		}
+	}
+	// No more than two steps end on an edge, one in each of the triangles beside it.
+	onEdge := make(map[[2]int32][2]int32, len(steps))
+	for i := range steps {
+		for _, edge := range steps[i].edges {
+			pair, found := onEdge[edge]
+			if found {
+				pair[1] = int32(i)
+			} else {
+				pair = [2]int32{int32(i), -1}
+			}
+			onEdge[edge] = pair
+		}
+	}
+	// other returns the step that ends on an edge where the given one does, or -1 if there is none.
+	other := func(i int32, edge [2]int32) int32 {
+		pair := onEdge[edge]
+		if pair[0] == i {
+			return pair[1]
+		}
+		return pair[0]
+	}
+	used := make([]bool, len(steps))
+	var chains []chain
+	// follow adds the chain that starts with a step and leaves it by one of its ends.
+	follow := func(i int32, end int) {
+		one := chain{points: []sphere.Vec3{steps[i].ends[1-end]}}
+		for {
+			used[i] = true
+			one.points = append(one.points, steps[i].ends[end])
+			one.tris = append(one.tris, steps[i].tri)
+			edge := steps[i].edges[end]
+			if i = other(i, edge); i < 0 || used[i] {
+				break
+			}
+			// The next step is left by the end that it was not reached by.
+			end = 0
+			if steps[i].edges[0] == edge {
+				end = 1
+			}
+		}
+		chains = append(chains, one)
+	}
+	// The chains with an end, which are those that run off the rim of the mesh, are followed from it. What is left goes
+	// around and meets itself.
+	for _, loops := range []bool{false, true} {
+		for i := range steps {
+			at := int32(i)
+			switch {
+			case used[i]:
+			case loops || other(at, steps[i].edges[0]) < 0:
+				follow(at, 1)
+			case other(at, steps[i].edges[1]) < 0:
+				follow(at, 0)
+			}
+		}
+	}
+	return chains
+}
+
+// chains adds to a path the steps of the chains that cross the triangles that drawn reports, other than those that
+// are sure to miss the image, given how far from its middle what is drawn of a line may reach, in pixels. The steps
+// that follow one another are drawn as one line, which leaves out a point that is beside the one before.
+func (s *spotter) chains(path *unison.Path, chains []chain, drawn func(tri int32) bool, reach float32) {
+	line := pen{spots: s, path: path}
+	for i := range chains {
+		one := &chains[i]
 		line.drawing = false
-		line.straight(spots.spot(ends[0].Normalize()), spots.spot(ends[1].Normalize()))
+		// from is where the line has got to or, when it is to start again, where the next step starts.
+		var from spot
+		known := false
+		for k, tri := range one.tris {
+			if !drawn(tri) {
+				line.drawing = false
+				known = false
+				continue
+			}
+			if !known {
+				from = s.spot(one.points[k])
+				known = true
+			}
+			to := s.spot(one.points[k+1])
+			switch {
+			case s.outside(from, to, to, reach):
+				line.drawing = false
+				from = to
+			case line.drawing && k+1 < len(one.tris) && s.beside(from, to):
+				// The line goes on from where it has got to.
+			default:
+				line.straight(from, to)
+				from = to
+			}
+		}
 	}
 }
 
+// drawCoastline outlines the seas and the lakes, along the same lines that the base layer changes from land to water.
+// Each part of the world is outlined from the map that the base layer draws it from.
+func drawCoastline(canvas *unison.Canvas, s *Scene, view *View) {
+	spots := newSpotter(view)
+	path := unison.NewPath()
+	width := max(math.Sqrt(view.Scale/referenceScale), 0.75)
+	reach := float32(width/2 + 1)
+	for i, m := range s.maps {
+		spots.chains(path, coast(m), s.drawsTriangle(i), reach)
+	}
+	s.above(func(_ *gen.Map) bool { return true }, func(m *gen.Map, skip func(a, b, c int32) bool) {
+		tris := m.Mesh.Tris
+		spots.chains(path, coast(m), func(tri int32) bool { return !skip(tris[tri][0], tris[tri][1], tris[tri][2]) }, reach)
+	})
+	canvas.DrawPath(path, strokePaint(coastColor, width))
+}
+
 // drawRivers draws each river as a curve through the cells it crosses, wider the more water it carries there. Rivers
-// too small to see at the view's scale are left out. Each part of the world has the rivers of the map that the base
-// layer draws it from, or of the finest map that covers it among those whose rivers have been worked out.
+// too small to see at the view's scale are left out, as is what is sure to miss the image. Each part of the world has
+// the rivers of the map that the base layer draws it from, or of the finest map that covers it among those whose
+// rivers have been worked out.
 func drawRivers(canvas *unison.Canvas, s *Scene, view *View) {
 	spots := newSpotter(view)
 	zoom := math.Sqrt(view.Scale / referenceScale)
 	// Stretches of about the same width share a path.
 	var paths []*unison.Path
-	var course []spot
 	line := pen{spots: &spots}
+	// A step that carries less than this is too narrow to draw.
+	least := riverWidthFlow * math.Pow(thinnestRiver/(riverWidth*zoom), 1/riverWidthPower)
 	// rivers draws the rivers of a map, leaving out each step between two cells that skip reports.
 	rivers := func(m *gen.Map, skip func(from, to int32) bool) {
+		pos := m.Mesh.Pos
+		// No river of the map is drawn wider than its widest, so what is drawn of one reaches no further from its
+		// middle than this.
+		far := float32(riverWidth*zoom*math.Pow(mostFlow(m)/riverWidthFlow, riverWidthPower)/2 + 1)
 		for i := range m.Rivers {
 			river := &m.Rivers[i]
-			if riverWidth*zoom*math.Pow(river.Flow/riverWidthFlow, riverWidthPower) < thinnestRiver {
+			if river.Flow < least {
 				// The rivers are in order of size, so the rest are smaller still.
 				break
 			}
-			course = course[:0]
-			for _, cell := range river.Cells {
-				course = append(course, spots.spot(m.Mesh.Pos[cell]))
-			}
-			last := len(course) - 1
+			cells := river.Cells
+			last := len(cells) - 1
+			line.drawing = false
+			// back, from and to are the spots of the cell before a step and of those at its ends, before is that of
+			// the middle of the step before it, and end is where the line has got to.
+			var back, from, to, before, end spot
+			held := -2    // The step that back, from and to were last worked out for
+			middled := -2 // The step that before was last worked out for
 			for k := range last {
-				if skip(river.Cells[k], river.Cells[k+1]) {
+				if m.Flow[cells[k]] < least || skip(cells[k], cells[k+1]) {
+					line.drawing = false
 					continue
 				}
-				width := riverWidth * zoom * math.Pow(m.Flow[river.Cells[k]]/riverWidthFlow, riverWidthPower)
-				if width < thinnestRiver {
+				if held == k-1 {
+					back, from = from, to
+				} else {
+					from = spots.spot(pos[cells[k]])
+					back = from
+					if k > 0 {
+						back = spots.spot(pos[cells[k-1]])
+					}
+				}
+				held = k
+				to = spots.spot(pos[cells[k+1]])
+				// What is drawn for a step lies between the cells at its ends and the one before them.
+				if spots.outside(back, from, to, far) {
+					line.drawing = false
 					continue
 				}
+				width := riverWidth * zoom * math.Pow(m.Flow[cells[k]]/riverWidthFlow, riverWidthPower)
 				step := int(width/riverWidthStep + 0.5)
 				for len(paths) <= step {
 					paths = append(paths, nil)
@@ -350,19 +486,35 @@ func drawRivers(canvas *unison.Canvas, s *Scene, view *View) {
 				if paths[step] == nil {
 					paths[step] = unison.NewPath()
 				}
-				line.path = paths[step]
-				line.drawing = false
+				// The steps that follow one another at about the same width are drawn as one line.
+				if line.path != paths[step] {
+					line.path = paths[step]
+					line.drawing = false
+				}
 				// The curve runs from the middle of one step between cells to the middle of the next, bending around
 				// the cell between them. The first and last steps are straight from and to the ends.
-				middle := spots.between(course[k], course[k+1])
-				if k == 0 {
-					line.straight(course[0], middle)
-				} else {
-					line.bend(spots.between(course[k-1], course[k]), course[k], middle, lineHalvings)
+				if k > 0 && middled != k {
+					before = spots.between(back, from)
+				}
+				middle := spots.between(from, to)
+				start := before
+				if line.drawing {
+					start = end
+				}
+				switch {
+				case k == 0:
+					line.straight(from, middle)
+					end = middle
+				case line.drawing && k+1 != last && spots.beside(start, from) && spots.beside(start, middle):
+					// A curve that would end beside where the line has got to is left out.
+				default:
+					line.bend(start, from, middle, lineHalvings)
+					end = middle
 				}
 				if k+1 == last {
-					line.straight(middle, course[last])
+					line.straight(middle, to)
 				}
+				before, middled = middle, k+1
 			}
 		}
 	}

@@ -11,6 +11,7 @@ package render
 
 import (
 	"runtime"
+	"slices"
 	"sync"
 	"weak"
 
@@ -28,6 +29,8 @@ type shading struct {
 	roots      []int32
 	borders    [][]sphere.Vec3
 	roads      [][]sphere.Vec3
+	coast      []chain
+	most       float64
 	lightOnce  sync.Once
 	lakesOnce  sync.Once
 	coverOnce  sync.Once
@@ -35,6 +38,8 @@ type shading struct {
 	rootOnce   sync.Once
 	borderOnce sync.Once
 	roadOnce   sync.Once
+	coastOnce  sync.Once
+	mostOnce   sync.Once
 }
 
 var (
@@ -81,6 +86,30 @@ func lakeCover(m *gen.Map) []float64 {
 		}
 	})
 	return s.lakes
+}
+
+// coast returns the lines along which the land of a map meets its seas and its lakes, which are where the base layer
+// changes from the one to the other.
+func coast(m *gen.Map) []chain {
+	s := shadingOf(m)
+	s.coastOnce.Do(func() {
+		s.coast = traceContour(m.Mesh, m.Elevation, 0)
+		if len(m.Lakes) != 0 {
+			s.coast = append(s.coast, traceContour(m.Mesh, lakeCover(m), 0.5)...)
+		}
+	})
+	return s.coast
+}
+
+// mostFlow returns the most water that any cell of a map carries, in cubic meters a second.
+func mostFlow(m *gen.Map) float64 {
+	s := shadingOf(m)
+	s.mostOnce.Do(func() {
+		if len(m.Flow) != 0 {
+			s.most = slices.Max(m.Flow)
+		}
+	})
+	return s.most
 }
 
 // covered returns, for each cell of the map above m, whether m has the whole of it, in which case m is what that part

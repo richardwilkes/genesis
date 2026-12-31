@@ -69,7 +69,7 @@ asked where the handover is to run, and took it as the prototype had it: see the
 
 - [x] A prototype and its pictures, and Rich's choice recorded here.
 - [x] `model/render`: the projection, forward and inverse, with its extent, its north and where it is cut.
-- [ ] `ux`: the viewport drags, zooms, fits and reveals with a projection that follows the view, and the flat map
+- [x] `ux`: the viewport drags, zooms, fits and reveals with a projection that follows the view, and the flat map
       of the world has a compass once north leans.
 - [ ] Times of the base layer and the overlays at a share of 0, of a half and of 1, against the equirectangular and
       Lambert's, in the views of [phase 26](phase-26-abreast.md).
@@ -133,6 +133,23 @@ asked where the handover is to run, and took it as the prototype had it: see the
 - With the prototype, in an image of 3,600 by 2,800 pixels of the world and its four continents, the base layer took
   between 1.05 and 1.15 times as long as the equirectangular's and the picture with its overlays between 1.17 and
   1.23 times. The times that count are those of the fourth task.
+- The viewport keeps the point of the sphere that was grabbed, as it does for a globe, and finds the middle that
+  shows it under the mouse. While the map is equirectangular that is a subtraction. After that it is found by steps
+  that go by how the point under the mouse moves with the middle, a stretch of the way at a time when the mouse has
+  gone far, since the steps can end short of a middle that is far off. A middle that a limit holds back one way is
+  moved the other way alone.
+- North stays straight up at the middle, so the map cannot be dragged on over a pole, as the approach had it. A drag
+  toward a pole ends with the pole at the middle of the panel, and a drag to the side then turns the map about it.
+  Every part of the world can still be brought to the middle.
+- So the compass of the flat map, which shows north at the middle, has only two things to show: a needle straight
+  up, or the N or S of a pole. It is there once the map has left the equirectangular, as the task asks, where it
+  says that north is not straight up everywhere.
+- Until there is a picture of the map about its new middle, the last one is moved, turned and scaled to put what
+  was at its middle, and what was a little way to the right of that and below it, where the view now shows them.
+  Without the turn, a map dragged around a pole stood still until its new picture came.
+- Two views that show the same thing have to be equal, since that is how a map view knows that its picture is still
+  good. A view of the flat map made afresh has a projection of its own, so the viewport keeps the one that it has
+  when the new one is the same.
 - Halfway through the handover, the map of a large continent that fills the view is still partly equirectangular:
   a continent of 9,700 km across is 3% of the way to Lambert's when it fits a window of three by two, and one of
   7,600 km over the pole is 60% of the way.

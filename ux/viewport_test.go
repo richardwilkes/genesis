@@ -21,7 +21,7 @@ import (
 // testFrames holds a frame for a map of the world and one for a map of part of it.
 func testFrames() map[string]render.View {
 	return map[string]render.View{
-		"world":     render.Fit(render.Equirectangular{}, 2048, 1024),
+		"world":     render.Flat(0, 0, 2048/(2*math.Pi), 2048, 1024),
 		"continent": render.Frame(sphere.FromLatLon(40, 100), 0.4, 500),
 	}
 }
@@ -51,13 +51,17 @@ func TestViewportZoomKeepsThePointUnderTheMouse(t *testing.T) {
 			port := newViewport(&frame)
 			port.resize(800, 400, 1)
 			port.zoom(3, 400, 200)
-			for _, factor := range []float64{1.5, 2, 0.75} {
-				x, y := port.view.Plane(620, 90)
+			// The last of these take the flat map of the world back to the equirectangular.
+			for _, factor := range []float64{1.5, 2, 0.75, 0.6, 0.6, 0.8} {
+				p, ok := port.view.Projection.Inverse(port.view.Plane(620, 90))
+				c.True(ok)
 				scale := port.view.Scale
 				port.zoom(factor, 620, 90)
 				c.True(math.Abs(port.view.Scale/scale-factor) < 1e-9)
+				x, y, ok := port.view.Projection.Forward(p)
+				c.True(ok)
 				px, py := port.view.Pixel(x, y)
-				c.True(math.Abs(px-620) < 1e-6 && math.Abs(py-90) < 1e-6)
+				c.True(math.Abs(px-620) < 1e-6 && math.Abs(py-90) < 1e-6, "zoomed by %v, the point is at %v, %v", factor, px, py)
 			}
 		})
 	}
@@ -79,6 +83,9 @@ func TestViewportStaysWithinTheMap(t *testing.T) {
 
 			port.zoom(1e6, 450, 150)
 			c.Equal(least*maxZoom, port.view.Scale)
+			if follows(frame.Projection) {
+				return
+			}
 
 			// Dragged as far as can be, the corners of the map end up in the corners of the panel.
 			port.hold(0, 0, 1e9, 1e9)
@@ -87,6 +94,93 @@ func TestViewportStaysWithinTheMap(t *testing.T) {
 			port.hold(0, 0, -1e9, -1e9)
 			x, y = port.view.Plane(900, 300)
 			c.True(math.Abs(x-halfWidth) < 1e-9 && math.Abs(y+halfHeight) < 1e-9)
+		})
+	}
+}
+
+// TestViewportDragsTheFlatMap pins that dragging the flat map of a world keeps what was grabbed under the mouse
+// however the map is drawn there, and whichever way the mouse went: as the equirectangular, which stays within its
+// edges, as Lambert's about the middle of the panel, which goes on over a pole and around the world, and as what lies
+// between them.
+func TestViewportDragsTheFlatMap(t *testing.T) {
+	frame := render.Flat(0, 0, 2048/(2*math.Pi), 2048, 1024)
+	for _, tc := range []struct {
+		name string
+		zoom float64
+		// share is how far the map is to be from the equirectangular to Lambert's: 0, 1 or anything between.
+		share float64
+	}{
+		{name: "the equirectangular", zoom: 1.9, share: 0},
+		{name: "between the two", zoom: 2.3, share: 0.5},
+		{name: "Lambert's", zoom: 12, share: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := check.New(t)
+			port := newViewport(&frame)
+			port.resize(900, 450, 1)
+			port.zoom(tc.zoom, 450, 225)
+			mixed, ok := port.view.Projection.(*render.Mixed)
+			c.True(ok)
+			if tc.share == 0 || tc.share == 1 {
+				c.Equal(tc.share, mixed.Share())
+			} else {
+				c.True(mixed.Share() > 0.1 && mixed.Share() < 0.4, "the map is %v of the way to Lambert's", mixed.Share())
+			}
+			under := func(px, py float64) sphere.Vec3 {
+				p, shown := port.view.Projection.Inverse(port.view.Plane(px, py))
+				c.True(shown)
+				return p
+			}
+			// about returns the middle that the map is drawn about, and how far it is to Lambert's.
+			about := func() (lon, lat, share float64) {
+				drawn, flat := port.view.Projection.(*render.Mixed)
+				if !flat {
+					t.Fatalf("the flat map is drawn with a %T", port.view.Projection)
+				}
+				lon, lat = drawn.About()
+				return lon, lat, drawn.Share()
+			}
+			grabbed := under(300, 150)
+			port.grab(300, 150)
+			port.drag(800, 400)
+			port.drag(380, 260)
+			c.True(under(380, 260).Sub(grabbed).Length() < 1e-9, "what was grabbed is not under the mouse")
+			c.False(port.fitted)
+			c.Equal(0.0, port.view.X)
+			c.Equal(0.0, port.view.Y)
+			_, _, share := about()
+			c.Equal(mixed.Share(), share, "the drag changed how the map is drawn")
+
+			// Dragged down and to the right for as long as it goes, the equirectangular ends with its corner in that
+			// of the panel. What lies between ends with the north pole a little way into the panel and the date line
+			// some way into it. Lambert's ends with the pole in the middle, and still turns about it.
+			port.grab(450, 225)
+			port.drag(1e6, 1e6)
+			var before render.View
+			for range 40 {
+				before = port.view
+				port.grab(450, 225)
+				port.drag(900, 450)
+			}
+			c.Equal(before, port.view)
+			lon, lat, _ := about()
+			wide, high := 900/port.view.Scale, 450/port.view.Scale
+			switch tc.share {
+			case 0:
+				c.True(math.Abs(lon+math.Pi-wide/2) < 1e-9, "the middle is at longitude %v", lon)
+				c.True(math.Abs(lat-math.Pi/2+high/2) < 1e-9, "the middle is at latitude %v", lat)
+			case 1:
+				c.Equal(math.Pi/2, lat)
+				grabbed = under(300, 150)
+				port.grab(300, 150)
+				port.drag(600, 150)
+				c.True(under(600, 150).Sub(grabbed).Length() < 1e-9, "what was grabbed is not under the mouse")
+				_, lat, _ = about()
+				c.True(math.Abs(lat-math.Pi/2) < 1e-9, "the middle is at latitude %v", lat)
+			default:
+				c.True(math.Abs(lon+math.Pi-(1-mixed.Share())*wide/2) < 1e-9, "the middle is at longitude %v", lon)
+				c.True(lat > math.Pi/2-high/2+0.001 && lat < math.Pi/2-high/4, "the middle is at latitude %v", lat)
+			}
 		})
 	}
 }
@@ -112,7 +206,7 @@ func TestViewportSetFrame(t *testing.T) {
 
 func TestViewportResize(t *testing.T) {
 	c := check.New(t)
-	frame := render.Fit(render.Equirectangular{}, 2048, 1024)
+	frame := render.Flat(0, 0, 2048/(2*math.Pi), 2048, 1024)
 	port := newViewport(&frame)
 	port.resize(800, 400, 1)
 	port.resize(400, 200, 1)
@@ -120,10 +214,13 @@ func TestViewportResize(t *testing.T) {
 
 	port.zoom(8, 100, 50)
 	want := port.view
+	middle, ok := want.Projection.Inverse(want.Plane(200, 100))
+	c.True(ok)
 	port.resize(1000, 600, 2)
 	c.Equal(want.Scale*2, port.view.Scale, "the same size in points")
-	c.Equal(want.X, port.view.X)
-	c.Equal(want.Y, port.view.Y)
+	still, ok := port.view.Projection.Inverse(port.view.Plane(500, 300))
+	c.True(ok)
+	c.True(still.Sub(middle).Length() < 1e-12, "what was at the middle is no longer there")
 
 	port.resize(400, 200, 1)
 	port.zoom(1e-6, 0, 0)

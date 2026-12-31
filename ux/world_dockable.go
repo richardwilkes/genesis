@@ -120,7 +120,7 @@ func (d *WorldDockable) needsSave() bool {
 func (d *WorldDockable) addContent() {
 	global := settings.Global()
 	d.mapView = NewMapView(&MapFrames{
-		Flat: render.Fit(render.Equirectangular{}, 2048, 1024),
+		Flat: render.Flat(0, 0, 2048/(2*math.Pi), 2048, 1024),
 		// The globe faces where the equator crosses longitude 0, which is in the middle of the flat map.
 		Globe: render.Globe(sphere.Vec3{X: 1}, math.Pi/2, 1024),
 	}, global.MapGlobe, global.MapStyle, render.NewOverlays(global.MapOverlays...))

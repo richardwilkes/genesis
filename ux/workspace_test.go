@@ -1138,31 +1138,58 @@ func TestToolbarZooms(t *testing.T) {
 	s.Equal(fitted, onUI(s, view.View))
 }
 
-// TestMouseMovesTheMap pins that the wheel zooms about the mouse and that dragging takes the map along with it.
+// TestMouseMovesTheMap pins that the wheel zooms about the mouse and that dragging takes the map along with it, on the
+// flat map of a world that is zoomed in, which is drawn about its middle and so has a compass.
 func TestMouseMovesTheMap(t *testing.T) {
 	s := start(t, writeWorld(t, "world"))
 	d, _ := s.waitForMap()
 	view := d.MapView()
+	compass := view.Compass()
+	hidden := func() bool { return compass.Hidden }
+	s.True(onUI(s, hidden), "the flat map of a world that shows all of it has a compass")
 	// Close enough in that the limits on panning don't come into it.
 	s.True(s.Do(func() { view.Zoom(8) }))
-	under := func(offset geom.Point) (x, y float64) {
+	s.waitForMap()
+	s.False(onUI(s, hidden), "the flat map of a world that is zoomed in has no compass")
+	s.Equal(render.North{}, onUI(s, view.CompassNorth))
+	under := func(offset geom.Point) sphere.Vec3 {
 		shown := onUI(s, view.View)
-		return shown.Plane(float64(offset.X*s.Scale()), float64(offset.Y*s.Scale()))
+		p, ok := shown.Projection.Inverse(shown.Plane(float64(offset.X*s.Scale()), float64(offset.Y*s.Scale())))
+		s.True(ok)
+		return p
 	}
-	near := func(x1, y1, x2, y2 float64) bool { return math.Hypot(x2-x1, y2-y1) < 1e-6 }
 
 	at := geom.NewPoint(150, 120)
-	x, y := under(at)
+	p := under(at)
 	scale := onUI(s, view.View).Scale
 	s.Wheel(s.PanelPoint(view, at), geom.NewPoint(0, 1), mod.None)
-	zoomedX, zoomedY := under(at)
 	s.True(onUI(s, view.View).Scale > scale, "turning the wheel up should enlarge the map")
-	s.True(near(x, y, zoomedX, zoomedY), "the wheel moved what is under the mouse")
+	s.True(under(at).Sub(p).Length() < 1e-9, "the wheel moved what is under the mouse")
 
+	// Until there is a picture of the map about its new middle, the last one is shown where the map has gone.
+	s.waitForMap()
+	before := s.pixels(view)
+	release := s.holdPictures()
 	to := geom.NewPoint(230, 90)
 	s.Drag(s.PanelPoint(view, at), s.PanelPoint(view, to), 4)
-	draggedX, draggedY := under(to)
-	s.True(near(x, y, draggedX, draggedY), "the map did not follow the mouse")
+	s.True(under(to).Sub(p).Length() < 1e-9, "the map did not follow the mouse")
+	moved := s.pixels(view)
+	dx, dy := int((to.X-at.X)*s.Scale()), int((to.Y-at.Y)*s.Scale())
+	var same, all int
+	for y := max(-dy, 0) + 8; y < before.Rect.Dy()-max(dy, 0)-8; y += 16 {
+		for x := max(-dx, 0) + 8; x < before.Rect.Dx()-max(dx, 0)-8; x += 16 {
+			was, is := before.NRGBAAt(x, y), moved.NRGBAAt(x+dx, y+dy)
+			all++
+			apart := math.Abs(float64(was.R)-float64(is.R)) + math.Abs(float64(was.G)-float64(is.G)) +
+				math.Abs(float64(was.B)-float64(is.B))
+			if apart < 60 {
+				same++
+			}
+		}
+	}
+	s.True(all > 100 && same > all*8/10, "%d of %d pixels of the last picture moved with the map", same, all)
+	release()
+	s.waitForMap()
 }
 
 // TestReadoutFollowsTheMouse pins that the line below the map describes what is under the mouse, and only while the

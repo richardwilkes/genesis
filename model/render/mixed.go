@@ -370,9 +370,10 @@ func Flat(lon, lat, scale float64, width, height int) View {
 			roomY = min(roomY-high/2+lean*lean/3, roomY)
 		}
 	}
-	lon = math.Remainder(lon, 2*math.Pi)
 	if roomX < math.Pi {
 		lon = min(max(lon, -roomX), roomX)
+	} else {
+		lon = math.Remainder(lon, 2*math.Pi)
 	}
 	return View{
 		Projection: NewMixed(lon, min(max(lat, -roomY), roomY), share),

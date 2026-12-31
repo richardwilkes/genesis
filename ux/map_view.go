@@ -39,6 +39,9 @@ const (
 	// turningPixels is the most pixels a picture of a globe has while the globe is being turned, when it matters more
 	// that the picture is soon ready than that it is sharp.
 	turningPixels = 1000000
+	// movedSide is how far from the middle of the last picture of the flat map of a world the points lie that say how
+	// the map has turned and grown since, as a part of half of the picture's shorter side.
+	movedSide = 0.5
 )
 
 // MapFrames holds the part of a map to show when zoomed to fit, both as a flat map and on a globe. The views may be of
@@ -507,22 +510,73 @@ func (v *MapView) draw(gc *unison.Canvas, dirty geom.Rect) {
 	if !sameSurface(was.Projection, v.port.view.Projection) {
 		return
 	}
-	left, top := v.port.view.Pixel(was.Plane(0, 0))
-	right, bottom := v.port.view.Pixel(was.Plane(float64(was.Width), float64(was.Height)))
 	scale := float32(1 / v.port.density)
 	gc.Scale(geom.NewPoint(scale, scale))
-	gc.DrawImageInRect(v.picture, geom.NewRect(float32(left), float32(top), float32(right-left), float32(bottom-top)),
-		nil, nil)
+	if follows(was.Projection) && was.Projection != v.port.view.Projection {
+		if !v.drawMoved(gc, was) {
+			return
+		}
+	} else {
+		left, top := v.port.view.Pixel(was.Plane(0, 0))
+		right, bottom := v.port.view.Pixel(was.Plane(float64(was.Width), float64(was.Height)))
+		gc.DrawImageInRect(v.picture,
+			geom.NewRect(float32(left), float32(top), float32(right-left), float32(bottom-top)), nil, nil)
+	}
 	// The highlight is drawn each time, rather than into the picture, so that it need not wait for a new picture when
 	// the view stays as it is. It is drawn where the picture has what it is for, which on a globe that has since been
 	// turned is not where the view does. The compass is of the picture in the same way.
 	view := v.port.view
-	view.Projection = was.Projection
+	if isGlobe(view.Projection) {
+		view.Projection = was.Projection
+	}
 	view.Density = v.port.density
 	if v.highlight != nil {
 		render.DrawHighlight(gc, &view, v.highlight)
 	}
 	v.compass.show(&view)
+}
+
+// drawMoved draws the last picture of the flat map of a world that has since been moved or zoomed. The map is drawn
+// about its middle, so the picture is of another map than the view now shows. It is moved, turned and scaled to put
+// what was at its middle, and what was a little way to the right of that and below it, where the view now shows them,
+// which is right there and near enough around. It returns false if the view does not show what was at the middle.
+func (v *MapView) drawMoved(gc *unison.Canvas, was *render.View) bool {
+	now := &v.port.view
+	// at returns where the view now shows what the picture has at a position.
+	at := func(px, py float64) (x, y float64, ok bool) {
+		p, ok := was.Projection.Inverse(was.Plane(px, py))
+		if !ok {
+			return 0, 0, false
+		}
+		if x, y, ok = now.Projection.Forward(p); !ok {
+			return 0, 0, false
+		}
+		x, y = now.Pixel(x, y)
+		return x, y, true
+	}
+	halfWidth, halfHeight := float64(was.Width)/2, float64(was.Height)/2
+	x, y, ok := at(halfWidth, halfHeight)
+	if !ok {
+		return false
+	}
+	turn := 0.0
+	wider, higher := now.Scale/was.Scale, now.Scale/was.Scale
+	side := movedSide * min(halfWidth, halfHeight)
+	if sideX, sideY, shown := at(halfWidth+side, halfHeight); shown {
+		turn = math.Atan2(sideY-y, sideX-x)
+		wider = math.Hypot(sideX-x, sideY-y) / side
+	}
+	if sideX, sideY, shown := at(halfWidth, halfHeight+side); shown {
+		higher = math.Hypot(sideX-x, sideY-y) / side
+	}
+	gc.Save()
+	gc.Translate(geom.NewPoint(float32(x), float32(y)))
+	gc.Rotate(float32(turn * 180 / math.Pi))
+	gc.Scale(geom.NewPoint(float32(wider), float32(higher)))
+	gc.DrawImageInRect(v.picture,
+		geom.NewRect(float32(-halfWidth), float32(-halfHeight), float32(was.Width), float32(was.Height)), nil, nil)
+	gc.Restore()
+	return true
 }
 
 // refreshPicture starts another goroutine drawing a new picture if the one there is does not show what it should. Only
@@ -561,7 +615,8 @@ func (v *MapView) refreshPicture() {
 }
 
 // sameSurface reports whether a picture of a map in one projection can stand in for one in the other until that is
-// ready. It can if they are the same, or are both of a globe, however it is turned.
+// ready. It can if they are the same, or are both of a globe, however it is turned, or both of the flat map of a
+// world, wherever its middle is.
 func sameSurface(a, b render.Projection) bool {
-	return a == b || isGlobe(a) && isGlobe(b)
+	return a == b || isGlobe(a) && isGlobe(b) || follows(a) && follows(b)
 }

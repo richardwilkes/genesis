@@ -73,7 +73,7 @@ asked where the handover is to run, and took it as the prototype had it: see the
       of the world has a compass once north leans.
 - [x] Times of the base layer and the overlays at a share of 0, of a half and of 1, against the equirectangular and
       Lambert's, in the views of [phase 26](phase-26-abreast.md).
-- [ ] `plan/design.md`: "Rendering" and "App".
+- [x] `plan/design.md`: "Rendering" and "App".
 
 ## Done when
 

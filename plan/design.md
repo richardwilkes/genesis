@@ -307,8 +307,19 @@ backlog.
 
 ## Rendering
 
-- A `Projection` interface with forward and inverse: equirectangular for the world, Lambert azimuthal equal-area for
-  continents and regions, and orthographic for either on a globe.
+- A `Projection` interface with forward and inverse: equirectangular for a picture of the whole world, Lambert azimuthal
+  equal-area for continents and regions, orthographic for either on a globe, and for the flat map of the world's tab one
+  that follows what the map is zoomed in on.
+- The flat map of the world's tab is drawn about the middle of its view. It is the equirectangular while the view shows
+  half of the way around the world or 1.8 radians of latitude, or more, and Lambert's about its middle once the view
+  shows 60% of both or less, so that what is there has its true shape at any latitude. Between the two, the point shown
+  at a position is the one in the direction of the weighted mean of the points that the two have there. That is direct,
+  so the base layer costs little more than the equirectangular's. Where a point falls is found by steps: from between
+  where the two have it, from where Lambert's has it as the share falls from 1 when that fails, and for the overlays
+  from where the last point fell. The mix cannot start in a wider view, where it would fold near a pole and show some of
+  the world twice, and it uses only the part of the plane that such a view can reach. How far a view can be moved grows
+  with the share, from the edges of the equirectangular to anywhere, and stops short of the fold past a pole, so that
+  the map never jumps as it is zoomed.
 - Base layer: an own software rasterizer fills an RGBA buffer pixel by pixel. It inverts the projection, finds the mesh
   triangle that holds the point by walking from the previous pixel's cell, and colors it with continuous values
   interpolated, the coastline at the interpolated sea-level contour, and hillshade. Outside a patch it falls back to
@@ -376,12 +387,18 @@ One workspace window, as in `../gcs/ux/workspace.go`: a navigator, a document do
   region, continent), double-click to open a child, and a menu that adds a settlement where the mouse is or removes the
   one there. It offers a village, a town or a city on the land of a region whose map the tab shows, and only a city
   elsewhere. Pan and zoom handling borrows from `../maptics/internal/battlemap`.
+- Dragging the flat map of the world, or zooming it about the mouse, keeps the point of the sphere that is under the
+  mouse there, as turning a globe does. The map is drawn about its middle, so the viewport finds the middle that does
+  so. North stays straight up at the middle: a drag toward a pole ends with the pole in the middle of the panel, and a
+  drag to the side then turns the map about it. Until there is a picture of the new view, the last one is shown moved,
+  turned and scaled to match.
 - Toolbar on the dockable: style popup, a toggle between the flat map and a globe that dragging turns, overlay toggles,
   zoom and, on the tab of a continent or a region, a Neighbors toggle, which is on to begin with.
-- Compass at the top right of the map: a needle that points the way north lies at the middle of the view, or an N or
-  an S in place of the needle when a pole is there. Every globe has one, and so does the flat map of a continent or a
-  region, where north is straight up only at the map's middle. The flat map of the world has none, since north is
-  straight up all over it. A click on a globe's compass turns the globe about its middle until north is up.
+- Compass at the top right of the map: a needle that points the way north lies at the middle of the view, or an N or an
+  S in place of the needle when a pole is there. Every globe has one, and so does the flat map of a continent or a
+  region, where north is straight up only at the map's middle. The flat map of the world has one once it is zoomed in
+  far enough to be drawn about its middle, and none before that, when north is straight up all over it. A click on a
+  globe's compass turns the globe about its middle until north is up.
 - Inspector dockable: seed with a randomize button, world parameters, the selected node's overrides. A region can have a
   settlement added, a settlement that was generated can be removed, and one that was added can be given a type, a
   population and a place. Edits go through undo, as GCS settings dockables do.
@@ -459,12 +476,14 @@ Each test pins a stated guarantee:
   stage that is running when an atlas is revised goes on if the edit does not bear on it; going back to the spec before
   the last change generates nothing; an atlas counts once the memory that a node's maps share; maps taken from a cache
   are those that are generated, and only what a change to the spec bears on is generated again.
-- `render`: projection forward then inverse returns the input; north at the middle of a globe lies along the meridian
-  there however the globe is turned, and in no direction at a pole; a scene of two regions' maps is drawn from each
-  where its own cells are, and shows nothing of one where the other is drawn; a scene of regions of two continents is
-  drawn from each region's map where that region is, and a point is found in the map that it is drawn from whichever map
-  the point before it was in; a step of a highway that both have is drawn from one of them; a view shows a part of the
-  sphere that reaches into its image.
+- `render`: projection forward then inverse returns the input; a view of the flat map shows each point of the sphere
+  once, the right way round, wherever it may be moved and however far it is from the equirectangular to Lambert's, is
+  the one or the other to the pixel at either end, and does not jump as it is zoomed; north at the middle of a globe
+  lies along the meridian there however the globe is turned, and in no direction at a pole; a scene of two regions' maps
+  is drawn from each where its own cells are, and shows nothing of one where the other is drawn; a scene of regions of
+  two continents is drawn from each region's map where that region is, and a point is found in the map that it is drawn
+  from whichever map the point before it was in; a step of a highway that both have is drawn from one of them; a view
+  shows a part of the sphere that reaches into its image.
 
 Model behavior is tested in `model`. `ux` tests start a headless workspace through `ux/uxtest` only where the behavior
 needs the real UI, and never call `t.Parallel`.

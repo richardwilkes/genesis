@@ -91,31 +91,42 @@ func placed(m *gen.Map) *gen.Map {
 	return m
 }
 
-// drawRegions draws the borders between the regions of each continent that a scene has the map of as dashed lines,
-// and the border between the continent and the land of another that lies against it.
-func drawRegions(canvas *unison.Canvas, s *Scene, view *View) {
-	spots := newSpotter(view)
+// startRegions starts working out the borders between the regions of each continent that a scene has the map of, and
+// the border between the continent and the land of another that lies against it, and returns a function that draws
+// them as dashed lines.
+func startRegions(s *Scene, view *View) func(canvas *unison.Canvas) {
 	size, _ := placeSize(view)
-	image := geom.NewRect(0, 0, float32(view.Width), float32(view.Height))
-	path := unison.NewPath()
-	one := unison.NewPath()
-	for _, m := range s.continents() {
-		for _, border := range regionBorders(m) {
-			one.Reset()
-			// A dash falls where it does by how long the line is up to it, so the whole of the line is traced.
-			spots.trace(one, border, -1)
-			// Dashes take as long to make out of sight as in it, so a line that does not come into the image is left
-			// out.
-			if one.Bounds().Inset(geom.NewUniformInsets(-borderWidth * size)).Intersects(image) {
-				path.Path(one, false)
+	continents := s.continents()
+	jobs := make([]func() []*unison.Path, 0, len(continents))
+	for _, m := range continents {
+		jobs = append(jobs, func() []*unison.Path {
+			spots := newSpotter(view)
+			image := geom.NewRect(0, 0, float32(view.Width), float32(view.Height))
+			path := unison.NewPath()
+			one := unison.NewPath()
+			for _, border := range regionBorders(m) {
+				one.Reset()
+				// A dash falls where it does by how long the line is up to it, so the whole of the line is traced.
+				spots.trace(one, border, -1)
+				// Dashes take as long to make out of sight as in it, so a line that does not come into the image is
+				// left out.
+				if one.Bounds().Inset(geom.NewUniformInsets(-borderWidth * size)).Intersects(image) {
+					path.Path(one, false)
+				}
 			}
+			return []*unison.Path{path}
+		})
+	}
+	lines := apart(jobs)
+	return func(canvas *unison.Canvas) {
+		paint := strokePaint(borderColor, borderWidth*float64(size))
+		// A dash that is still being drawn where its line ends stops there. Rounded ends would reach past it.
+		paint.SetStrokeCap(strokecap.Butt)
+		paint.SetPathEffect(unison.NewDashPathEffect([]float32{borderDash * size, borderGap * size}, 0))
+		for _, path := range joined(lines()) {
+			canvas.DrawPath(path, paint)
 		}
 	}
-	paint := strokePaint(borderColor, borderWidth*float64(size))
-	// A dash that is still being drawn where its line ends stops there. Rounded ends would reach past it.
-	paint.SetStrokeCap(strokecap.Butt)
-	paint.SetPathEffect(unison.NewDashPathEffect([]float32{borderDash * size, borderGap * size}, 0))
-	canvas.DrawPath(path, paint)
 }
 
 // traceBorders returns the lines along which the regions of a continent's map meet, each as the points of the unit
@@ -284,95 +295,134 @@ func (s *spotter) trace(path *unison.Path, points []sphere.Vec3, reach float32) 
 	line.lift()
 }
 
-// drawRoads draws a scene's roads, the wider the more of a road each is, with the lesser ones beneath. Each part of the
-// world has the roads of the finest map that covers it, among those that have any: a region's own, and beyond them the
-// highways of the rest of its continent. Where the maps of several regions lie side by side, each has all of the roads
-// between its own places, and of a highway what kept gives it.
-func drawRoads(canvas *unison.Canvas, s *Scene, view *View) {
+// startRoads starts working out a scene's roads, and returns a function that draws them, the wider the more of a road
+// each is, with the lesser ones beneath. Each part of the world has the roads of the finest map that covers it, among
+// those that have any: a region's own, and beyond them the highways of the rest of its continent. Where the maps of
+// several regions lie side by side, each has all of the roads between its own places, and of a highway what kept
+// gives it.
+func startRoads(s *Scene, view *View) func(canvas *unison.Canvas) {
 	size, _ := placeSize(view)
-	spots := newSpotter(view)
-	var paths [road.Highway + 1]*unison.Path
-	path := func(kind road.Kind) *unison.Path {
-		if paths[kind] == nil {
-			paths[kind] = unison.NewPath()
-		}
-		return paths[kind]
-	}
 	has := func(m *gen.Map) bool { return len(m.Roads) != 0 }
 	// What is drawn of a road reaches no further from its middle than this.
 	reach := float32(roadHighway*float64(size)/2 + 1)
-	sight := spots.sight(reach)
-	// whole adds the whole of a road of a map, unless the cap that holds its line is out of sight.
-	whole := func(m *gen.Map, i int) {
-		if caps := roadCaps(m); !misses(&caps[i], &sight) {
-			spots.trace(path(m.Roads[i].Kind), roadLines(m)[i], reach)
-		}
-	}
-	// highways holds the cells of each highway of the map above the scene's that a stretch has been drawn of, in the
-	// order of their indexes.
-	highways := make(map[int32][]int32)
+	var jobs []func() []*unison.Path
 	finest := true
 	for i, m := range s.maps {
-		if !has(m) {
-			continue
-		}
-		finest = false
-		for k := range m.Roads {
-			one := &m.Roads[k]
-			if s.alone() || one.Parent == gen.None {
-				whole(m, k)
-				continue
-			}
-			highway, found := highways[one.Parent]
-			if !found {
-				highway = slices.Sorted(slices.Values(m.Parent.Roads[one.Parent].Cells))
-				highways[one.Parent] = highway
-			}
-			for _, part := range s.kept(i, one, highway) {
-				if len(part) == len(one.Cells) {
-					whole(m, k)
-				} else {
-					spots.trace(path(one.Kind), soften(part, roadPasses), reach)
-				}
-			}
+		if has(m) {
+			finest = false
+			jobs = append(jobs, func() []*unison.Path { return s.roadPaths(i, view, reach) })
 		}
 	}
-	var points []sphere.Vec3
 	s.above(has, func(m *gen.Map, skip func(a, b, c int32) bool) {
 		all := finest
 		finest = false
-		for i := range m.Roads {
-			one := &m.Roads[i]
-			if all {
-				whole(m, i)
-				continue
-			}
-			// What is left of a road that a finer map covers a part of is drawn a stretch at a time. The ends of a
-			// stretch stay where they are, which is where the finer map takes the road up.
-			points = points[:0]
-			for k, cell := range one.Cells {
-				if k > 0 && skip(one.Cells[k-1], cell, sphere.NoVertex) {
-					if len(points) > 1 {
-						spots.trace(path(one.Kind), soften(points, roadPasses), reach)
-					}
-					points = points[:0]
+		jobs = append(jobs, func() []*unison.Path {
+			lines := newRoadTracer(view, reach)
+			var points []sphere.Vec3
+			for i := range m.Roads {
+				one := &m.Roads[i]
+				if all {
+					lines.whole(m, i)
 					continue
 				}
-				if len(points) == 0 && k > 0 {
-					points = append(points, m.Mesh.Pos[one.Cells[k-1]])
+				// What is left of a road that a finer map covers a part of is drawn a stretch at a time. The ends of a
+				// stretch stay where they are, which is where the finer map takes the road up.
+				points = points[:0]
+				for k, cell := range one.Cells {
+					if k > 0 && skip(one.Cells[k-1], cell, sphere.NoVertex) {
+						lines.part(one.Kind, points)
+						points = points[:0]
+						continue
+					}
+					if len(points) == 0 && k > 0 {
+						points = append(points, m.Mesh.Pos[one.Cells[k-1]])
+					}
+					points = append(points, m.Mesh.Pos[cell])
 				}
-				points = append(points, m.Mesh.Pos[cell])
+				lines.part(one.Kind, points)
 			}
-			if len(points) > 1 {
-				spots.trace(path(one.Kind), soften(points, roadPasses), reach)
-			}
-		}
+			return lines.paths
+		})
 	})
-	for kind, width := range [...]float64{road.Track: roadTrack, road.Road: roadRoad, road.Highway: roadHighway} {
-		if paths[kind] != nil {
-			canvas.DrawPath(paths[kind], strokePaint(roadColor, width*float64(size)))
+	lines := apart(jobs)
+	return func(canvas *unison.Canvas) {
+		paths := joined(lines())
+		for kind, width := range [...]float64{road.Track: roadTrack, road.Road: roadRoad, road.Highway: roadHighway} {
+			if kind < len(paths) && paths[kind] != nil {
+				canvas.DrawPath(paths[kind], strokePaint(roadColor, width*float64(size)))
+			}
 		}
 	}
+}
+
+// roadPaths returns the roads of one of a scene's maps as a view shows them, those of each kind in the path at its
+// index, given how far from its middle what is drawn of a road may reach, in pixels.
+func (s *Scene) roadPaths(i int, view *View, reach float32) []*unison.Path {
+	m := s.maps[i]
+	lines := newRoadTracer(view, reach)
+	if !s.alone() {
+		// kept goes by how far each of the maps reaches.
+		s.reaches()
+	}
+	// highways holds the cells of each highway of the map above that a stretch has been drawn of, in the order of
+	// their indexes.
+	highways := make(map[int32][]int32)
+	for k := range m.Roads {
+		one := &m.Roads[k]
+		if s.alone() || one.Parent == gen.None {
+			lines.whole(m, k)
+			continue
+		}
+		highway, found := highways[one.Parent]
+		if !found {
+			highway = slices.Sorted(slices.Values(m.Parent.Roads[one.Parent].Cells))
+			highways[one.Parent] = highway
+		}
+		for _, part := range s.kept(i, one, highway) {
+			if len(part) == len(one.Cells) {
+				lines.whole(m, k)
+			} else {
+				lines.part(one.Kind, part)
+			}
+		}
+	}
+	return lines.paths
+}
+
+// roadTracer adds the lines of roads to the paths that it holds, one for each kind of road that it has a line of, at
+// the index of that kind.
+type roadTracer struct {
+	paths []*unison.Path
+	spots spotter
+	sight sphere.Cap
+	reach float32
+}
+
+func newRoadTracer(view *View, reach float32) *roadTracer {
+	t := &roadTracer{paths: make([]*unison.Path, road.Highway+1), spots: newSpotter(view), reach: reach}
+	t.sight = t.spots.sight(reach)
+	return t
+}
+
+// whole adds the whole of a road of a map, unless the cap that holds its line is out of sight.
+func (t *roadTracer) whole(m *gen.Map, i int) {
+	if caps := roadCaps(m); !misses(&caps[i], &t.sight) {
+		t.trace(m.Roads[i].Kind, roadLines(m)[i])
+	}
+}
+
+// part adds a stretch of a road of the given kind that passes through the given points, if there are two or more.
+func (t *roadTracer) part(kind road.Kind, points []sphere.Vec3) {
+	if len(points) > 1 {
+		t.trace(kind, soften(points, roadPasses))
+	}
+}
+
+func (t *roadTracer) trace(kind road.Kind, line []sphere.Vec3) {
+	if t.paths[kind] == nil {
+		t.paths[kind] = unison.NewPath()
+	}
+	t.spots.trace(t.paths[kind], line, t.reach)
 }
 
 // kept returns the parts of a stretch of a highway on one of a scene's maps that are drawn from that map, each as the

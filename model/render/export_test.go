@@ -51,6 +51,15 @@ func Sight(view *View, reach float32) sphere.Cap {
 	return spots.sight(reach)
 }
 
+// Apart starts each of the given jobs on a goroutine of its own, and returns a function that waits for what they
+// return.
+func Apart(jobs []func() int) func() []int {
+	return apart(jobs)
+}
+
+// Joined returns one path for each index that any of the given parts has a path at.
+var Joined = joined
+
 // TraceBorders returns the lines along which the regions of a continent's map meet.
 var TraceBorders = traceBorders
 

@@ -320,6 +320,10 @@ backlog.
   continent's regions as dashed lines, and its cities as marks with their names, largest first, wherever a name fits
   without covering another. A view carries the density of the display it is for, which sizes what has no size on the
   map, such as the letters of a name.
+- The coastline, the rivers, the borders and the roads are worked out for each map of the scene, and for each map
+  above them that is drawn from, on a goroutine of its own, while the base layer is drawn. What each comes to is
+  joined in the order of the maps and not in the order that they are done, so a picture does not depend on which was
+  done first.
 - Styles: biome, elevation, temperature, precipitation, plates.
 - One renderer serves the app and the command line. Off screen it uses `unison.NewImageFromDrawing`, which is CPU-only
   (see `../unison/image.go`), and `Image.ToPNG`. If that turns out to need a running app, it falls back to

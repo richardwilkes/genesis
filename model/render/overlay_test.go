@@ -259,6 +259,51 @@ func TestOverlays(t *testing.T) {
 	}
 }
 
+// TestApartKeepsOrder checks that what jobs return comes back in the order that the jobs were given, when they are done
+// in the opposite order.
+func TestApartKeepsOrder(t *testing.T) {
+	const count = 8
+	done := make([]chan struct{}, count+1)
+	for i := range done {
+		done[i] = make(chan struct{})
+	}
+	jobs := make([]func() int, count)
+	want := make([]int, count)
+	for i := range jobs {
+		want[i] = i
+		// Each job waits for the one after it.
+		jobs[i] = func() int {
+			<-done[i+1]
+			defer close(done[i])
+			return i
+		}
+	}
+	wait := render.Apart(jobs)
+	close(done[count])
+	check.New(t).Equal(want, wait())
+}
+
+// TestJoinedKeepsPathsApart checks that the paths of several parts are joined with those at their own index and no
+// others, whichever of the parts have one there.
+func TestJoinedKeepsPathsApart(t *testing.T) {
+	c := check.New(t)
+	square := func(x float32) *unison.Path {
+		path := unison.NewPath()
+		path.Rect(geom.NewRect(x, 0, 1, 1))
+		return path
+	}
+	whole := render.Joined([][]*unison.Path{
+		{nil, square(10)},
+		{square(0), square(20), nil},
+		{nil, nil, square(30)},
+		{square(5)},
+	})
+	c.Equal(3, len(whole))
+	for i, want := range []geom.Rect{geom.NewRect(0, 0, 6, 1), geom.NewRect(10, 0, 11, 1), geom.NewRect(30, 0, 1, 1)} {
+		c.Equal(want, whole[i].Bounds(), "index %d", i)
+	}
+}
+
 // TestGraticuleReachesEdge pins that a line of the graticule is drawn up to the edge of the globe, not just up to the
 // last whole degree before it.
 func TestGraticuleReachesEdge(t *testing.T) {

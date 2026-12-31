@@ -24,6 +24,7 @@ import (
 	"github.com/richardwilkes/genesis/model/spec"
 	"github.com/richardwilkes/genesis/model/sphere"
 	"github.com/richardwilkes/toolbox/v3/check"
+	"github.com/richardwilkes/unison"
 )
 
 // sideBySide holds the maps of two regions that lie side by side, and cells of their continent's map that tell what
@@ -302,17 +303,46 @@ func TestSceneOverlays(t *testing.T) {
 		}
 		return false
 	}
-	alone, both := render.NewScene(first), render.NewScene(first, second)
+	alone, both, turned := render.NewScene(first), render.NewScene(first, second), render.NewScene(second, first)
 	for _, kind := range []overlay.Overlay{overlay.Coastline, overlay.Rivers, overlay.Roads} {
 		c.True(shows(alone, kind, mesh.Pos[end], 5), "%v: the first map has nothing at the far end of the way", kind)
 		c.True(shows(both, kind, mesh.Pos[start], 5), "%v: nothing is drawn where the scene is drawn from the first map",
 			kind)
+		c.True(shows(turned, kind, mesh.Pos[start], 5), "%v: nothing is drawn of a map that is beside the scene's", kind)
 		c.False(shows(both, kind, mesh.Pos[end], 5), "%v: the first map is drawn where the scene is drawn from the second",
 			kind)
 	}
 	// The highway is drawn from the first map as far as the cell that the second map's stretch of it would start at,
 	// though the scene is drawn from the second map before that.
 	c.True(shows(both, overlay.Roads, mesh.Pos[border], 1), "the highway stops short of the second map's stretch")
+	// It is drawn from the same maps in a scene that nothing has been drawn of before.
+	roads, err := unison.NewImageFromDrawing(view.Width, view.Height, 72, func(canvas *unison.Canvas) {
+		render.DrawOverlays(canvas, render.NewScene(first, second), &view, render.NewOverlays(overlay.Roads))
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pixels, err := roads.ToNRGBA()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// near reports whether the roads are drawn within five pixels of a point.
+	near := func(p sphere.Vec3) bool {
+		x, y, ok := view.Projection.Forward(p)
+		c.True(ok)
+		px, py := view.Pixel(x, y)
+		for dy := -5; dy <= 5; dy++ {
+			for dx := -5; dx <= 5; dx++ {
+				if pixels.NRGBAAt(int(math.Floor(px))+dx, int(math.Floor(py))+dy).A != 0 {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	c.True(near(mesh.Pos[start]), "no road is drawn in a scene that nothing has been drawn of")
+	c.False(near(mesh.Pos[end]), "the first map's roads are drawn where a scene that nothing has been drawn of is drawn "+
+		"from the second")
 	// The continent's map is drawn only where neither of the others is.
 	c.True(shows(alone, overlay.Coastline, continent.Mesh.Pos[far], 12), "the continent's map has nothing at the far cell")
 	c.False(shows(both, overlay.Coastline, continent.Mesh.Pos[far], 12),

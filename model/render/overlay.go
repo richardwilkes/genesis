@@ -11,6 +11,7 @@ package render
 
 import (
 	"math"
+	"sync"
 
 	"github.com/richardwilkes/genesis/model/enums/overlay"
 	"github.com/richardwilkes/genesis/model/enums/style"
@@ -85,24 +86,74 @@ func (o Overlays) With(kind overlay.Overlay, on bool) Overlays {
 // where the view reaches past them. The canvas must have the top left corner of the view's image at its origin and
 // one pixel of that image to the unit.
 func DrawOverlays(canvas *unison.Canvas, s *Scene, view *View, which Overlays) {
+	startOverlays(s, view, which)(canvas)
+}
+
+// startOverlays starts working out the lines of the overlays in the set, those of each map on a goroutine of its own,
+// and returns a function that draws the overlays as DrawOverlays does. It waits for the lines of each overlay as it
+// comes to it, and is to be called once.
+func startOverlays(s *Scene, view *View, which Overlays) func(canvas *unison.Canvas) {
+	var draws []func(canvas *unison.Canvas)
 	if which.Has(overlay.Coastline) {
-		drawCoastline(canvas, s, view)
+		draws = append(draws, startCoastline(s, view))
 	}
 	if which.Has(overlay.Rivers) {
-		drawRivers(canvas, s, view)
+		draws = append(draws, startRivers(s, view))
 	}
 	if which.Has(overlay.Graticule) {
-		drawGraticule(canvas, view)
+		draws = append(draws, func(canvas *unison.Canvas) { drawGraticule(canvas, view) })
 	}
 	if which.Has(overlay.Regions) {
-		drawRegions(canvas, s, view)
+		draws = append(draws, startRegions(s, view))
 	}
 	if which.Has(overlay.Roads) {
-		drawRoads(canvas, s, view)
+		draws = append(draws, startRoads(s, view))
 	}
 	if which.Has(overlay.Cities) {
-		drawCities(canvas, s, view)
+		draws = append(draws, func(canvas *unison.Canvas) { drawCities(canvas, s, view) })
 	}
+	return func(canvas *unison.Canvas) {
+		for _, draw := range draws {
+			draw(canvas)
+		}
+	}
+}
+
+// apart starts each of the given jobs on a goroutine of its own, and returns a function that waits for them all and
+// returns what each of them returned, in the order that the jobs were given. What is made of that therefore does not
+// depend on which of them was done first.
+func apart[T any](jobs []func() T) func() []T {
+	results := make([]T, len(jobs))
+	var wg sync.WaitGroup
+	for i, job := range jobs {
+		wg.Go(func() { results[i] = job() })
+	}
+	return func() []T {
+		wg.Wait()
+		return results
+	}
+}
+
+// joined returns, for each index that any of the given parts has a path at, one path that holds what the parts' paths
+// at that index do, one part after another. It is the first of those paths with the rest added to it.
+func joined(parts [][]*unison.Path) []*unison.Path {
+	var whole []*unison.Path
+	for _, part := range parts {
+		for i, path := range part {
+			if path == nil {
+				continue
+			}
+			for len(whole) <= i {
+				whole = append(whole, nil)
+			}
+			if whole[i] == nil {
+				whole[i] = path
+			} else {
+				whole[i].Path(path, false)
+			}
+		}
+	}
+	return whole
 }
 
 // strokePaint returns a paint that draws lines of the given color and width, in pixels, with rounded ends and corners.
@@ -470,140 +521,163 @@ func (s *spotter) chains(path *unison.Path, chains []chain, drawn func(tri int32
 	line.lift()
 }
 
-// drawCoastline outlines the seas and the lakes, along the same lines that the base layer changes from land to water.
-// Each part of the world is outlined from the map that the base layer draws it from.
-func drawCoastline(canvas *unison.Canvas, s *Scene, view *View) {
-	spots := newSpotter(view)
-	path := unison.NewPath()
+// startCoastline starts working out the outlines of the seas and the lakes, along the same lines that the base layer
+// changes from land to water, and returns a function that draws them. Each part of the world is outlined from the map
+// that the base layer draws it from.
+func startCoastline(s *Scene, view *View) func(canvas *unison.Canvas) {
 	width := max(math.Sqrt(view.Scale/referenceScale), 0.75)
 	reach := float32(width/2 + 1)
+	// outline returns the coastline of a map in the triangles that drawn reports.
+	outline := func(m *gen.Map, drawn func(tri int32) bool) []*unison.Path {
+		spots := newSpotter(view)
+		path := unison.NewPath()
+		spots.chains(path, coast(m), drawn, reach)
+		return []*unison.Path{path}
+	}
+	var jobs []func() []*unison.Path
 	for i, m := range s.maps {
-		spots.chains(path, coast(m), s.drawsTriangle(i), reach)
+		jobs = append(jobs, func() []*unison.Path { return outline(m, s.drawsTriangle(i)) })
 	}
 	s.above(func(_ *gen.Map) bool { return true }, func(m *gen.Map, skip func(a, b, c int32) bool) {
-		tris := m.Mesh.Tris
-		spots.chains(path, coast(m), func(tri int32) bool { return !skip(tris[tri][0], tris[tri][1], tris[tri][2]) }, reach)
+		jobs = append(jobs, func() []*unison.Path {
+			tris := m.Mesh.Tris
+			return outline(m, func(tri int32) bool { return !skip(tris[tri][0], tris[tri][1], tris[tri][2]) })
+		})
 	})
-	canvas.DrawPath(path, strokePaint(coastColor, width))
+	lines := apart(jobs)
+	return func(canvas *unison.Canvas) {
+		canvas.DrawPath(joined(lines())[0], strokePaint(coastColor, width))
+	}
 }
 
-// drawRivers draws each river as a curve through the cells it crosses, wider the more water it carries there. Rivers
-// too small to see at the view's scale are left out, as is what is sure to miss the image. Each part of the world has
-// the rivers of the map that the base layer draws it from, or of the finest map that covers it among those whose
-// rivers have been worked out.
-func drawRivers(canvas *unison.Canvas, s *Scene, view *View) {
+// startRivers starts working out the rivers, and returns a function that draws them: each as a curve through the cells
+// it crosses, wider the more water it carries there. Rivers too small to see at the view's scale are left out, as is
+// what is sure to miss the image. Each part of the world has the rivers of the map that the base layer draws it from,
+// or of the finest map that covers it among those whose rivers have been worked out.
+func startRivers(s *Scene, view *View) func(canvas *unison.Canvas) {
+	worked := func(m *gen.Map) bool { return m.Flow != nil }
+	var jobs []func() []*unison.Path
+	for i, m := range s.maps {
+		if worked(m) {
+			jobs = append(jobs, func() []*unison.Path {
+				// A step is drawn from the map that draws the cell it leaves, which is the one the curve bends around.
+				draws := s.draws(i)
+				return riverPaths(view, m, func(from, _ int32) bool { return !draws(from) })
+			})
+		}
+	}
+	s.above(worked, func(m *gen.Map, skip func(a, b, c int32) bool) {
+		jobs = append(jobs, func() []*unison.Path {
+			return riverPaths(view, m, func(from, to int32) bool { return skip(from, to, sphere.NoVertex) })
+		})
+	})
+	lines := apart(jobs)
+	return func(canvas *unison.Canvas) {
+		for step, path := range joined(lines()) {
+			if path != nil {
+				canvas.DrawPath(path, strokePaint(riverColor, float64(step)*riverWidthStep))
+			}
+		}
+	}
+}
+
+// riverPaths returns the rivers of a map as a view shows them, leaving out each step between two cells that skip
+// reports. Stretches of about the same width share a path, which is at the index of that width in steps of
+// riverWidthStep.
+func riverPaths(view *View, m *gen.Map, skip func(from, to int32) bool) []*unison.Path {
 	spots := newSpotter(view)
 	zoom := math.Sqrt(view.Scale / referenceScale)
-	// Stretches of about the same width share a path.
 	var paths []*unison.Path
 	line := pen{spots: &spots, thin: thinner{slack: lineSlack}}
 	// A step that carries less than this is too narrow to draw.
 	least := riverWidthFlow * math.Pow(thinnestRiver/(riverWidth*zoom), 1/riverWidthPower)
-	// rivers draws the rivers of a map, leaving out each step between two cells that skip reports.
-	rivers := func(m *gen.Map, skip func(from, to int32) bool) {
-		pos := m.Mesh.Pos
-		// No river of the map is drawn wider than its widest, so what is drawn of one reaches no further from its
-		// middle than this.
-		far := float32(riverWidth*zoom*math.Pow(mostFlow(m)/riverWidthFlow, riverWidthPower)/2 + 1)
-		sight := spots.sight(far)
-		caps := riverCaps(m)
-		for i := range m.Rivers {
-			river := &m.Rivers[i]
-			if river.Flow < least {
-				// The rivers are in order of size, so the rest are smaller still.
-				break
-			}
-			cells := river.Cells
-			last := len(cells) - 1
-			line.lift()
-			// back, from and to are the spots of the cell before a step and of those at its ends, before is that of
-			// the middle of the step before it, and end is where the line has got to.
-			var back, from, to, before, end spot
-			held := -2    // The step that back, from and to were last worked out for
-			middled := -2 // The step that before was last worked out for
-			for k := 0; k < last; k++ {
-				if k%capRun == 0 && misses(&caps[i][k/capRun], &sight) {
-					line.lift()
-					k += capRun - 1
-					continue
-				}
-				if m.Flow[cells[k]] < least || skip(cells[k], cells[k+1]) {
-					line.lift()
-					continue
-				}
-				if held == k-1 {
-					back, from = from, to
-				} else {
-					from = spots.spot(pos[cells[k]])
-					back = from
-					if k > 0 {
-						back = spots.spot(pos[cells[k-1]])
-					}
-				}
-				held = k
-				to = spots.spot(pos[cells[k+1]])
-				// What is drawn for a step lies between the cells at its ends and the one before them.
-				if spots.outside(back, from, to, far) {
-					line.lift()
-					continue
-				}
-				width := riverWidth * zoom * math.Pow(m.Flow[cells[k]]/riverWidthFlow, riverWidthPower)
-				step := int(width/riverWidthStep + 0.5)
-				for len(paths) <= step {
-					paths = append(paths, nil)
-				}
-				if paths[step] == nil {
-					paths[step] = unison.NewPath()
-				}
-				// The steps that follow one another at about the same width are drawn as one line.
-				if line.path != paths[step] {
-					line.lift()
-					line.path = paths[step]
-				}
-				// The curve runs from the middle of one step between cells to the middle of the next, bending around
-				// the cell between them. The first and last steps are straight from and to the ends.
-				if k > 0 && middled != k {
-					before = spots.between(back, from)
-				}
-				middle := spots.between(from, to)
-				start := before
-				if line.drawing {
-					start = end
-				}
-				switch {
-				case k == 0:
-					line.straight(from, middle)
-					end = middle
-				case line.drawing && k+1 != last && spots.beside(start, from) && spots.beside(start, middle):
-					// A curve that would end beside where the line has got to is left out.
-				default:
-					line.bend(start, from, middle, lineHalvings)
-					end = middle
-				}
-				if k+1 == last {
-					line.straight(middle, to)
-				}
-				before, middled = middle, k+1
-			}
+	pos := m.Mesh.Pos
+	// No river of the map is drawn wider than its widest, so what is drawn of one reaches no further from its middle
+	// than this.
+	far := float32(riverWidth*zoom*math.Pow(mostFlow(m)/riverWidthFlow, riverWidthPower)/2 + 1)
+	sight := spots.sight(far)
+	caps := riverCaps(m)
+	for i := range m.Rivers {
+		river := &m.Rivers[i]
+		if river.Flow < least {
+			// The rivers are in order of size, so the rest are smaller still.
+			break
 		}
+		cells := river.Cells
+		last := len(cells) - 1
 		line.lift()
-	}
-	worked := func(m *gen.Map) bool { return m.Flow != nil }
-	for i, m := range s.maps {
-		if worked(m) {
-			// A step is drawn from the map that draws the cell it leaves, which is the one the curve bends around.
-			draws := s.draws(i)
-			rivers(m, func(from, _ int32) bool { return !draws(from) })
+		// back, from and to are the spots of the cell before a step and of those at its ends, before is that of the
+		// middle of the step before it, and end is where the line has got to.
+		var back, from, to, before, end spot
+		held := -2    // The step that back, from and to were last worked out for
+		middled := -2 // The step that before was last worked out for
+		for k := 0; k < last; k++ {
+			if k%capRun == 0 && misses(&caps[i][k/capRun], &sight) {
+				line.lift()
+				k += capRun - 1
+				continue
+			}
+			if m.Flow[cells[k]] < least || skip(cells[k], cells[k+1]) {
+				line.lift()
+				continue
+			}
+			if held == k-1 {
+				back, from = from, to
+			} else {
+				from = spots.spot(pos[cells[k]])
+				back = from
+				if k > 0 {
+					back = spots.spot(pos[cells[k-1]])
+				}
+			}
+			held = k
+			to = spots.spot(pos[cells[k+1]])
+			// What is drawn for a step lies between the cells at its ends and the one before them.
+			if spots.outside(back, from, to, far) {
+				line.lift()
+				continue
+			}
+			width := riverWidth * zoom * math.Pow(m.Flow[cells[k]]/riverWidthFlow, riverWidthPower)
+			step := int(width/riverWidthStep + 0.5)
+			for len(paths) <= step {
+				paths = append(paths, nil)
+			}
+			if paths[step] == nil {
+				paths[step] = unison.NewPath()
+			}
+			// The steps that follow one another at about the same width are drawn as one line.
+			if line.path != paths[step] {
+				line.lift()
+				line.path = paths[step]
+			}
+			// The curve runs from the middle of one step between cells to the middle of the next, bending around the
+			// cell between them. The first and last steps are straight from and to the ends.
+			if k > 0 && middled != k {
+				before = spots.between(back, from)
+			}
+			middle := spots.between(from, to)
+			start := before
+			if line.drawing {
+				start = end
+			}
+			switch {
+			case k == 0:
+				line.straight(from, middle)
+				end = middle
+			case line.drawing && k+1 != last && spots.beside(start, from) && spots.beside(start, middle):
+				// A curve that would end beside where the line has got to is left out.
+			default:
+				line.bend(start, from, middle, lineHalvings)
+				end = middle
+			}
+			if k+1 == last {
+				line.straight(middle, to)
+			}
+			before, middled = middle, k+1
 		}
 	}
-	s.above(worked, func(m *gen.Map, skip func(a, b, c int32) bool) {
-		rivers(m, func(from, to int32) bool { return skip(from, to, sphere.NoVertex) })
-	})
-	for step, path := range paths {
-		if path != nil {
-			canvas.DrawPath(path, strokePaint(riverColor, float64(step)*riverWidthStep))
-		}
-	}
+	line.lift()
+	return paths
 }
 
 // drawGraticule draws lines of latitude and longitude, spaced as closely as the view's scale leaves room for.
@@ -646,6 +720,8 @@ func drawGraticule(canvas *unison.Canvas, view *View) {
 // its edge.
 func Picture(s *Scene, look style.Style, view *View, which Overlays) (*unison.Image, error) {
 	s = s.drawnFrom(look)
+	// The lines of the overlays are worked out while the base layer is.
+	overlays := startOverlays(s, view, which)
 	base, err := unison.NewImageFromPixels(view.Width, view.Height, Raster(s, look, view).Pix, geom.NewPoint(1, 1))
 	_, globe := view.Projection.(*Orthographic)
 	if err != nil || which == 0 && !globe {
@@ -653,7 +729,7 @@ func Picture(s *Scene, look style.Style, view *View, which Overlays) (*unison.Im
 	}
 	return unison.NewImageFromDrawing(view.Width, view.Height, 72, func(canvas *unison.Canvas) {
 		canvas.DrawImage(base, geom.Point{}, nil, nil)
-		DrawOverlays(canvas, s, view, which)
+		overlays(canvas)
 		if globe {
 			x, y := view.Pixel(0, 0)
 			canvas.DrawCircle(geom.NewPoint(float32(x), float32(y)), float32(view.Scale), strokePaint(coastColor, 1.5))

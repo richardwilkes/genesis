@@ -72,7 +72,7 @@ func TestMapReadout(t *testing.T) {
 	offshore := mesh.Pos[north].Scale(0.8).Add(mesh.Pos[south].Scale(0.2)).Normalize()
 
 	const climate = "  •  12.3 °C  •  Rainfall 1,234 mm/year  •  "
-	r := newMapReadout(render.NewScene(m))
+	r := newMapReadout(render.NewScene(m), nil)
 	for _, tc := range []struct {
 		name string
 		at   sphere.Vec3
@@ -128,7 +128,8 @@ func unevenWidth(text string) float32 {
 }
 
 // TestLongestReadoutNeedsTheMostLines pins that no point of a map is described by a line that needs more lines than
-// the one the row below the map is sized for, however wide the row is.
+// the one the row below the map is sized for, however wide the row is, and that the same goes for a map that is shown
+// along with another.
 func TestLongestReadoutNeedsTheMostLines(t *testing.T) {
 	c := check.New(t)
 	s := spec.New("longest line", gen.Version)
@@ -138,8 +139,9 @@ func TestLongestReadoutNeedsTheMostLines(t *testing.T) {
 	world := continent.Parent
 	c.True(len(world.Rivers) > 1 && len(world.Lakes) > 0 && len(world.Continents) > 1 && len(continent.Regions) > 1 &&
 		len(continent.Cities) > 1, "the world lacks what there is to name")
-	for _, m := range []*gen.Map{world, continent} {
-		r := newMapReadout(render.NewScene(m))
+	for _, maps := range [][]*gen.Map{{world}, {continent}, {world, continent}} {
+		m := maps[len(maps)-1]
+		r := newMapReadout(render.NewScene(maps[0], maps[1:]...), nil)
 		longest := r.longest(unevenWidth)
 		most := strings.Split(longest, readoutSeparator)
 		var limits []float32
@@ -184,7 +186,7 @@ func TestMapReadoutOfContinent(t *testing.T) {
 	c.NoError(err)
 	world := m.Parent
 	mesh := m.Mesh
-	r := newMapReadout(render.NewScene(m))
+	r := newMapReadout(render.NewScene(m), nil)
 	parts := func(p sphere.Vec3, reach float64) []string {
 		return strings.Split(r.text(p, reach), readoutSeparator)[5:]
 	}
@@ -230,7 +232,8 @@ func TestMapReadoutOfContinent(t *testing.T) {
 
 // TestMapReadoutOfRegion pins that the line that describes a point of a region's map names the town or village there,
 // and the region and the continent that its continent's map has the point in, and that a town or a village may be
-// added only to a region whose map is shown.
+// added only to a region whose map is shown. The same goes for such a map shown along with the world's, where what is
+// drawn from the map of another continent is named as that map has it.
 func TestMapReadoutOfRegion(t *testing.T) {
 	c := check.New(t)
 	s := spec.New("readout", gen.Version)
@@ -254,7 +257,7 @@ func TestMapReadoutOfRegion(t *testing.T) {
 	c.NoError(err)
 	c.True(m.Parent == continent)
 	mesh := m.Mesh
-	r := newMapReadout(render.NewScene(m))
+	r := newMapReadout(render.NewScene(m), nil)
 	// names returns the last parts of the line for a point, which are the names.
 	names := func(p sphere.Vec3, count int) []string {
 		parts := strings.Split(r.text(p, 0), readoutSeparator)
@@ -296,7 +299,7 @@ func TestMapReadoutOfRegion(t *testing.T) {
 	}
 	beside, err := atlas.Node(t.Context(), continent.Path.Child(continent.Regions[other].ID), nil)
 	c.NoError(err)
-	r = newMapReadout(render.NewScene(m, beside))
+	r = newMapReadout(render.NewScene(m, beside), nil)
 	village = &beside.Settlements[len(beside.Settlements)-1]
 	c.Equal(settlement.Village, village.Kind)
 	c.Equal([]string{
@@ -308,6 +311,29 @@ func TestMapReadoutOfRegion(t *testing.T) {
 	c.True(ok)
 	c.Equal(beside.Path, path)
 	c.Equal(settlement.Kinds, kinds)
+
+	second, err := atlas.Node(t.Context(), "c2", nil)
+	c.NoError(err)
+	r = newMapReadout(render.NewScene(continent.Parent, beside, second), nil)
+	c.Equal([]string{
+		placeText(&render.Place{Name: village.Name, People: village.Population, Kind: settlement.Village}),
+		continent.Regions[other].Name,
+		continent.Name,
+	}, names(beside.Mesh.Pos[village.Cell], 3))
+	path, kinds, ok = r.addable(beside.Mesh.Pos[village.Cell])
+	c.True(ok)
+	c.Equal(beside.Path, path)
+	c.Equal(settlement.Kinds, kinds)
+	city := &second.Cities[0]
+	c.Equal([]string{
+		placeText(&render.Place{Name: city.Name, People: city.Population, Kind: settlement.City}),
+		second.Regions[city.Region].Name,
+		second.Name,
+	}, names(second.Mesh.Pos[city.Cell], 3))
+	path, kinds, ok = r.addable(second.Mesh.Pos[city.Cell])
+	c.True(ok)
+	c.Equal(second.Path.Child(second.Regions[city.Region].ID), path)
+	c.Equal([]settlement.Kind{settlement.City}, kinds)
 }
 
 func TestWrapParts(t *testing.T) {

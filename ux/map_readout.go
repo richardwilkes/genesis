@@ -28,41 +28,74 @@ import (
 // readoutSeparator goes between the parts of the line that describes a point of a map.
 const readoutSeparator = "  •  "
 
-// mapReadout describes the points of a scene: of the map that a view is of, of the maps beside it, and of the maps
-// above them where those do not reach.
+// mapReadout describes the points of a scene: of the map that a view is of, of the maps shown along with it, and of
+// the maps above them where those do not reach.
 type mapReadout struct {
-	// m is the map that the view is of, which is the first that the scene was made from, and beside holds it and the
-	// maps beside it.
+	// m is the map that the view is of, which is the first that the scene was made from. beside holds it and the maps
+	// shown along with it, and all those and every map above any of them.
 	m      *gen.Map
 	beside []*gen.Map
+	all    []*gen.Map
 	find   *render.Finder
-	// above finds the points of a region's map in the maps above it, which say whose land they are on.
-	above *render.Finder
+	// above finds the points of a region's map in the maps above it, which say whose land they are on, for each
+	// continent's map that such a point has been looked for in.
+	above map[*gen.Map]*render.Finder
 	// places holds the places that a city may be found among.
 	places []render.Place
 	// rivers holds, for each map that a point has been found in, the index in its Rivers of the largest river that
 	// runs through each cell that has one.
 	rivers map[*gen.Map]map[int32]int
+	// spans holds what each map adds to the longest line, for those that it has been worked out for.
+	spans map[*gen.Map]*span
 	// world is the map of the whole world, and near the cell of it that the last point looked for in it was in.
 	world *gen.Map
 	near  int32
 }
 
-func newMapReadout(scene *render.Scene) *mapReadout {
+// span is what a map adds to the longest line that a readout can give: the least and the most of what its cells
+// hold, and the widest of the names of each kind that it has.
+type span struct {
+	low    float64
+	high   float64
+	cold   float64
+	hot    float64
+	wet    float64
+	water  string
+	place  string
+	region string
+}
+
+// newMapReadout returns what describes the points of a scene. It takes over what the readout of the scene that the
+// view showed before worked out for the maps that this one has too, if there was one.
+func newMapReadout(scene *render.Scene, before *mapReadout) *mapReadout {
 	beside := scene.Maps()
 	m := beside[0]
 	r := &mapReadout{
 		m:      m,
 		beside: beside,
 		find:   render.NewFinder(scene),
+		above:  make(map[*gen.Map]*render.Finder),
 		places: render.Places(scene),
 		rivers: make(map[*gen.Map]map[int32]int),
+		spans:  make(map[*gen.Map]*span),
 	}
-	if m.Parent != nil && len(m.Parent.Region) != 0 {
-		r.above = render.NewFinder(render.NewScene(m.Parent))
+	for _, one := range beside {
+		for ; one != nil && !slices.Contains(r.all, one); one = one.Parent {
+			r.all = append(r.all, one)
+		}
 	}
 	for one := m; one != nil; one = one.Parent {
 		r.world = one
+	}
+	if before != nil {
+		for _, one := range r.all {
+			if rivers, ok := before.rivers[one]; ok {
+				r.rivers[one] = rivers
+			}
+			if kept, ok := before.spans[one]; ok {
+				r.spans[one] = kept
+			}
+		}
 	}
 	return r
 }
@@ -142,14 +175,11 @@ func (r *mapReadout) text(p sphere.Vec3, reach float64) string {
 		if place := r.placeNear(p, reach); place != nil {
 			names = append(names, placeText(place))
 		}
-		whose := m
-		if r.above != nil && slices.Contains(r.beside, m) {
-			whose, land = r.owner(p, m, land)
+		whose, owned := r.owner(p, m, land)
+		if len(whose.Region) != 0 && whose.Region[owned] != gen.None {
+			names = append(names, whose.Regions[whose.Region[owned]].Name)
 		}
-		if len(whose.Region) != 0 && whose.Region[land] != gen.None {
-			names = append(names, whose.Regions[whose.Region[land]].Name)
-		}
-		if name := r.continentName(whose, land, p); name != "" {
+		if name := r.continentName(whose, owned, p); name != "" {
 			names = append(names, name)
 		}
 	}
@@ -174,11 +204,21 @@ func (r *mapReadout) placeNear(p sphere.Vec3, reach float64) *render.Place {
 	return nearest
 }
 
-// owner returns the map above a region's that holds the point, and the cell of it with the most say in the point
-// among those that are part of a region or a continent, which the region's own map does not tell apart. It returns
-// the map and the cell it is given if no map above holds the point.
+// owner returns the map that says whose land a point is on, given the map that the point is drawn from and a cell of
+// that map. For a region's map, which does not tell regions or continents apart, that is the map above it that holds
+// the point, along with the cell of it with the most say in the point among those that are part of a region or a
+// continent. It returns the map and the cell it is given if the map is not a region's, or no map above holds the
+// point.
 func (r *mapReadout) owner(p sphere.Vec3, m *gen.Map, cell int32) (whose *gen.Map, land int32) {
-	above, cells, weights, ok := r.above.Find(p)
+	if m.Parent == nil || len(m.Parent.Region) == 0 {
+		return m, cell
+	}
+	find := r.above[m.Parent]
+	if find == nil {
+		find = render.NewFinder(render.NewScene(m.Parent))
+		r.above[m.Parent] = find
+	}
+	above, cells, weights, ok := find.Find(p)
 	if !ok {
 		return m, cell
 	}
@@ -265,7 +305,7 @@ func riverName(m *gen.Map, river *gen.River) string {
 
 // longest returns a line that wrapParts breaks into at least as many lines as any that text returns, whatever the
 // limit, given how wide a text is when drawn. It has every part such a line may have, in the same order, each as wide
-// as that part gets.
+// as that part gets. What each map adds to it is worked out once, so width must go on giving the same widths.
 func (r *mapReadout) longest(width func(text string) float32) string {
 	widest := func(texts ...string) string {
 		var best string
@@ -288,35 +328,69 @@ func (r *mapReadout) longest(width func(text string) float32) string {
 			return c
 		}, text)
 	}
-	low, high := math.Inf(1), math.Inf(-1)
-	cold, hot := math.Inf(1), math.Inf(-1)
-	var wet float64
-	var waters []string
-	for m := r.m; m != nil; m = m.Parent {
-		low = min(low, slices.Min(m.Elevation))
-		high = max(high, slices.Max(m.Elevation))
-		cold = min(cold, slices.Min(m.MeanTemperature))
-		hot = max(hot, slices.Max(m.MeanTemperature))
-		wet = max(wet, slices.Max(m.AnnualPrecipitation))
+	// spanOf returns what a map adds to the line. Its places are its cities and its settlements, which are no fewer
+	// than those of it that the scene shows.
+	spanOf := func(m *gen.Map) *span {
+		if one, ok := r.spans[m]; ok {
+			return one
+		}
+		one := &span{
+			low:  slices.Min(m.Elevation),
+			high: slices.Max(m.Elevation),
+			cold: slices.Min(m.MeanTemperature),
+			hot:  slices.Max(m.MeanTemperature),
+			wet:  slices.Max(m.AnnualPrecipitation),
+		}
+		names := make([]string, 0, len(m.Lakes)+len(m.Rivers))
 		for i := range m.Lakes {
-			high = max(high, m.Lakes[i].Level)
-			waters = append(waters, lakeName(m, &m.Lakes[i]))
+			one.high = max(one.high, m.Lakes[i].Level)
+			names = append(names, lakeName(m, &m.Lakes[i]))
 		}
 		for i := range m.Rivers {
-			waters = append(waters, riverText(riverName(m, &m.Rivers[i])))
+			names = append(names, riverText(riverName(m, &m.Rivers[i])))
 		}
+		one.water = widest(names...)
+		names = names[:0]
+		for i := range m.Cities {
+			city := &m.Cities[i]
+			names = append(names, number(placeText(&render.Place{
+				Name:   city.Name,
+				People: city.Population,
+				Kind:   settlement.City,
+			})))
+		}
+		for i := range m.Settlements {
+			place := &m.Settlements[i]
+			names = append(names, number(placeText(&render.Place{
+				Name:   place.Name,
+				People: place.Population,
+				Kind:   place.Kind,
+			})))
+		}
+		one.place = widest(names...)
+		names = names[:0]
+		for i := range m.Regions {
+			names = append(names, m.Regions[i].Name)
+		}
+		one.region = widest(names...)
+		r.spans[m] = one
+		return one
+	}
+	whole := span{low: math.Inf(1), high: math.Inf(-1), cold: math.Inf(1), hot: math.Inf(-1)}
+	for _, m := range r.all {
+		one := spanOf(m)
+		whole.low = min(whole.low, one.low)
+		whole.high = max(whole.high, one.high)
+		whole.cold = min(whole.cold, one.cold)
+		whole.hot = max(whole.hot, one.hot)
+		whole.wet = max(whole.wet, one.wet)
+		whole.water = widest(whole.water, one.water)
+		whole.place = widest(whole.place, one.place)
+		whole.region = widest(whole.region, one.region)
 	}
 	kinds := make([]string, len(biome.Biomes))
 	for i, kind := range biome.Biomes {
 		kinds[i] = kind.String()
-	}
-	places := make([]string, len(r.places))
-	for i := range r.places {
-		places[i] = number(placeText(&r.places[i]))
-	}
-	regions := make([]string, len(r.m.Regions))
-	for i := range r.m.Regions {
-		regions[i] = r.m.Regions[i].Name
 	}
 	continents := make([]string, len(r.world.Continents))
 	for i := range r.world.Continents {
@@ -325,12 +399,12 @@ func (r *mapReadout) longest(width func(text string) float32) string {
 	parts := []string{
 		widest(number(degreesText(10, 100)), number(degreesText(10, -100)), number(degreesText(-10, 100)),
 			number(degreesText(-10, -100))),
-		widest(number(elevationText(low)), number(elevationText(high))),
-		widest(number(temperatureText(cold)), number(temperatureText(hot))),
-		number(rainfallText(wet)),
+		widest(number(elevationText(whole.low)), number(elevationText(whole.high))),
+		widest(number(temperatureText(whole.cold)), number(temperatureText(whole.hot))),
+		number(rainfallText(whole.wet)),
 		widest(kinds...),
 	}
-	for _, name := range []string{widest(waters...), widest(places...), widest(regions...), widest(continents...)} {
+	for _, name := range []string{whole.water, whole.place, whole.region, widest(continents...)} {
 		if name != "" {
 			parts = append(parts, name)
 		}
@@ -386,19 +460,11 @@ func (r *mapReadout) regionAt(p sphere.Vec3) (path spec.Path, ok bool) {
 	if height < 0 {
 		return "", false
 	}
-	if r.above != nil && slices.Contains(r.beside, m) {
-		if m, cells, weights, found = r.above.Find(p); !found {
-			return "", false
-		}
-	}
-	if len(m.Region) == 0 {
+	whose, land := r.owner(p, m, heaviest(m.Region, cells, weights))
+	if len(whose.Region) == 0 || whose.Region[land] == gen.None {
 		return "", false
 	}
-	region := m.Region[heaviest(m.Region, cells, weights)]
-	if region == gen.None {
-		return "", false
-	}
-	return m.Path.Child(m.Regions[region].ID), true
+	return whose.Path.Child(whose.Regions[whose.Region[land]].ID), true
 }
 
 // addable returns the path of the region whose land the point of the unit sphere is on, as regionAt does, and the

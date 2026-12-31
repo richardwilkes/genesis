@@ -54,7 +54,7 @@ Asked through the question dialog once there are pictures and figures to show.
       and when one that is held is let go.
 - [x] `ux`: the world's tab asks for those maps within the limit, shows them, and lets them go.
 - [x] `ux`: how far in a view can be zoomed goes by the finest mesh.
-- [ ] `ux`: the row under the world's map says while maps are on their way, and the readout and the menu serve a
+- [x] `ux`: the row under the world's map says while maps are on their way, and the readout and the menu serve a
       view of more than one continent.
 - [ ] Figures for "demo", zooming from the whole world to a village in each of the two windows of phase 26: the
       maps held and the heap at each step, and the time to the first picture and to the last map.
@@ -99,6 +99,12 @@ Asked through the question dialog once there are pictures and figures to show.
   fits, which went by the size of the window: the cells of a region's map 2.6 points apart in the tab of a region
   1,100 points square, and 1.7 in the tab of a world. That is far less than the tens of points that the approach
   took the tab of a region to reach.
+- The readout found whose land a point of a region's map is on only in the tab of a region. It now does for a
+  region's map in any scene, by the map of that region's continent, so the tab of a world names the region and
+  offers every kind of settlement there.
+- The line that the row under a map is sized for went by the map that the view is of and the maps above it. It now
+  goes by every map of the scene, and what each adds to it is worked out once and handed on to the readout of the
+  next scene, since a view of a world gets a new scene with each map that arrives.
 - Of two nodes, the nearer to the middle of a view is the one whose cap the middle is less far outside, and of two
   that hold the middle the one whose own middle is nearer. Going by the edge of the cap alone, as the tab of a node
   does for its neighbors, a large region beside the one at the middle of the view could come before it.

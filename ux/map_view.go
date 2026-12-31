@@ -205,7 +205,7 @@ func (v *MapView) setScene(scene *render.Scene) {
 		v.picture = nil
 		v.pictured = picturing{}
 	} else {
-		v.readout = newMapReadout(scene)
+		v.readout = newMapReadout(scene, v.readout)
 	}
 	v.updateHover()
 	v.MarkForRedraw()

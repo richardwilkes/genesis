@@ -955,8 +955,9 @@ func TestNeighborsAreShownWithinTheLimit(t *testing.T) {
 
 // TestWorldTabDrawsFinerMapsWithinTheLimit pins that the tab of a world shows the maps of the continents in view and
 // of no region while all of the world is in view, that zoomed in on a region it calls for that region's map and asks
-// for none while there is no room for one, that once there is room it shows the region's map and names a settlement
-// of it under the mouse, and that zoomed back out it lets the maps of the regions go.
+// for none while there is no room for one, that once there is room it says that maps are on their way until they are
+// there, with no button to cancel, shows the region's map and names a settlement of it under the mouse, and that
+// zoomed back out it lets the maps of the regions go.
 func TestWorldTabDrawsFinerMapsWithinTheLimit(t *testing.T) {
 	// The limit and whether finer maps are shown are changed on the UI thread, and put back once the session has ended.
 	uxtest.Swap(t, ux.RegionLimit, *ux.RegionLimit)
@@ -1034,11 +1035,32 @@ func TestWorldTabDrawsFinerMapsWithinTheLimit(t *testing.T) {
 	}
 	s.Equal(every, shown())
 
+	// waiting returns how full the bar is that the tab shows while maps that its view calls for are on their way, or
+	// -1 if it shows no such thing. It is for the UI thread.
+	waiting := func() float32 {
+		bars := uxtest.PanelsOfType[*unison.ProgressBar](d)
+		if len(bars) != 1 || !slices.ContainsFunc(uxtest.PanelsOfType[*unison.Label](d), func(l *unison.Label) bool {
+			return l.String() == "Generating more detail…"
+		}) {
+			return -1
+		}
+		return bars[0].Current()
+	}
+	s.Equal(float32(-1), onUI(s, waiting))
+	var bar float32
+	var cancel bool
 	s.True(s.Do(func() {
 		*ux.RegionLimit = math.MaxInt64
 		ux.LimitRegions()
+		bar = waiting()
+		cancel = slices.ContainsFunc(uxtest.PanelsOfType[*unison.Button](d), func(b *unison.Button) bool {
+			return b.Text.String() == "Cancel"
+		})
 	}))
+	s.True(bar > 0 && bar < 1, "with the map of the continent there and those of its regions to come, the bar is at %v", bar)
+	s.False(cancel, "the maps that the view calls for have a button to cancel them")
 	arrive()
+	s.Equal(float32(-1), onUI(s, waiting))
 	s.True(slices.Contains(shown(), regionPath), "the map of the region is not shown")
 	own := onUI(s, func() *gen.Map { return world.NodeMap(regionPath) })
 	if len(own.Settlements) == 0 {

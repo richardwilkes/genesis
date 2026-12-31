@@ -179,13 +179,13 @@ func (v *MapView) SetMap(m *gen.Map) {
 	}
 }
 
-// SetBeside sets the maps to show beside the one that SetMap was given, which are those of siblings of its node. One
-// that does not have the same parent is left out.
+// SetBeside sets the maps to show along with the one that SetMap was given, which are those of siblings of its node.
+// One that render.NewScene has no place for beside that map is left out.
 func (v *MapView) SetBeside(beside []*gen.Map) {
 	if v.wanted.scene == nil {
 		return
 	}
-	if scene := render.NewScene(v.wanted.scene.Map(), beside...); !slices.Equal(scene.Maps(), v.wanted.scene.Maps()) {
+	if scene := render.NewScene(v.Map(), beside...); !slices.Equal(scene.Maps(), v.wanted.scene.Maps()) {
 		v.setScene(scene)
 	}
 }
@@ -259,12 +259,12 @@ func (v *MapView) View() render.View {
 	return v.port.view
 }
 
-// Map returns the map being shown, or nil if there is none.
+// Map returns the map that SetMap was given, or nil if there is none. It is the first of the maps of the view's scene.
 func (v *MapView) Map() *gen.Map {
 	if v.wanted.scene == nil {
 		return nil
 	}
-	return v.wanted.scene.Map()
+	return v.wanted.scene.Maps()[0]
 }
 
 // Style returns the style the map is drawn in.

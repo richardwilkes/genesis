@@ -28,10 +28,11 @@ import (
 // readoutSeparator goes between the parts of the line that describes a point of a map.
 const readoutSeparator = "  •  "
 
-// mapReadout describes the points of a scene: of a map, of the maps beside it, and of the maps above them where those
-// do not reach.
+// mapReadout describes the points of a scene: of the map that a view is of, of the maps beside it, and of the maps
+// above them where those do not reach.
 type mapReadout struct {
-	// m is the map that the scene is of, and beside holds it and the maps beside it.
+	// m is the map that the view is of, which is the first that the scene was made from, and beside holds it and the
+	// maps beside it.
 	m      *gen.Map
 	beside []*gen.Map
 	find   *render.Finder
@@ -48,10 +49,11 @@ type mapReadout struct {
 }
 
 func newMapReadout(scene *render.Scene) *mapReadout {
-	m := scene.Map()
+	beside := scene.Maps()
+	m := beside[0]
 	r := &mapReadout{
 		m:      m,
-		beside: scene.Maps(),
+		beside: beside,
 		find:   render.NewFinder(scene),
 		places: render.Places(scene),
 		rivers: make(map[*gen.Map]map[int32]int),

@@ -92,7 +92,7 @@ that before phase 34 takes those tabs away. Phase 35 can follow 33 or 34.
 - [x] `model/render`: a scene of the maps of any nodes of a world, in groups by parent, with the map that draws each
       triangle worked out group by group.
 - [x] `model/render`: the finder, the base layer and each overlay drawn from such a scene.
-- [ ] `ux`: the tabs and the readout make their scenes through it, with nothing changed in what they show.
+- [x] `ux`: the tabs and the readout make their scenes through it, with nothing changed in what they show.
 - [ ] Times before and after, of the four views of [phase 26](phase-26-abreast.md) and of a view across two
       continents with regions of each.
 - [ ] `plan/design.md`: "Rendering".
@@ -133,4 +133,6 @@ that before phase 34 takes those tabs away. Phase 35 can follow 33 or 34.
   has more lines elsewhere: by up to 5 of 255 where it was looked at. Two scenes that draw the same line therefore
   cannot be compared pixel for pixel. The new test compares the base layers exactly, and for each overlay asks only
   that a pixel which one scene draws a line through has something of it in the other.
-- `Scene.Map` is still there, and returns the first map given. It goes with the third task.
+- `Scene.Map` is gone. A scene is not of one map, but a view is: the map of its tab's node, which it gives its
+  scene first. `MapView.Map` and the readout take the first of `Scene.Maps`, and nothing else in `ux` changed. A tab
+  gives its scene the maps that it gave it before, so no test was added for it.

@@ -141,13 +141,8 @@ func NewScene(first *gen.Map, rest ...*gen.Map) *Scene {
 	return s
 }
 
-// Map returns the first of the maps that the scene was made from.
-func (s *Scene) Map() *gen.Map {
-	return s.given[0]
-}
-
-// Maps returns the maps that the scene was made from, less those that were left out, in the order given. Treat it as
-// read-only.
+// Maps returns the maps that the scene was made from, less those that were left out, in the order given, so the first
+// is the first that was given. Treat it as read-only.
 func (s *Scene) Maps() []*gen.Map {
 	return s.given
 }

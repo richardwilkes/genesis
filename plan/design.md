@@ -377,16 +377,19 @@ One workspace window, as in `../gcs/ux/workspace.go`: a navigator, a document do
 
 - Navigator: open worlds, each expanding to continents → regions → settlements as they are generated. The world's
   document generates the map of each continent that has been opened, and keeps it up to date with the spec. It does the
-  same for a region, but only while the region's tab is open and the limit below allows. Selecting a row brings what it
-  is for into view on the map of the active document, which moves or shrinks only if it has to, and draws attention to
-  it on every map of its world: a continent or a region by a line around it in a color no style uses, and a settlement
-  by a ring. A new view and the line show together, once there is a picture of that view. A tab draws no line around the
-  node it is itself for.
+  same for a region, but only while the region's tab is open and the limit below allows, and for the continents and
+  regions that the view of the world's own tab calls for. Selecting a row brings what it is for into view on the map of
+  the active document, which moves or shrinks only if it has to, and draws attention to it on every map of its world: a
+  continent or a region by a line around it in a color no style uses, and a settlement by a ring. A new view and the
+  line show together, once there is a picture of that view. A tab draws no line around the node it is itself for.
 - Map dockable: one tab per opened node, so drilling into a continent opens a tab beside the world. Drag to pan, wheel
   to zoom, hover readout (lat/long, elevation, temperature, rainfall, biome, river or lake, city, town or village,
   region, continent), double-click to open a child, and a menu that adds a settlement where the mouse is or removes the
   one there. It offers a village, a town or a city on the land of a region whose map the tab shows, and only a city
-  elsewhere. Pan and zoom handling borrows from `../maptics/internal/battlemap`.
+  elsewhere. The readout and the menu go by the map that draws the point, in the world's tab as in any other. A view
+  zooms out until all of its map fits and in until the finest cells that it has to show are 8 points apart at its
+  middle: those of a region's map in the tab of a world or of a region, 0.9 km across, and those of a continent's in the
+  tab of a continent. Pan and zoom handling borrows from `../maptics/internal/battlemap`.
 - Dragging the flat map of the world, or zooming it about the mouse, keeps the point of the sphere that is under the
   mouse there, as turning a globe does. The map is drawn about its middle, so the viewport finds the middle that does
   so. North stays straight up at the middle: a drag toward a pole ends with the pole in the middle of the panel, and a
@@ -415,11 +418,25 @@ One workspace window, as in `../gcs/ux/workspace.go`: a navigator, a document do
   framed on the continent until that is ready. A region's tab does the same with the region's map, and shows its
   continent's framed on the region until that is ready. A tab is framed on its node's extent, so it shows the node's
   islands from the start, however far out they lie.
-- A region's map can take most of a gigabyte, so the maps of the regions of every open world may take no more than
-  half of the machine's memory between them, or 2 GB if that is more. A region whose tab is in front of the others
-  it is stacked with is always kept. While the limit is exceeded, the others are let go, starting with the one whose
-  tab was in front the longest ago. Such a tab stays open, shows the continent's map, and has the region's map
-  generated again when it is next in front.
+- The world's tab draws finer maps as it is zoomed in, in place of the world's coarser one. `render.Calls` says which
+  its view calls for: the map of each continent that the view shows any of, going by the caps of its mainland and its
+  islands, and the map of each region that it shows any of once the cells of that continent's map are 3 points apart at
+  the middle of the view. That is in points, so a window calls for the same maps on any display. The world's document
+  asks for those maps for a tab that is in front, one at a time, the continents first and of each kind the nearest to
+  the middle of the view first, or reads them from the cache. `render.Keeps` says which the view keeps: every
+  continent's, and a region's until those cells are half as far apart or the region is half of the view's width out of
+  view, so that a view moved a little way and back has no map made again. The row under the map says while any is on its
+  way, with a bar and no button to cancel.
+- A region's map can take most of a gigabyte, so the maps of the regions of every open world may take no more than half
+  of the machine's memory between them, or 2 GB if that is more. A region whose tab is in front of the others it is
+  stacked with is always kept. While the limit is exceeded, the others are let go, starting with the one whose tab was
+  in front the longest ago. Such a tab stays open, shows the continent's map, and has the region's map generated again
+  when it is next in front. The maps that are held for a view alone, a world's tab's or a node's neighbors, count
+  against the limit too and go before any of those: first the ones that no tab in front calls for, the one called for
+  the longest ago first, then the furthest from the middle of its view, and a continent's after those of its regions. A
+  map that the world's tab calls for is asked for only if there is room for what the map above it says it will take, 216
+  bytes for each cell that it will have, which the maps that are kept and no longer called for give up first. Where
+  there is no room, the rest of the view stays as the coarser map has it.
 - Neighbors: with its Neighbors toggle on, the tab of a region shows the maps of the other regions of its continent that
   its view has room for, in place of the continent's coarser map, and the tab of a continent those of the other
   continents. A node is in view if the image shows any of the cap of its mainland or of one of its islands, and that cap
@@ -483,7 +500,9 @@ Each test pins a stated guarantee:
   is drawn from each where its own cells are, and shows nothing of one where the other is drawn; a scene of regions of
   two continents is drawn from each region's map where that region is, and a point is found in the map that it is drawn
   from whichever map the point before it was in; a step of a highway that both have is drawn from one of them; a view
-  shows a part of the sphere that reaches into its image.
+  shows a part of the sphere that reaches into its image; a view calls for the map of a continent that it shows any of
+  and for a region's only once it shows the cells of the continent's map 3 points apart, the nearest to its middle
+  first, and keeps a region's until those are half as far apart or the region is half of its width out of view.
 
 Model behavior is tested in `model`. `ux` tests start a headless workspace through `ux/uxtest` only where the behavior
 needs the real UI, and never call `t.Parallel`.

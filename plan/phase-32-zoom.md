@@ -67,7 +67,7 @@ below:
       view of more than one continent.
 - [x] Figures for "demo", zooming from the whole world to a village in each of the two windows of phase 26: the
       maps held and the heap at each step, and the time to the first picture and to the last map.
-- [ ] `plan/design.md`: "App".
+- [x] `plan/design.md`: "App".
 
 ## Done when
 
@@ -87,31 +87,32 @@ for maps as `render.Calls` has it, let go of those that `render.Keeps` leaves ou
 coastline, the rivers, the borders, the roads and the cities.
 
 The walk is from the whole world to the village Nebirmire, at 12.7° north and 16.5° east, the scale doubling at each
-step until the limit. A step's first picture is of the maps that it starts with, and its last of those that it ends
-with. The maps were read from the cache. Afresh, the four continents' took 4.7 s between them and the twelve
-regions' 18.4 s.
+step until the limit. "Cells apart" is how far apart the view shows the cells of a continent's map. What is called
+for and what is held are continents, and then regions. A step's first picture is of the maps that it starts with,
+and its last of those that it ends with. The maps were read from the cache. Afresh, the four continents' took 4.7 s
+between them and the twelve regions' 18.4 s.
 
-| Window                 | Across    | Continent's cells | Called for    | Held          | Heap    | First  | Maps  | Last   |
-| ---------------------- | --------- | ----------------- | ------------- | ------------- | ------- | ------ | ----- | ------ |
-| 1,100 square, 1 px/pt  | 40,030 km | 0.2 points apart  | 4 continents  | 4 continents  | 1.2 GB  | 18 ms  | 0.2 s | 60 ms  |
-|                        | 20,015 km | 0.4               | 4             | 4             | 1.2 GB  | 68 ms  |       | 67 ms  |
-|                        | 10,008 km | 0.8               | 3             | 4             | 1.2 GB  | 74 ms  |       | 67 ms  |
-|                        | 5,004 km  | 1.6               | 1             | 4             | 1.2 GB  | 37 ms  |       | 37 ms  |
-|                        | 2,502 km  | 3.3               | 1, 12 regions | 4, 12 regions | 5.4 GB  | 31 ms  | 0.8 s | 91 ms  |
-|                        | 1,251 km  | 6.6               | 1, 7          | 4, 12         | 5.4 GB  | 62 ms  |       | 54 ms  |
-|                        | 625 km    | 13                | 1, 3          | 4, 7          | 3.8 GB  | 37 ms  |       | 35 ms  |
-|                        | 313 km    | 26                | 1, 3          | 4, 3          | 2.4 GB  | 28 ms  |       | 28 ms  |
-|                        | 156 km    | 53                | 1, 3          | 4, 3          | 2.2 GB  | 22 ms  |       | 21 ms  |
-|                        | 129 km    | 64                | 1, 3          | 4, 3          | 2.2 GB  | 19 ms  |       | 20 ms  |
-| 1,800 × 1,400, 2 px/pt | 40,030 km | 0.3               | 4 continents  | 4 continents  | 1.2 GB  | 126 ms | 0.2 s | 227 ms |
-|                        | 20,015 km | 0.7               | 4             | 4             | 1.3 GB  | 244 ms |       | 225 ms |
-|                        | 10,008 km | 1.3               | 2             | 4             | 1.3 GB  | 223 ms |       | 192 ms |
-|                        | 5,004 km  | 2.7               | 1             | 4             | 1.3 GB  | 148 ms |       | 144 ms |
-|                        | 2,502 km  | 5.4               | 1, 12 regions | 4, 12 regions | 5.2 GB  | 138 ms | 0.7 s | 260 ms |
-|                        | 1,251 km  | 11                | 1, 7          | 4, 11         | 5.0 GB  | 177 ms |       | 178 ms |
-|                        | 625 km    | 22                | 1, 3          | 4, 7          | 3.8 GB  | 145 ms |       | 139 ms |
-|                        | 313 km    | 43                | 1, 3          | 4, 3          | 2.4 GB  | 126 ms |       | 124 ms |
-|                        | 211 km    | 64                | 1, 3          | 4, 3          | 2.2 GB  | 119 ms |       | 117 ms |
+| Window                 | Across    | Cells apart | Called for | Held     | Heap   | First  | Maps  | Last   |
+| ---------------------- | --------- | ----------- | ---------- | -------- | ------ | ------ | ----- | ------ |
+| 1,100 square, 1 px/pt  | 40,030 km | 0.2 points  | 4          | 4        | 1.2 GB | 18 ms  | 0.2 s | 60 ms  |
+|                        | 20,015 km | 0.4         | 4          | 4        | 1.2 GB | 68 ms  |       | 67 ms  |
+|                        | 10,008 km | 0.8         | 3          | 4        | 1.2 GB | 74 ms  |       | 67 ms  |
+|                        | 5,004 km  | 1.6         | 1          | 4        | 1.2 GB | 37 ms  |       | 37 ms  |
+|                        | 2,502 km  | 3.3         | 1 and 12   | 4 and 12 | 5.4 GB | 31 ms  | 0.8 s | 91 ms  |
+|                        | 1,251 km  | 6.6         | 1 and 7    | 4 and 12 | 5.4 GB | 62 ms  |       | 54 ms  |
+|                        | 625 km    | 13          | 1 and 3    | 4 and 7  | 3.8 GB | 37 ms  |       | 35 ms  |
+|                        | 313 km    | 26          | 1 and 3    | 4 and 3  | 2.4 GB | 28 ms  |       | 28 ms  |
+|                        | 156 km    | 53          | 1 and 3    | 4 and 3  | 2.2 GB | 22 ms  |       | 21 ms  |
+|                        | 129 km    | 64          | 1 and 3    | 4 and 3  | 2.2 GB | 19 ms  |       | 20 ms  |
+| 1,800 × 1,400, 2 px/pt | 40,030 km | 0.3         | 4          | 4        | 1.2 GB | 126 ms | 0.2 s | 227 ms |
+|                        | 20,015 km | 0.7         | 4          | 4        | 1.3 GB | 244 ms |       | 225 ms |
+|                        | 10,008 km | 1.3         | 2          | 4        | 1.3 GB | 223 ms |       | 192 ms |
+|                        | 5,004 km  | 2.7         | 1          | 4        | 1.3 GB | 148 ms |       | 144 ms |
+|                        | 2,502 km  | 5.4         | 1 and 12   | 4 and 12 | 5.2 GB | 138 ms | 0.7 s | 260 ms |
+|                        | 1,251 km  | 11          | 1 and 7    | 4 and 11 | 5.0 GB | 177 ms |       | 178 ms |
+|                        | 625 km    | 22          | 1 and 3    | 4 and 7  | 3.8 GB | 145 ms |       | 139 ms |
+|                        | 313 km    | 43          | 1 and 3    | 4 and 3  | 2.4 GB | 126 ms |       | 124 ms |
+|                        | 211 km    | 64          | 1 and 3    | 4 and 3  | 2.2 GB | 119 ms |       | 117 ms |
 
 - The heap is at its most just after the maps of the regions take over, and falls from there, since a view that is
   further in holds fewer regions and lets go of the rest. The walk doubles its scale, so the large window passes
@@ -128,14 +129,14 @@ The memory is what the maps are taken to need before they are asked for, which i
 The four continents' maps take another 1.1 GB. The last two columns are the most that a view can come to hold at
 that scale by being dragged about, since it keeps a map until that is half of its width out of view.
 
-| Points apart | Window                 | Across   | Regions called for | Memory         | Kept at most | Memory          |
-| ------------ | ---------------------- | -------- | ------------------ | -------------- | ------------ | --------------- |
-| 2            | 1,100 square, 1 px/pt  | 4,120 km | 14 to 21           | 3.5 to 7.1 GB  | 31 to 58     | 8.6 to 15.3 GB  |
-| 3            | 1,100 square, 1 px/pt  | 2,750 km | 9 to 13            | 2.4 to 4.1 GB  | 21 to 34     | 5.5 to 10.1 GB  |
-| 4            | 1,100 square, 1 px/pt  | 2,060 km | 5 to 9             | 1.5 to 2.6 GB  | 14 to 21     | 3.5 to 7.1 GB   |
-| 2            | 1,800 × 1,400, 2 px/pt | 6,740 km | 21 to 38           | 5.5 to 11.7 GB | 53 to 94     | 14.0 to 25.3 GB |
-| 3            | 1,800 × 1,400, 2 px/pt | 4,500 km | 14 to 23           | 3.5 to 7.6 GB  | 30 to 61     | 8.1 to 16.4 GB  |
-| 4            | 1,800 × 1,400, 2 px/pt | 3,370 km | 11 to 17           | 2.7 to 5.9 GB  | 23 to 44     | 5.8 to 12.7 GB  |
+| Apart    | Window                 | Across   | Regions called for | Memory         | Kept at most | Memory          |
+| -------- | ---------------------- | -------- | ------------------ | -------------- | ------------ | --------------- |
+| 2 points | 1,100 square, 1 px/pt  | 4,120 km | 14 to 21           | 3.5 to 7.1 GB  | 31 to 58     | 8.6 to 15.3 GB  |
+| 3        | 1,100 square, 1 px/pt  | 2,750 km | 9 to 13            | 2.4 to 4.1 GB  | 21 to 34     | 5.5 to 10.1 GB  |
+| 4        | 1,100 square, 1 px/pt  | 2,060 km | 5 to 9             | 1.5 to 2.6 GB  | 14 to 21     | 3.5 to 7.1 GB   |
+| 2        | 1,800 × 1,400, 2 px/pt | 6,740 km | 21 to 38           | 5.5 to 11.7 GB | 53 to 94     | 14.0 to 25.3 GB |
+| 3        | 1,800 × 1,400, 2 px/pt | 4,500 km | 14 to 23           | 3.5 to 7.6 GB  | 30 to 61     | 8.1 to 16.4 GB  |
+| 4        | 1,800 × 1,400, 2 px/pt | 3,370 km | 11 to 17           | 2.7 to 5.9 GB  | 23 to 44     | 5.8 to 12.7 GB  |
 
 - At the three points that Rich chose, the large window calls for 14 to 23 regions where phase 30 had estimated
   35, and 3.5 to 7.6 GB where it had 9 GB. With the continents' 1.1 GB, the most of that is just over the 8 GB that

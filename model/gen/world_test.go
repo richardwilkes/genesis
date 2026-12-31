@@ -74,7 +74,8 @@ func averageOver(t *testing.T, m *Map, value func(cell int) float64, match func(
 
 // checkDrainage fails the test unless the map's water runs downhill to the sea or a lake without any of it going
 // missing, and its lakes and rivers agree with that. No river may carry less than leastFlow. Where carried is set,
-// the map's courses carry what its parent's map has and not what the map gathers, so water may go missing.
+// the map's courses carry what its parent's map has and not what the map gathers, so water may go missing, though
+// no cell may carry more than the one below it.
 func checkDrainage(t *testing.T, m *Map, leastFlow float64, carried bool) {
 	t.Helper()
 	mesh := m.Mesh
@@ -101,7 +102,7 @@ func checkDrainage(t *testing.T, m *Map, leastFlow float64, carried bool) {
 			}
 		case down == None || !dry(down):
 			accounted += m.Flow[i]
-		case m.Flow[down] < m.Flow[i] && !carried:
+		case m.Flow[down] < m.Flow[i]:
 			t.Fatalf("cell %d carries %v but cell %d below it only %v", i, m.Flow[i], down, m.Flow[down])
 		}
 		steps := int32(0)
@@ -134,6 +135,10 @@ func checkDrainage(t *testing.T, m *Map, leastFlow float64, carried bool) {
 		}
 		if lake.Outlet != None && (!slices.Contains(lake.Cells, lake.Outlet) || !dry(m.Downhill[lake.Outlet])) {
 			t.Fatalf("lake %d does not spill onto dry land from cell %d", i, lake.Outlet)
+		}
+		if lake.Outlet != None && m.Flow[m.Downhill[lake.Outlet]] < m.Flow[lake.Outlet] {
+			t.Fatalf("lake %d spills %v but the cell below it carries only %v", i, m.Flow[lake.Outlet],
+				m.Flow[m.Downhill[lake.Outlet]])
 		}
 	}
 	marked := 0

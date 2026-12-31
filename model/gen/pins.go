@@ -60,6 +60,9 @@ type pins struct {
 	// carried holds what each cell of a course carries, in cubic meters a second, where that is taken from the
 	// parent's map, and is nil where it is not.
 	carried []float64
+	// most holds the most that each cell off a course may carry, once limit has worked it out, where carried is not
+	// nil.
+	most []float64
 	// entry holds, for each cell outside the parent's lakes where water from beyond the edge enters the map, what the
 	// parent's map has running there.
 	entry map[int32]entry
@@ -544,11 +547,39 @@ func (p *pins) trim(m *Map, cell int32, drained []float64) {
 	drained[cell] -= area
 }
 
-// carry gives a cell of a course what the parent's map has the course carry there, in place of what the map itself
-// has gathered, if that is what a course carries.
+// limit works out the most that each cell off a course may carry, given the cells in the order that a flood reached
+// them, if what a course carries is taken from the parent's map. That is what the course that the cell's water runs
+// into carries where it joins it, so that no stream is larger than the river it joins. There is no limit for a cell
+// whose water reaches a lake or the sea first.
+func (p *pins) limit(m *Map, order []int32) {
+	if p.carried == nil {
+		return
+	}
+	p.most = make([]float64, len(p.gate))
+	for i := range p.most {
+		p.most[i] = math.Inf(1)
+	}
+	for _, cell := range order {
+		switch down := m.Downhill[cell]; {
+		case down == None || m.Elevation[down] < 0 || (m.Lake[down] != None && m.Lake[down] != m.Lake[cell]):
+		case p.gate[down] >= 0:
+			p.most[cell] = p.carried[down]
+		default:
+			p.most[cell] = p.most[down]
+		}
+	}
+}
+
+// carry gives a cell what the parent's map has to say of what it carries, if what a course carries is taken from
+// there: a cell of a course carries what the course does there, in place of what the map itself has gathered, and
+// any other cell no more than limit found that it may.
 func (p *pins) carry(m *Map, cell int32) {
-	if p.carried != nil && p.gate[cell] >= 0 {
+	switch {
+	case p.carried == nil:
+	case p.gate[cell] >= 0:
 		m.Flow[cell] = p.carried[cell]
+	default:
+		m.Flow[cell] = min(m.Flow[cell], p.most[cell])
 	}
 }
 

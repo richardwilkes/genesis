@@ -622,6 +622,20 @@ func TestPinnedHydrology(t *testing.T) {
 	}
 }
 
+// TestLakeSpillsNoMoreThanCourseBelow checks that a lake that a region's map finds for itself spills no more than the
+// course that its water runs into carries.
+func TestLakeSpillsNoMoreThanCourseBelow(t *testing.T) {
+	m := generateNodeThrough(t, smallWorld("partition"), "c1/r101", "hydrology")
+	checkDrainage(t, m, 0, true)
+	// The region has such a lake, which gathers more than that course carries: the cell below it has no more than it
+	// spills, as it would if it had what runs off its own land as well.
+	if !slices.ContainsFunc(m.Lakes, func(lake Lake) bool {
+		return lake.Parent == None && lake.Outlet != None && m.Flow[lake.Outlet] == m.Flow[m.Downhill[lake.Outlet]]
+	}) {
+		t.Fatal("no lake of the region's own is held to what the course below it carries")
+	}
+}
+
 func TestContinentBiomes(t *testing.T) {
 	m := generateNodeThrough(t, smallWorld("hydrology"), "c1", "biomes")
 	for i, kind := range m.Biome {

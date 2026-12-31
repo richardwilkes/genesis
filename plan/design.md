@@ -216,12 +216,13 @@ backlog.
   way. Water also runs off the edge of a region's map only from the land beside it: from the cells nearest to the
   cell of the continent's that a cell at the edge is nearest to, or to one beside that. What lies further in drains
   to what the map shows, as it does in the map of a neighbor, which has no edge there.
-- What a course carries on a region's map is taken from the continent's map, whatever the region's map gathers
-  along it. A course starts with what the continent's map has leaving the cell that it starts from, and gains along
-  its way a share of what the cell that it ends at adds to the water that reaches it, as large as its share of that
-  water. A lake of the continent's spills what it spills there. A river is therefore as large in the maps of regions
-  that meet as it is in the continent's. A stream that a region's map finds for itself may join a course that
-  carries less than it does.
+- What a course carries on a region's map is taken from the continent's map, whatever the region's map gathers along it.
+  A course starts with what the continent's map has leaving the cell that it starts from, and gains along its way a
+  share of what the cell that it ends at adds to the water that reaches it, as large as its share of that water. A lake
+  of the continent's spills what it spills there. A river is therefore as large in the maps of regions that meet as it
+  is in the continent's. A stream that a region's map finds for itself carries no more than the course that its water
+  runs into does where they meet, so no river carries less farther down, and a lake on such a stream spills no more than
+  that. There is no such limit on a stream that reaches a lake or the sea first.
 - A river counts from 60 m³/s and 3,000 km² drained on a continent's map, and from 5 m³/s and 200 km² on a region's.
   On a course that goes by what the parent's map has leaving the cell that the course starts from, so that the maps
   of siblings have a river in the same cells, and elsewhere by what the map itself gathers. A river runs on down
@@ -416,12 +417,13 @@ Each test pins a stated guarantee:
   the continent's rivers where they overlap, which carry the same in both, and near where they meet fill their hollows
   alike and have their rivers in the same cells; a region's stretch of a highway runs through the continent's cells of
   it outside the region, and crosses water that it cannot get around; the ocean share matches `ocean_fraction`; rivers
-  only run downhill and end in sea or lake; every land cell belongs to exactly one continent; a continent's or a
-  region's land lies in the cap of its mainland or of one of its islands, and all of it in its extent; an atlas revised
-  for an edit runs only the stages the edit bears on and has the maps that a new atlas generates; a stage that is
-  running when an atlas is revised goes on if the edit does not bear on it; going back to the spec before the last
-  change generates nothing; an atlas counts once the memory that a node's maps share; maps taken from a cache are those
-  that are generated, and only what a change to the spec bears on is generated again.
+  only run downhill and end in sea or lake; on a region's map no cell carries more than the one below it, and a lake of
+  the region's own spills no more than the course below it carries; every land cell belongs to exactly one continent; a
+  continent's or a region's land lies in the cap of its mainland or of one of its islands, and all of it in its extent;
+  an atlas revised for an edit runs only the stages the edit bears on and has the maps that a new atlas generates; a
+  stage that is running when an atlas is revised goes on if the edit does not bear on it; going back to the spec before
+  the last change generates nothing; an atlas counts once the memory that a node's maps share; maps taken from a cache
+  are those that are generated, and only what a change to the spec bears on is generated again.
 - `render`: projection forward then inverse returns the input; north at the middle of a globe lies along the meridian
   there however the globe is turned, and in no direction at a pole; a scene of two regions' maps is drawn from each
   where its own cells are, and shows nothing of one where the other is drawn; a step of a highway that both

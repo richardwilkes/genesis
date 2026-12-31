@@ -2,9 +2,6 @@
 
 Ideas that are not scheduled in any phase. Move an item into a phase file when work on it is agreed.
 
-- A stream that joins a river that carries less: a region's map takes what the way from one of its continent's
-  cells to the next carries from the continent's map, so a stream that it finds for itself can run into one that
-  carries less than it does, and is drawn narrower from there on.
 - The contextual menu on a neighbor's land: it offers only a city there, not a town or a village as it does on the
   tab's own region, though it offers to remove a town or a village that is shown there.
 - The speed of drawing with neighbors on a world of the usual size: a pixel takes two searches where a map alone

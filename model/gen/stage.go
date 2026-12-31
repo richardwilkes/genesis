@@ -228,10 +228,11 @@ type pinning struct {
 	// the cell of the parent's that a cell at the edge is nearest to, or to one beside that. The rest then drains
 	// to what the map shows, so it is only for a map that keeps every course.
 	edge bool
-	// carry is whether what a course carries is taken from the parent's map, whatever the map itself gathers along
-	// it: what leaves the cell that the course starts from there, and more by the end of the course by its share of
-	// what the cell that it ends at adds to the water that reaches it. A river is then as large in the maps of
-	// siblings where they overlap as it is in the parent's.
+	// carry is whether what a course carries is taken from the parent's map, whatever the map itself gathers along it:
+	// what leaves the cell that the course starts from there, and more by the end of the course by its share of what
+	// the cell that it ends at adds to the water that reaches it. A river is then as large in the maps of siblings
+	// where they overlap as it is in the parent's. A stream that the map finds for itself then carries no more than
+	// the course that it runs into does where they meet.
 	carry bool
 }
 

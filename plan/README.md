@@ -42,10 +42,20 @@ checklist, and [backlog.md](backlog.md) holds ideas that are not yet scheduled.
 | [27](phase-27-claims.md)    | A city's mark and its name placed by what is near them alone    | done        |
 | [28](phase-28-packaging.md) | An icon, an app bundle and the packaging of a distribution      | done        |
 | [29](phase-29-desktop.md)   | Linux and Windows are told of the app, its files and its icons  | done        |
+| [30](phase-30-parents.md)   | A picture drawn from the maps of more than one parent           | not started |
+| [31](phase-31-flat.md)      | A flat map that is true to shape wherever it is zoomed in       | not started |
+| [32](phase-32-zoom.md)      | The world's tab draws finer maps as it is zoomed in             | not started |
+| [33](phase-33-marks.md)     | Cities, then towns, then villages as a map is zoomed in         | not started |
+| [34](phase-34-one-map.md)   | One map to a world in place of a tab to a node                  | not started |
+| [35](phase-35-overviews.md) | A far view cut from the regions' maps, so that nothing shifts   | not started |
 
 Phases 0–3 were built first, and Rich reviewed the world-level output on 2026-12-29. Phases 4 and 5 followed, and Rich
-has yet to review their continents and regions. The phases from 6 on are items that Rich took from the
-[backlog](backlog.md), one to a phase. No further phase is planned: what comes next is to be chosen from there.
+has yet to review their continents and regions. The phases from 6 to 29 are items that Rich took from the
+[backlog](backlog.md), one to a phase.
+
+Phases 30 to 35 are what Rich asked for on 2026-12-31, having used the app: one map of a world that shows more as it
+is zoomed in, in place of a tab for the world, for a continent and for a region. The background to all six is in
+[phase 30](phase-30-parents.md). Rich tries the world's tab after phase 33, before phase 34 takes the other tabs away.
 
 ## Decisions
 
@@ -61,6 +71,14 @@ Made on 2026-12-28.
 | Patterns    | GCS (`../gcs`) is the reference for general app patterns; maptics (`../maptics`) only for map UI |
 | Git         | Claude commits as work lands. The GitHub remote and every push are Rich's                        |
 | Name        | The project and the app are "Genesis"                                                            |
+
+Made on 2026-12-31, once Rich had used the app.
+
+| Topic    | Decision                                                                                              |
+|----------|-------------------------------------------------------------------------------------------------------|
+| Viewing  | One map of a world that shows more as it is zoomed in, in place of a tab to a node: phases 30 to 35   |
+| Levels   | A continent and a region stay what is generated and what an override is for, as "Drill-down" has them |
+| Shifting | A far view is cut from the regions' maps once they are generated, so that zooming in moves nothing    |
 
 ## Naming
 

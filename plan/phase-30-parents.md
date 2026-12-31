@@ -1,0 +1,110 @@
+# Phase 30: a picture drawn from the maps of more than one parent
+
+Status: not started
+
+Goal: a picture is drawn from the world's map and from whichever maps of its continents and of their regions are
+given with it, each part from the finest of them that has it, so that the regions of two continents can be drawn in
+one picture.
+
+Asked for by Rich on 2026-12-31. This is the first of six phases, 30 to 35, that replace the tabs of a world's nodes
+with one map of the world that shows more as it is zoomed in. "Background" below holds what all six rest on.
+
+## Background
+
+Rich's first plan had a world viewed and then drilled into: a tab for the world, one for a continent and one for a
+region. Having used that, he asked on 2026-12-31 whether the map could be one continuous view instead, in which
+zooming in brings more detail at set points, such as cities, then towns, then villages, and the three kinds of view
+go. It can, and this is what was agreed.
+
+What stays as it is:
+
+- The spec, the paths of nodes, the overrides, the atlas, its tiers and the cache. A continent and a region remain
+  what is generated and what an override is for. They stop being what a tab is for.
+- Everything that is generated. None of these phases changes a map, so none records a golden digest again.
+- What phases 14 to 22 built: finer maps drawn in place of a coarser one, asked for by what is in view, kept within
+  a limit on memory, and alike where they meet. The continuous map is that, driven by zoom and not by which tab is
+  open.
+
+The figures that the design goes by, all of the seed "demo" at the usual mesh levels, from phases 4, 11, 12 and 26:
+
+| What                      | Figure                                                                      |
+|---------------------------|-----------------------------------------------------------------------------|
+| Cells                     | 60 km apart for the world, 7.5 km for a continent, 0.9 km for a region      |
+| The world's map           | 54 MB, generated in 2 s                                                     |
+| Its four continents' maps | 1.1 GB between them, about 1 s each                                         |
+| Its 189 regions' maps     | 34 to 697 MB each, 265 MB on average, 50 GB between them                    |
+| A region's map            | 0.1 to 2.9 s to generate, about 0.1 s to read from the cache                |
+| The limit on memory       | Half of the machine's: 8 GB of 16, or 30 regions of the average size        |
+| A picture                 | 40 to 80 ms of a region alone, 71 to 243 ms with 13 to 30 neighbors         |
+
+The problems that were found, and the phase that deals with each:
+
+1. A scene has one parent. Drawing leaves out a map whose parent is not that of the scene's own map, so the regions
+   of two continents cannot be drawn together. This phase.
+2. The flat map. The world's is equirectangular and a node's is Lambert's about the node. One map needs one
+   projection that serves at every zoom. [Phase 31](phase-31-flat.md).
+3. What can be marked follows what has been generated, and not the zoom alone. Cities come from a continent's map,
+   and towns, villages and roads only from a region's, so a town can be marked only once the map of its region is
+   there, a moment after the zoom that calls for it. [Phase 32](phase-32-zoom.md) asks for the maps, and
+   [phase 33](phase-33-marks.md) sets what is marked at each zoom.
+4. A band of zoom that cannot be sharp everywhere. Each level is eight times finer than the one above, and a
+   region's map is there whole or not at all. Where a continent's cells are a few pixels apart, a large window can
+   still hold more regions than the limit allows: some 35 of the average size, about 9 GB, in a window of 1800 by
+   1400 points at two pixels to a point. That is an estimate, which phase 32 is to replace with a measurement. In
+   that band the view fills in from its middle and the rest stays as the continent's map has it. The
+   [backlog](backlog.md) has the levels between, which would mend it.
+5. A finer map is not a sharper copy of the coarser one. A region's map works out its own water and biomes, has
+   rivers from 5 m³/s where its continent's has them from 60, and moves each city from the middle of the continent's
+   cell to the best site about it, which can be several kilometers away. So things shift at the zoom where the one
+   map takes over from the other. [Phase 35](phase-35-overviews.md).
+6. What the tabs gave: two places side by side, and a place kept open while another is looked at.
+   [Phase 34](phase-34-one-map.md).
+
+The order is the order of need. Phases 30 and 31 change nothing that is seen and make 32 possible. Phases 32 and 33
+make the world's tab the continuous map while the tabs of continents and regions are still there, and Rich tries
+that before phase 34 takes those tabs away. Phase 35 can follow 33 or 34.
+
+## Approach
+
+- A scene is the world's map, the maps of any of its continents and the maps of any of their regions. The maps that
+  share a parent are a group. Within a group the rule is the one there is now: each triangle of the parent's cells
+  is drawn from the map of the group that is nearest to it, and from the parent's map if none of them has it. The
+  parent's map is itself one of the group above, which may in turn leave a triangle to the world's map.
+- A region's map is left out unless the scene has the very map of its continent that it was refined from, and a
+  continent's unless it has the world's, as a map made before its parent was last generated is left out now.
+- The finder looks a point up in the world's map, then in the map of the continent that draws the triangle it is in
+  there, then in the map of the region that draws the triangle it is in there. That is up to three searches for a
+  pixel, where there are two now. The shortcut of [phase 23](phase-23-drawing.md), a pixel in the same triangle of
+  the parent's cells as the one before it, holds at each step.
+- The coastline, the rivers, the roads and the borders are worked out for each map as now, and a parent's are left
+  out wherever a map of the group below it draws, at both levels. A continent's highways are drawn beyond the own
+  stretch of each of its regions that the scene has, for every continent of the scene. The places are the cities of
+  each continent, less those in a region whose map the scene has, and the settlements of each such region.
+- A style whose layers a map lacks is drawn from the nearest map above it that has them, as now, which for the
+  plates is the world's.
+- `NewScene` takes the maps in any order. A scene is no longer of one map with others beside it, so the callers of
+  `Scene.Map` are given what they use it for.
+- The app asks for nothing new. The tabs and the readout make the scenes that they make now, through the new
+  constructor.
+
+## Tasks
+
+- [ ] `model/render`: a scene of the maps of any nodes of a world, in groups by parent, with the map that draws each
+      triangle worked out group by group.
+- [ ] `model/render`: the finder, the base layer and each overlay drawn from such a scene.
+- [ ] `ux`: the tabs and the readout make their scenes through it, with nothing changed in what they show.
+- [ ] Times before and after, of the four views of [phase 26](phase-26-abreast.md) and of a view across two
+      continents with regions of each.
+- [ ] `plan/design.md`: "Rendering".
+
+## Done when
+
+- `./build.sh -a` passes.
+- The pictures of the four views of phase 26, alone and with neighbors, are the same to the byte as before.
+- Tests pin that a scene with regions of two continents draws each region from its own map and the land between
+  them from the continents' maps or the world's, and that a point of either region is found in its map.
+- A picture takes no longer than it did, give or take the few milliseconds that a time moves from run to run.
+
+## Notes and deviations
+
+None yet.

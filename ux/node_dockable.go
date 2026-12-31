@@ -11,6 +11,7 @@ package ux
 
 import (
 	"cmp"
+	"math"
 	"slices"
 
 	"github.com/richardwilkes/genesis/model/enums/level"
@@ -39,7 +40,7 @@ const nodeFrameMargin = 1.08
 var neighborWidth = 48.0
 
 // nodePlace is what the map of the node that holds a node says of it: its name, and the point of the unit sphere at
-// its middle and the angle from there to its edge, in radians.
+// the middle of its land, islands and all, and the angle from there to the farthest of that, in radians.
 type nodePlace struct {
 	name   string
 	center sphere.Vec3
@@ -143,8 +144,9 @@ func (d *NodeDockable) update() bool {
 }
 
 // inView returns the nodes whose maps the tab's view has room to show beside its own, the nearest to the middle of
-// the view first: the other continents, or the other regions of the tab's continent, that the view shows at
-// neighborWidth or more. There are none unless the view is set to show them and has the map of the tab's own node.
+// the view first: the other continents, or the other regions of the tab's continent, whose mainland or one of whose
+// islands the view shows at neighborWidth or more. There are none unless the view is set to show them and has the map
+// of the tab's own node.
 func (d *NodeDockable) inView() []spec.Path {
 	own := d.mapView.Map()
 	if !d.mapView.Neighbors() || own == nil || own.Path != d.path || own.Parent == nil {
@@ -161,18 +163,31 @@ func (d *NodeDockable) inView() []spec.Path {
 	}
 	var found []sibling
 	least := neighborWidth * d.mapView.port.density / 2
-	look := func(id string, center sphere.Vec3, radius float64) {
-		if id != d.path.ID() && radius*view.Scale >= least && view.Shows(center, radius) {
-			found = append(found, sibling{path: d.path.Parent().Child(id), apart: middle.AngleTo(center) - radius})
+	look := func(id string, center sphere.Vec3, radius float64, islands []sphere.Cap) {
+		if id == d.path.ID() {
+			return
+		}
+		apart := math.Inf(1)
+		part := func(center sphere.Vec3, radius float64) {
+			if radius*view.Scale >= least && view.Shows(center, radius) {
+				apart = min(apart, middle.AngleTo(center)-radius)
+			}
+		}
+		part(center, radius)
+		for i := range islands {
+			part(islands[i].Center, islands[i].Radius)
+		}
+		if !math.IsInf(apart, 1) {
+			found = append(found, sibling{path: d.path.Parent().Child(id), apart: apart})
 		}
 	}
 	for i := range own.Parent.Continents {
 		one := &own.Parent.Continents[i]
-		look(one.ID, one.Center, one.Radius)
+		look(one.ID, one.Center, one.Radius, one.Islands)
 	}
 	for i := range own.Parent.Regions {
 		one := &own.Parent.Regions[i]
-		look(one.ID, one.Center, one.Radius)
+		look(one.ID, one.Center, one.Radius, one.Islands)
 	}
 	slices.SortStableFunc(found, func(a, b sibling) int { return cmp.Compare(a.apart, b.apart) })
 	paths := make([]spec.Path, len(found))

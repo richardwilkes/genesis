@@ -538,12 +538,14 @@ func (d *WorldDockable) place(path spec.Path) (place nodePlace, ok bool) {
 	switch path.Level() {
 	case level.Continent:
 		if continent := findContinent(d.mapView.Map(), path); continent != nil {
-			return nodePlace{name: continent.Name, center: continent.Center, radius: continent.Radius}, true
+			extent := continent.Extent
+			return nodePlace{name: continent.Name, center: extent.Center, radius: extent.Radius}, true
 		}
 	case level.Region:
 		if m := d.nodeMap(path.Parent()); m != nil {
 			if region := findRegion(m, path.ID()); region != nil {
-				return nodePlace{name: region.Name, center: region.Center, radius: region.Radius}, true
+				extent := region.Extent
+				return nodePlace{name: region.Name, center: extent.Center, radius: extent.Radius}, true
 			}
 		}
 	case level.Settlement:

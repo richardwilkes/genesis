@@ -2,10 +2,6 @@
 
 Ideas that are not scheduled in any phase. Move an item into a phase file when work on it is agreed.
 
-- Neighbors with islands: a neighbor is asked for when the view shows any of the cap that its center and radius
-  describe. A region with islands reaches beyond that cap, so its map may not be asked for while only an island of
-  it is in view. A region's own tab is framed on the same cap, so an island of it, and a village there, can lie
-  outside what the tab shows to begin with.
 - A stream that joins a river that carries less: a region's map takes what the way from one of its continent's
   cells to the next carries from the continent's map, so a stream that it finds for itself can run into one that
   carries less than it does, and is drawn narrower from there on.

@@ -188,7 +188,9 @@ an `id` of `p` and a number, a `lat` and `lon`, and optionally a `name`, a `type
    gather rather than run side by side.
 5. Biomes: table lookup on temperature and precipitation, with elevation zones and ice and wetland rules.
 6. Partition: landmasses by connectivity. Large ones become continents with stable IDs, largest first, and islands
-   attach to the nearest.
+   attach to the nearest. A continent's center and radius describe its mainland. It also has a cap for each island, and
+   an extent, which is a cap that holds all of its land: the mainland's if no island lies beyond that, and otherwise
+   near the smallest that does.
 7. Names: one generated phonology per continent, which names the continent and its lakes and rivers.
 
 "Weather" in this design means climate: seasonal normals. A per-day weather generator built on those normals is in the
@@ -235,8 +237,9 @@ backlog.
   there, in the same way. A river that rises beyond a region therefore carries what it should within it. A river may
   also leave by the edge of the map, or end in a hollow that the parent's map has as dry.
 - Regions: each grows from one place over the land around it until it meets its neighbors, by distances that count high
-  ground, climbs, lakes and the crossing of a large river as further than they are, so that the borders settle on
-  ridges and rivers. The largest is `r1`. Islands too small for a region of their own join the nearest.
+  ground, climbs, lakes and the crossing of a large river as further than they are, so that the borders settle on ridges
+  and rivers. The largest is `r1`. Islands too small for a region of their own join the nearest. A region has a cap for
+  each island and an extent, as a continent does.
 - Cities: the land feeds as many people as its warmth, its water and its slope allow, which gives each region its
   population. A site is worth the people within reach of it, times what a river, a lake shore, the coast and level
   ground add. The best site is taken first, and each city after it is the best of the sites far enough from those
@@ -357,22 +360,23 @@ One workspace window, as in `../gcs/ux/workspace.go`: a navigator, a document do
   shows the maps there were at once.
 - A continent's tab generates the continent's own map, with its own progress and cancel, and shows the world's map
   framed on the continent until that is ready. A region's tab does the same with the region's map, and shows its
-  continent's framed on the region until that is ready.
+  continent's framed on the region until that is ready. A tab is framed on its node's extent, so it shows the node's
+  islands from the start, however far out they lie.
 - A region's map can take most of a gigabyte, so the maps of the regions of every open world may take no more than
   half of the machine's memory between them, or 2 GB if that is more. A region whose tab is in front of the others
   it is stacked with is always kept. While the limit is exceeded, the others are let go, starting with the one whose
   tab was in front the longest ago. Such a tab stays open, shows the continent's map, and has the region's map
   generated again when it is next in front.
-- Neighbors: with its Neighbors toggle on, the tab of a region shows the maps of the other regions of its continent
-  that its view has room for, in place of the continent's coarser map, and the tab of a continent those of the other
-  continents. A node is in view if the image shows any of the cap that its center and radius describe, and is at
-  least 48 points across there. The world's document generates those maps for a tab that is in front, one at a time
-  and the nearest to the middle of the view first, or reads them from the cache. They count against the limit above:
-  none is asked for unless there is room for one more the size of the tab's own, and they are let go before the map
-  of any region with a tab, those that no tab in front has in view first. One that no open tab has in view any
-  longer is let go at once, and so is one that a change to the spec bears on, to be asked for again. While any is on
-  its way, the row under the tab's map says so, unless it has the tab's own map to tell of, with a bar for how much
-  there is of the maps of all the nodes in view. It has no button to cancel them, since the toggle does that.
+- Neighbors: with its Neighbors toggle on, the tab of a region shows the maps of the other regions of its continent that
+  its view has room for, in place of the continent's coarser map, and the tab of a continent those of the other
+  continents. A node is in view if the image shows any of the cap of its mainland or of one of its islands, and that cap
+  is at least 48 points across there. The world's document generates those maps for a tab that is in front, one at a
+  time and the nearest to the middle of the view first, or reads them from the cache. They count against the limit
+  above: none is asked for unless there is room for one more the size of the tab's own, and they are let go before the
+  map of any region with a tab, those that no tab in front has in view first. One that no open tab has in view any
+  longer is let go at once, and so is one that a change to the spec bears on, to be asked for again. While any is on its
+  way, the row under the tab's map says so, unless it has the tab's own map to tell of, with a bar for how much there is
+  of the maps of all the nodes in view. It has no button to cancel them, since the toggle does that.
 
 ## Reuse
 
@@ -402,7 +406,8 @@ Each test pins a stated guarantee:
 
 - `seed`: fixed inputs give fixed outputs. A changed mixer would silently change every world.
 - `sphere`: cell and neighbor counts per level; cell areas sum to 4π; a refined patch yields the same vertex IDs and
-  positions as full subdivision.
+  positions as full subdivision; the cap that encloses a set of points holds them all and is little larger than the
+  smallest that does.
 - `jio`, `spec`: JSON round trip; a newer `version` or wrong `file_type` is refused; defaults resolve; bad values are
   rejected.
 - `gen`: the same spec twice gives identical layer hashes, including under a different `GOMAXPROCS`; a golden hash per
@@ -411,11 +416,12 @@ Each test pins a stated guarantee:
   the continent's rivers where they overlap, which carry the same in both, and near where they meet fill their hollows
   alike and have their rivers in the same cells; a region's stretch of a highway runs through the continent's cells of
   it outside the region, and crosses water that it cannot get around; the ocean share matches `ocean_fraction`; rivers
-  only run downhill and end in sea or lake; every land cell belongs to exactly one continent; an atlas revised for an
-  edit runs only the stages the edit bears on and has the maps that a new atlas generates; a stage that is running when
-  an atlas is revised goes on if the edit does not bear on it; going back to the spec before the last change generates
-  nothing; an atlas counts once the memory that a node's maps share; maps taken from a cache are those that are
-  generated, and only what a change to the spec bears on is generated again.
+  only run downhill and end in sea or lake; every land cell belongs to exactly one continent; a continent's or a
+  region's land lies in the cap of its mainland or of one of its islands, and all of it in its extent; an atlas revised
+  for an edit runs only the stages the edit bears on and has the maps that a new atlas generates; a stage that is
+  running when an atlas is revised goes on if the edit does not bear on it; going back to the spec before the last
+  change generates nothing; an atlas counts once the memory that a node's maps share; maps taken from a cache are those
+  that are generated, and only what a change to the spec bears on is generated again.
 - `render`: projection forward then inverse returns the input; north at the middle of a globe lies along the meridian
   there however the globe is turned, and in no direction at a pole; a scene of two regions' maps is drawn from each
   where its own cells are, and shows nothing of one where the other is drawn; a step of a highway that both

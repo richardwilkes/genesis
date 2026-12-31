@@ -62,6 +62,12 @@ type Region struct {
 	// to the farthest of its cells. Its islands are left out, as a continent's are.
 	Center sphere.Vec3
 	Radius float64
+	// Islands holds, for each of the region's islands, a cap that holds the whole of it, in the order of the islands'
+	// lowest cells.
+	Islands []sphere.Cap
+	// Extent is a cap that holds the middle of every one of the region's cells, those of its islands too: the one that
+	// Center and Radius describe if that does, and otherwise one near to the smallest that does.
+	Extent sphere.Cap
 	// Population is how many people the region's land feeds, to the nearest thousand.
 	Population int
 	// Cities holds the indexes in the map's Cities of the region's cities, largest first.
@@ -171,6 +177,10 @@ func regions(ctx *StageCtx) error {
 			region.Cells = append(region.Cells, i)
 			region.Area += mesh.Area[i]
 		}
+	}
+	for i := range m.Regions {
+		region := &m.Regions[i]
+		region.Extent = extent(mesh, region.Cells, sphere.Cap{Center: region.Center, Radius: region.Radius})
 	}
 	order := make([]int32, len(m.Regions))
 	for i := range order {
@@ -406,7 +416,7 @@ func reach(mesh *sphere.Mesh, from int32, distance []float64, within func(cell i
 }
 
 // attachIslands gives each stretch of the continent's land that no region grew over to the region nearest to it,
-// counting in cells, land and sea alike.
+// counting in cells, land and sea alike, as one of that region's islands.
 func attachIslands(m *Map, own []bool) {
 	if len(m.Regions) == 0 {
 		// With no region to give the land to, the search below would never end.
@@ -432,7 +442,7 @@ func attachIslands(m *Map, own []bool) {
 	}
 	// A stretch of land goes whole to the region that reached its first cell. One that lies in a part of the map that
 	// no region's part of it touches goes to the region whose middle is nearest.
-	var island []int32
+	var stretch []int32
 	for i := range int32(len(mesh.Pos)) {
 		if !own[i] || m.Region[i] != None {
 			continue
@@ -446,14 +456,15 @@ func attachIslands(m *Map, own []bool) {
 			}
 		}
 		m.Region[i] = to
-		island = append(island[:0], i)
-		for at := 0; at < len(island); at++ {
-			for _, neighbor := range mesh.Neighbors(island[at]) {
+		stretch = append(stretch[:0], i)
+		for at := 0; at < len(stretch); at++ {
+			for _, neighbor := range mesh.Neighbors(stretch[at]) {
 				if own[neighbor] && m.Region[neighbor] == None {
 					m.Region[neighbor] = to
-					island = append(island, neighbor)
+					stretch = append(stretch, neighbor)
 				}
 			}
 		}
+		m.Regions[to].Islands = append(m.Regions[to].Islands, island(mesh, stretch))
 	}
 }

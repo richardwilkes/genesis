@@ -772,6 +772,24 @@ func TestPartition(t *testing.T) {
 	c.True(north.Center.AngleTo(sphere.Vec3{Z: 1}) < 1e-6, "the northern continent is centered on %v", north.Center)
 	reach := math.Acos(0.8)
 	c.True(north.Radius > reach-0.05 && north.Radius <= reach, "the northern continent has a radius of %v", north.Radius)
+
+	// Each island has a cap of its own, and the continent's extent holds them and the mainland in little more room
+	// than they need.
+	if len(north.Islands) != 1 {
+		t.Fatalf("the northern continent has %d islands", len(north.Islands))
+	}
+	island := north.Islands[0]
+	c.True(island.Center.AngleTo(mesh.Pos[northern]) < 1e-9, "the island is centered on %v", island.Center)
+	c.True(math.Abs(island.Radius-math.Sqrt(mesh.Area[northern]/math.Pi)) < 1e-9, "the island has a radius of %v",
+		island.Radius)
+	for _, cell := range north.Cells {
+		if north.Extent.Center.AngleTo(mesh.Pos[cell]) > north.Extent.Radius+1e-9 {
+			t.Fatalf("cell %d of the northern continent lies outside its extent", cell)
+		}
+	}
+	across := north.Radius + north.Center.AngleTo(mesh.Pos[northern])
+	c.True(north.Extent.Radius < 1.01*across/2, "the northern continent's extent has a radius of %v to hold what is %v across",
+		north.Extent.Radius, across)
 }
 
 func TestNames(t *testing.T) {

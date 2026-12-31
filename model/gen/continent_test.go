@@ -734,6 +734,37 @@ func TestRegions(t *testing.T) {
 	}
 	c.True(total > 0.85*continent.Area && total < 1.15*continent.Area, "the regions cover %v of a continent of %v", total,
 		continent.Area)
+
+	// What a region has beyond the cap of its mainland is in the cap of one of its islands. Its extent holds all of
+	// its land: that is the mainland's cap if nothing lies beyond it, and otherwise smaller than that cap would have
+	// to grow to.
+	var apart, whole int
+	for i := range m.Regions {
+		region := &m.Regions[i]
+		var reach float64
+		for _, cell := range region.Cells {
+			p := mesh.Pos[cell]
+			from := region.Center.AngleTo(p)
+			reach = max(reach, from)
+			if from > region.Radius && !slices.ContainsFunc(region.Islands, func(one sphere.Cap) bool {
+				return one.Center.AngleTo(p) <= one.Radius
+			}) {
+				t.Fatalf("cell %d of region %d is in the cap of neither its mainland nor an island", cell, i)
+			}
+			if region.Extent.Center.AngleTo(p) > region.Extent.Radius+1e-9 {
+				t.Fatalf("cell %d of region %d lies outside its extent", cell, i)
+			}
+		}
+		if reach > region.Radius {
+			apart++
+			c.True(region.Extent.Radius < reach, "the extent of region %d has a radius of %v, and its land reaches %v from "+
+				"the middle of its mainland", i, region.Extent.Radius, reach)
+		} else {
+			whole++
+			c.Equal(sphere.Cap{Center: region.Center, Radius: region.Radius}, region.Extent)
+		}
+	}
+	c.True(apart > 0 && whole > 0, "%d regions have land beyond the cap of their mainland, and %d have none", apart, whole)
 	wanted := continent.Area * kmPerRadian * kmPerRadian / regionArea
 	c.True(float64(len(m.Regions)) > wanted/2 && float64(len(m.Regions)) < 2*wanted, "%d regions where the area calls for %v",
 		len(m.Regions), wanted)

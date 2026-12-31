@@ -222,12 +222,12 @@ func Render(opts *Options, files []string, stats io.Writer) error {
 	case level.Continent:
 		i := slices.IndexFunc(world.Continents, func(one gen.Continent) bool { return one.ID == node.ID() })
 		one := &world.Continents[i]
-		view = Frame(one.Center, framedRadius(one.Radius, one.Area, len(one.Cells)), opts.Size)
+		view = Frame(one.Extent.Center, framedRadius(one.Extent.Radius, one.Area, len(one.Cells)), opts.Size)
 	case level.Region:
 		regions := m.Parent.Regions
 		i := slices.IndexFunc(regions, func(one gen.Region) bool { return one.ID == node.ID() })
 		one := &regions[i]
-		view = Frame(one.Center, framedRadius(one.Radius, one.Area, len(one.Cells)), opts.Size)
+		view = Frame(one.Extent.Center, framedRadius(one.Extent.Radius, one.Area, len(one.Cells)), opts.Size)
 	default:
 	}
 	img, err := Picture(NewScene(m), look, &view, which)

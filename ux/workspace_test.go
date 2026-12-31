@@ -642,17 +642,11 @@ func TestSettlementsAreAddedRemovedAndRenamed(t *testing.T) {
 	regionPath := continentPath.Child(own.Regions[own.Cities[0].Region].ID)
 	s.True(s.Do(func() { world.OpenNode(regionPath) }))
 	tab, shown := s.waitForMap()
-	// The two are the smallest that the tab shows, since an island of the region may lie beyond what it frames.
-	var small []gen.Settlement
-	for _, one := range slices.Backward(shown.Settlements) {
-		if len(small) < 2 && s.shows(tab.MapView(), shown.Mesh.Pos[one.Cell]) {
-			small = append(small, one)
-		}
+	if len(shown.Settlements) < 4 {
+		t.Fatalf("the region has %d settlements", len(shown.Settlements))
 	}
-	if len(shown.Settlements) < 4 || len(small) < 2 {
-		t.Fatalf("the tab shows %d of the region's %d settlements", len(small), len(shown.Settlements))
-	}
-	here, there := small[0], small[1]
+	here := shown.Settlements[len(shown.Settlements)-1]
+	there := shown.Settlements[len(shown.Settlements)-2]
 	find := func(id string) *gen.Settlement {
 		for i := range shown.Settlements {
 			if shown.Settlements[i].ID == id {

@@ -32,6 +32,7 @@ checklist, and [backlog.md](backlog.md) holds ideas that are not yet scheduled.
 | [17](phase-17-handover.md)  | A highway is whole across a region whose map is not shown       | done        |
 | [18](phase-18-flow.md)      | A river carries as much on either side of a border              | done        |
 | [19](phase-19-crossing.md)  | A highway crosses water that the finer land puts in its way     | done        |
+| [20](phase-20-islands.md)   | A tab shows its node's islands, and a neighbor's bring its map  | done        |
 
 Phases 0–3 were built first, and Rich reviewed the world-level output on 2026-12-29. Phases 4 and 5 followed, and Rich
 has yet to review their continents and regions. The phases from 6 on are items that Rich took from the

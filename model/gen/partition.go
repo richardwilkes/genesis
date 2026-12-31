@@ -39,6 +39,43 @@ type Continent struct {
 	// mainland would make them describe much more than the continent.
 	Center sphere.Vec3
 	Radius float64
+	// Islands holds, for each of the continent's islands, a cap that holds the whole of it, in the order of the
+	// islands' lowest cells.
+	Islands []sphere.Cap
+	// Extent is a cap that holds the middle of every one of the continent's cells, those of its islands too: the one
+	// that Center and Radius describe if that does, and otherwise one near to the smallest that does.
+	Extent sphere.Cap
+}
+
+// island returns a cap that holds the whole of the given cells of a mesh, taking a cell to be round. Its middle is
+// theirs.
+func island(mesh *sphere.Mesh, cells []int32) sphere.Cap {
+	var middle sphere.Vec3
+	for _, cell := range cells {
+		middle = middle.Add(mesh.Pos[cell].Scale(mesh.Area[cell]))
+	}
+	around := sphere.Cap{Center: mesh.Pos[cells[0]]}
+	if middle.Length() >= 1e-12 {
+		around.Center = middle.Normalize()
+	}
+	for _, cell := range cells {
+		around.Radius = max(around.Radius, around.Center.AngleTo(mesh.Pos[cell])+math.Sqrt(mesh.Area[cell]/math.Pi))
+	}
+	return around
+}
+
+// extent returns a cap that holds the middle of each of the given cells of a mesh: the mainland's if that does, and
+// otherwise one near to the smallest that does.
+func extent(mesh *sphere.Mesh, cells []int32, mainland sphere.Cap) sphere.Cap {
+	within := func(cell int32) bool { return mainland.Center.AngleTo(mesh.Pos[cell]) <= mainland.Radius }
+	if !slices.ContainsFunc(cells, func(cell int32) bool { return !within(cell) }) {
+		return mainland
+	}
+	points := make([]sphere.Vec3, len(cells))
+	for i, cell := range cells {
+		points[i] = mesh.Pos[cell]
+	}
+	return sphere.Enclose(points, mainland.Center)
 }
 
 // partition divides the land into continents. Each stretch of land that the sea surrounds is a landmass. The large
@@ -141,6 +178,7 @@ func partition(ctx *StageCtx) error {
 	ctx.Progress(0.8)
 
 	m.Continent = make([]int32, count)
+	islands := make([][]int32, len(areas))
 	for i := range int32(count) {
 		m.Continent[i] = None
 		if mass[i] == None {
@@ -152,6 +190,14 @@ func partition(ctx *StageCtx) error {
 		continent.Area += mesh.Area[i]
 		if mass[i] == order[owner[mass[i]]] {
 			continent.Center = continent.Center.Add(mesh.Pos[i].Scale(mesh.Area[i]))
+		} else {
+			islands[mass[i]] = append(islands[mass[i]], i)
+		}
+	}
+	for id, cells := range islands {
+		if len(cells) != 0 {
+			continent := &m.Continents[owner[id]]
+			continent.Islands = append(continent.Islands, island(mesh, cells))
 		}
 	}
 	for i := range m.Continents {
@@ -166,6 +212,7 @@ func partition(ctx *StageCtx) error {
 				continent.Radius = max(continent.Radius, continent.Center.AngleTo(mesh.Pos[cell]))
 			}
 		}
+		continent.Extent = extent(mesh, continent.Cells, sphere.Cap{Center: continent.Center, Radius: continent.Radius})
 	}
 	return nil
 }

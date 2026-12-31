@@ -1167,7 +1167,8 @@ func TestRoads(t *testing.T) {
 				}
 				var along float64
 				for k, cell := range one.Cells {
-					if m.Elevation[cell] < 0 || m.Lake[cell] != None {
+					// Only a stretch of a highway may cross water, where the finer land puts it in the way.
+					if one.Parent == None && (m.Elevation[cell] < 0 || m.Lake[cell] != None) {
 						t.Fatalf("road %d is under water at cell %d", i, cell)
 					}
 					if !ends[cell] {
@@ -1348,6 +1349,57 @@ func TestHighwaysHeld(t *testing.T) {
 		}
 		c.True(ended, "highway %d does not end at a city of %s", at, region.ID)
 	}
+}
+
+// TestHighwaysCrossWater checks that a region's stretch of a highway crosses water of the finer land that cuts the way
+// from one of the continent's cells to the next, where there is the least of it to cross.
+func TestHighwaysCrossWater(t *testing.T) {
+	c := check.New(t)
+	world := sphere.NewIcosphere(5)
+	// The highway runs from one cell of the continent's to the one beside it, both of them outside the region.
+	const from = 100
+	to := world.Neighbors(from)[0]
+	continent := &Map{
+		Mesh:    world,
+		Region:  slices.Repeat([]int32{None}, len(world.Pos)),
+		Regions: []Region{{ID: "r1"}},
+		Cities:  make([]City, 2),
+		Roads:   []Road{{Cells: []int32{from, to}, From: 0, To: 1, Kind: road.Highway, Parent: None}},
+	}
+	m, router := levelLand(world.Refine([]int32{from, to}, 1, 3))
+	m.Path = "c1/r1"
+	mesh := m.Mesh
+	// A channel cuts the land in two halfway between the cells. It is one or two cells wide, but for three or four
+	// where the straight way crosses it.
+	ahead := world.Pos[to].Sub(world.Pos[from])
+	width := ahead.Length() / 8
+	ahead = ahead.Normalize()
+	middle := world.Pos[from].Add(world.Pos[to]).Normalize()
+	aside := middle.Cross(ahead)
+	for i, p := range mesh.Pos {
+		off := p.Sub(middle)
+		reach := 0.75
+		if math.Abs(off.Dot(aside)) < 2.5*width {
+			reach = 1.75
+		}
+		if math.Abs(off.Dot(ahead)) < reach*width {
+			m.Elevation[i] = -100
+		}
+	}
+	holdHighways(&StageCtx{Context: t.Context(), Map: m, Parent: continent}, router)
+	if len(m.Roads) != 1 {
+		t.Fatalf("the map has %d stretches of the highway", len(m.Roads))
+	}
+	cells := m.Roads[0].Cells
+	c.Equal(mesh.Carried(from), cells[0])
+	c.Equal(mesh.Carried(to), cells[len(cells)-1])
+	wet := 0
+	for _, cell := range cells {
+		if m.Elevation[cell] < 0 {
+			wet++
+		}
+	}
+	c.True(wet == 1 || wet == 2, "the stretch has %d cells under water", wet)
 }
 
 // levelLand returns a map of the mesh that is level grassland all over, and a router for the roads across it, to

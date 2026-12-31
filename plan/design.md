@@ -278,8 +278,10 @@ backlog.
   border and everywhere outside the region, so the maps of two regions agree on where a highway is wherever the one
   takes it up from the other, be that at their border or in a third region that both show a part of. It ends at the
   settlement that its city is on the region's map. Between those cells it finds its own way among the cells nearest to
-  the highway's own on the continent's map or to the ones beside those. The region's roads join the highways, two
-  cities that a highway already joins get no other road, and a stretch of a highway is a highway whatever it carries.
+  the highway's own on the continent's map or to the ones beside those. Where the finer land has water in the way,
+  it may go further afield, and if no way over land is short enough for a road it crosses the water among those
+  cells, where there is the least of it. The region's roads join the highways, two cities that a highway already
+  joins get no other road, and a stretch of a highway is a highway whatever it carries.
 
 ## Rendering
 
@@ -408,12 +410,12 @@ Each test pins a stated guarantee:
   beside it only near where they meet; the maps of two regions that meet have the same heights and the same courses of
   the continent's rivers where they overlap, which carry the same in both, and near where they meet fill their hollows
   alike and have their rivers in the same cells; a region's stretch of a highway runs through the continent's cells of
-  it outside the region; the ocean share matches `ocean_fraction`; rivers only run downhill and end in sea or lake;
-  every land cell belongs to exactly one continent; an atlas revised for an edit runs only the stages the edit bears on
-  and has the maps that a new atlas generates; a stage that is running when an atlas is revised goes on if the edit does
-  not bear on it; going back to the spec before the last change generates nothing; an atlas counts once the memory that
-  a node's maps share; maps taken from a cache are those that are generated, and only what a change to the spec bears on
-  is generated again.
+  it outside the region, and crosses water that it cannot get around; the ocean share matches `ocean_fraction`; rivers
+  only run downhill and end in sea or lake; every land cell belongs to exactly one continent; an atlas revised for an
+  edit runs only the stages the edit bears on and has the maps that a new atlas generates; a stage that is running when
+  an atlas is revised goes on if the edit does not bear on it; going back to the spec before the last change generates
+  nothing; an atlas counts once the memory that a node's maps share; maps taken from a cache are those that are
+  generated, and only what a change to the spec bears on is generated again.
 - `render`: projection forward then inverse returns the input; north at the middle of a globe lies along the meridian
   there however the globe is turned, and in no direction at a pole; a scene of two regions' maps is drawn from each
   where its own cells are, and shows nothing of one where the other is drawn; a step of a highway that both

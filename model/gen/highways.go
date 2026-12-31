@@ -63,7 +63,8 @@ func highways(ctx *StageCtx) error {
 // to a cell of the continent's that the highway runs through, or to one beside it, than to any other. It passes
 // through the very cell that the continent's map has it in on either side of the region's border, at every cell
 // outside the region and where it leaves the map, so that it meets what the map of any other region makes of it
-// wherever that map takes the highway up, and it ends at the region's own city where the highway does.
+// wherever that map takes the highway up, and it ends at the region's own city where the highway does. Where the finer
+// land has water in its way and no way around that is short enough for a road, it crosses the water.
 func holdHighways(ctx *StageCtx, router *roadRouter) {
 	m := ctx.Map
 	parent := ctx.Parent
@@ -173,6 +174,10 @@ func holdHighways(ctx *StageCtx, router *roadRouter) {
 				if way == nil {
 					// The finer land has water in the way, so the stretch may go further afield.
 					way, length = router.route(at[from], at[to])
+				}
+				if way == nil {
+					// No way around is short enough, so the stretch crosses the water.
+					way, length = router.across(at[from], at[to], within)
 				}
 				if way == nil {
 					lay()

@@ -2,8 +2,6 @@
 
 Ideas that are not scheduled in any phase. Move an item into a phase file when work on it is agreed.
 
-- A highway to a city on the coast of a region that has no map: the stretch that a neighbor's map has of the highway
-  stops a cell short of the city where that map's finer land has water around the city's cell.
 - Neighbors with islands: a neighbor is asked for when the view shows any of the cap that its center and radius
   describe. A region with islands reaches beyond that cap, so its map may not be asked for while only an island of
   it is in view. A region's own tab is framed on the same cap, so an island of it, and a village there, can lie

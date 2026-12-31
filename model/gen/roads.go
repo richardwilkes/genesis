@@ -45,6 +45,9 @@ const (
 	// built.
 	roadStray  = 1.7
 	roadMargin = 12.0
+	// roadWater is how many times as much a kilometer costs across water as over level ground, for a stretch of a
+	// highway that has no way around.
+	roadWater = 20.0
 	// What two places have to do with each other is the product of their populations over the kilometers of road
 	// between them. The roadBusyShare of a region's ways that carry the most of that are roads rather than tracks, if
 	// they carry at least roadBusy of it, and the roadTrunkShare that carry the most are highways, if they carry at
@@ -60,7 +63,8 @@ const (
 // region's settlements.
 type Road struct {
 	// Cells holds the cells the road runs through, from the one end to the other. Where roads share a stretch of
-	// country they share its cells.
+	// country they share its cells. Only a stretch of a highway on a region's map may have cells under water, where
+	// the finer land has water in its way that it cannot get around.
 	Cells []int32
 	// From and To are the indexes of the places at its ends, in the map's Cities on a continent's map and in its
 	// Settlements on a region's. Either is None for an end of a stretch of a highway that is not at one of the
@@ -313,7 +317,7 @@ func (r *roadRouter) route(a, b int32) (cells []int32, length float64) {
 	most := roadStray*straight + roadMargin
 	// The last of these finds the shortest way there is.
 	for _, haste := range []float64{0, 0.5, 0.75, 0.9, 1} {
-		cells, length = r.search(a, b, most, haste, nil)
+		cells, length = r.search(a, b, most, haste, nil, false)
 		if cells == nil {
 			return nil, 0
 		}
@@ -328,7 +332,15 @@ func (r *roadRouter) route(a, b int32) (cells []int32, length float64) {
 // along returns the cells of the cheapest way for a road from cell a to cell b that enters only cells that within
 // reports as open to it, and its length in kilometers, or nil if there is none.
 func (r *roadRouter) along(a, b int32, within func(cell int32) bool) (cells []int32, length float64) {
-	cells, length = r.search(a, b, math.Inf(1), 0, within)
+	cells, length = r.search(a, b, math.Inf(1), 0, within, false)
+	r.wear(cells)
+	return cells, length
+}
+
+// across returns what along does for a way that may cross the sea and the lakes, which cost it so much that it
+// crosses as little of them as it can.
+func (r *roadRouter) across(a, b int32, within func(cell int32) bool) (cells []int32, length float64) {
+	cells, length = r.search(a, b, math.Inf(1), 0, within, true)
 	r.wear(cells)
 	return cells, length
 }
@@ -343,8 +355,8 @@ func (r *roadRouter) wear(cells []int32) {
 // search returns the cells of the best way from cell a to cell b and its length in kilometers, or nil if there is none
 // that keeps to the cells through which a way of at most the given length could run. haste says what the best way is,
 // from 0 for the cheapest to 1 for the shortest. Where within is not nil, the way enters only the cells that it
-// reports as open.
-func (r *roadRouter) search(a, b int32, most, haste float64, within func(cell int32) bool,
+// reports as open. It crosses water only if afloat is set.
+func (r *roadRouter) search(a, b int32, most, haste float64, within func(cell int32) bool, afloat bool,
 ) (cells []int32, length float64) {
 	m := r.m
 	mesh := m.Mesh
@@ -372,7 +384,8 @@ func (r *roadRouter) search(a, b int32, most, haste float64, within func(cell in
 			continue
 		}
 		for _, next := range mesh.Neighbors(item.cell) {
-			if m.Elevation[next] < 0 || m.Lake[next] != None || (within != nil && !within(next)) {
+			wet := m.Elevation[next] < 0 || m.Lake[next] != None
+			if (wet && !afloat) || (within != nil && !within(next)) {
 				continue
 			}
 			p := mesh.Pos[next]
@@ -381,15 +394,21 @@ func (r *roadRouter) search(a, b int32, most, haste float64, within func(cell in
 				continue
 			}
 			km := apart(here, p)
-			slope := math.Abs(m.Elevation[next]-m.Elevation[item.cell]) / km / roadSteep
-			step := km * (1 + slope*slope)
-			if kind := m.Biome[next]; kind == biome.Wetland || kind == biome.Ice {
-				step *= roadMire
+			var step float64
+			if wet {
+				step = km * roadWater
+			} else {
+				// A way that comes off the water climbs from its surface.
+				slope := math.Abs(m.Elevation[next]-max(m.Elevation[item.cell], 0)) / km / roadSteep
+				step = km * (1 + slope*slope)
+				if kind := m.Biome[next]; kind == biome.Wetland || kind == biome.Ice {
+					step *= roadMire
+				}
+				if flow := m.Flow[next]; flow >= roadStream {
+					step += roadFord + roadBridge*math.Log(flow/roadStream)
+				}
+				step *= r.going[next]
 			}
-			if flow := m.Flow[next]; flow >= roadStream {
-				step += roadFord + roadBridge*math.Log(flow/roadStream)
-			}
-			step *= r.going[next]
 			if r.worn[next] && r.worn[item.cell] {
 				step *= roadWorn
 			}

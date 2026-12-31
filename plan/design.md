@@ -208,11 +208,20 @@ backlog.
   and lake records the parent's that it is. The detail of the shores and the wandering of the courses follow the
   parent's seed, so the maps of siblings have the same shores and courses where they overlap. A hollow beside such a
   lake that the lake's water fills is part of the lake.
-- What a map works out for itself may differ from its neighbor's where they overlap: its smaller streams and lakes,
-  the floor of a hollow that it fills, and a hollow by the sea, which is sea in the map that finds it joined to the
-  sea and land in one that does not.
-- A region's water is pinned to its continent's in the same way, with courses kept for flows of 20 m³/s or more. A
-  river counts from 60 m³/s and 3,000 km² drained on a continent's map, and from 5 m³/s and 200 km² on a region's.
+- A region's water is pinned to its continent's in the same way, but the course from every cell of the continent's
+  land is kept, whatever it carries. Off a course, a cell's water then has no further to go than the next course, a
+  lake or the sea, so the maps of regions that meet fill their hollows to the same heights and drain them the same
+  way. Water also runs off the edge of a region's map only from the land beside it: from the cells nearest to the
+  cell of the continent's that a cell at the edge is nearest to, or to one beside that. What lies further in drains
+  to what the map shows, as it does in the map of a neighbor, which has no edge there.
+- A river counts from 60 m³/s and 3,000 km² drained on a continent's map, and from 5 m³/s and 200 km² on a region's.
+  On a course that goes by what the parent's map has leaving the cell that the course starts from, so that the maps
+  of siblings have a river in the same cells, and elsewhere by what the map itself gathers. A river runs on down
+  whatever it joins.
+- What a map works out for itself may still differ from its neighbor's where they overlap: how much a stream
+  carries, since each map takes the water from beyond its edge as the parent's map has it, a stream that is on no
+  course, a hollow whose way out leads through the outermost ring of one map's halo, and a hollow by the sea, which
+  is sea in the map that finds it joined to the sea and land in one that does not.
 - Where a course starts at the edge of a map, on land that the map does not show, the water that the parent's map has
   running there enters the map with it, less what the map itself gathers there, and is recorded as one of the map's
   inflows along with the area it has drained. What is too little there for a course enters where it meets one within the
@@ -389,7 +398,8 @@ Each test pins a stated guarantee:
 - `gen`: the same spec twice gives identical layer hashes, including under a different `GOMAXPROCS`; a golden hash per
   stage for one seed; changing one node's `reroll` leaves unchanged a sibling that lies apart from it, and changes one
   beside it only near where they meet; the maps of two regions that meet have the same heights and the same courses
-  of the continent's rivers where they overlap; the ocean share matches
+  of the continent's rivers where they overlap, and near where they meet fill their hollows alike and have their
+  rivers in the same cells; the ocean share matches
   `ocean_fraction`; rivers only run downhill and end in sea or lake; every land cell belongs to exactly one continent;
   an atlas revised for an edit runs only the stages the edit bears on and has the maps that a new atlas generates;
   a stage that is running when an atlas is revised goes on if the edit does not bear on it; going back to the spec

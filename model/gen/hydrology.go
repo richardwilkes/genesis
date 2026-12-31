@@ -105,8 +105,9 @@ func hydrology(ctx *StageCtx) error {
 // drain works out where the rain that falls on the land goes. It fills the hollows in the land, with sediment where
 // they are shallow and with lakes where they are deep, so that every cell has a way down to the sea or to a lake. Then
 // it gathers each cell's runoff down those ways, and takes the largest flows as the rivers. Where fixed is not nil, it
-// holds the water whose place the map's parent has settled, which is left where it is. Where it is nil the map is the
-// world's, whose relief is too coarse to bring its streams together, so a gatherer picks their ways down.
+// holds the water whose place the map's parent has settled, which is left where it is, and says where the map's own
+// rivers run. Where it is nil the map is the world's, whose relief is too coarse to bring its streams together, so a
+// gatherer picks their ways down.
 func drain(ctx *StageCtx, fixed *pins, least riverLimits) error {
 	m := ctx.Map
 	mesh := m.Mesh
@@ -132,14 +133,21 @@ func drain(ctx *StageCtx, fixed *pins, least riverLimits) error {
 	}
 	// exits holds the cell that each basin's water would spill from. The lakes that are fixed are the first basins.
 	var exits []int32
-	var open func(from, to int32) bool
+	var open, gates func(from, to int32) bool
 	var bays map[int32][]int32
 	if fixed != nil {
 		exits, sources = fixed.place(m, reached, level, sources)
 		open = fixed.open(m)
+		gates = fixed.gates(m)
 		bays = fixed.bays
 	}
 	order := flood(mesh, m.Elevation, sources, reached, level, m.Downhill, open, bays)
+	if fixed != nil {
+		// What only the edge could have drained, and may not, drains to what lies between.
+		if strays := fixed.strays(m, reached); len(strays) != 0 {
+			order = append(order, flood(mesh, m.Elevation, strays, reached, level, m.Downhill, gates, nil)...)
+		}
+	}
 	if err := ctx.Canceled(); err != nil {
 		return err
 	}
@@ -268,7 +276,7 @@ func drain(ctx *StageCtx, fixed *pins, least riverLimits) error {
 			m.Lakes = append(m.Lakes, lake)
 			continue
 		}
-		settleBasin(m, cells, bed, gathered[basin], runoff, loss, drained, level, reached, open, least.flow, gather)
+		settleBasin(m, cells, bed, gathered[basin], runoff, loss, drained, level, reached, gates, least.flow, gather)
 	}
 	ctx.Progress(0.8)
 
@@ -283,7 +291,7 @@ func drain(ctx *StageCtx, fixed *pins, least riverLimits) error {
 	for _, cell := range fixed.sinks {
 		m.Flow[cell] += runoff[cell]
 	}
-	m.Rivers = traceRivers(m, func(cell int32) bool { return fixed.river[cell] != None || runs(cell) }, fixed.trunk)
+	m.Rivers = traceRivers(m, fixed.rivers(m, runs), fixed.trunk)
 	return nil
 }
 

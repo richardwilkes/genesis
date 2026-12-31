@@ -54,9 +54,17 @@ type pins struct {
 	trunk []int32
 	// river holds the index in the parent's Rivers of the river whose course each cell is on, or None.
 	river []int32
+	// runs holds whether each cell of a course has a river in it, which it does if the parent's map has a river
+	// there or has as much leaving the cell that the course starts from as makes a river on this map.
+	runs []bool
 	// entry holds, for each cell outside the parent's lakes where water from beyond the edge enters the map, what the
 	// parent's map has running there.
 	entry map[int32]entry
+	// by holds, for each cell that a flood reaches from the edge of the map, the cell of the parent's that the cell
+	// at the edge is nearest to, and None for the rest. It is nil unless only the land beside the edge drains off
+	// the map, in which case lineage is that of the map's mesh.
+	by      []int32
+	lineage *sphere.Lineage
 }
 
 // entry is the water that the parent's map has at a cell where water enters the map.
@@ -86,9 +94,9 @@ func lakeGate(lake int32) int32 {
 
 // pin works out what the parent's map settles about a map's water, and shapes the land to suit: a lake's cells are
 // leveled at its surface, and a course is cut down wherever the land along it would otherwise rise. The way that the
-// water of one of the parent's cells runs on is kept if it carries at least the given flow there. The map's Inflows are
+// water of one of the parent's cells runs on is kept if it carries at least how.course there. The map's Inflows are
 // the water that enters it from beyond its edge.
-func pin(ctx *StageCtx, course float64) *pins {
+func pin(ctx *StageCtx, how pinning) *pins {
 	m := ctx.Map
 	parent := ctx.Parent
 	mesh := m.Mesh
@@ -98,6 +106,7 @@ func pin(ctx *StageCtx, course float64) *pins {
 		gate:  make([]int32, count),
 		trunk: make([]int32, count),
 		river: make([]int32, count),
+		runs:  make([]bool, count),
 		bays:  make(map[int32][]int32),
 		entry: make(map[int32]entry),
 	}
@@ -166,6 +175,7 @@ func pin(ctx *StageCtx, course float64) *pins {
 		lakeOf:  lakeOf,
 		wander:  noise.New(parent.Seed.Derive(pinnedWater).Derive("course")),
 		feature: 1 / (cellWidth * courseFeature),
+		going:   make([]float64, count),
 		cost:    make([]float64, count),
 		from:    make([]int32, count),
 	}
@@ -173,12 +183,15 @@ func pin(ctx *StageCtx, course float64) *pins {
 		router.cost[i] = math.Inf(1)
 	}
 	laid := make([]bool, len(mesh.Source))
+	drained := landDrained(parent)
 	lay := func(a, river int32, carriesOn bool) {
 		source := mesh.Source[a]
 		down := parent.Downhill[source]
 		if laid[a] || down == None || parent.Elevation[source] < 0 {
 			return
 		}
+		runs := river != None || (parent.Flow[source] >= how.rivers.flow &&
+			drained[source]*kmPerRadian*kmPerRadian >= how.rivers.basin)
 		b := mesh.Carried(down)
 		if b == sphere.NoVertex || (!mesh.Complete(a) && !mesh.Complete(b)) {
 			return
@@ -233,6 +246,7 @@ func pin(ctx *StageCtx, course float64) *pins {
 			}
 			p.gate[cell] = path[i+1]
 			p.river[cell] = river
+			p.runs[cell] = runs
 			if river != None && (i+1 < end || (carriesOn && end == len(path)-1)) {
 				p.trunk[path[i+1]] = cell
 			}
@@ -247,7 +261,7 @@ func pin(ctx *StageCtx, course float64) *pins {
 		}
 	}
 	for a, source := range mesh.Source {
-		if parent.Flow[source] >= course {
+		if parent.Flow[source] >= how.course {
 			lay(int32(a), None, false)
 		}
 	}
@@ -303,13 +317,26 @@ func pin(ctx *StageCtx, course float64) *pins {
 			}
 		}
 	}
-	p.admit(ctx, lineage, laid, lakeOf)
+	p.admit(ctx, lineage, laid, lakeOf, drained)
+	if how.edge {
+		p.lineage = lineage
+		p.by = make([]int32, count)
+		for i := range p.by {
+			p.by[i] = None
+		}
+	}
 	slices.SortFunc(m.Inflows, func(a, b Inflow) int { return cmp.Compare(a.Cell, b.Cell) })
 	for i := range int32(count) {
 		if m.Elevation[i] < 0 || lakeOf[i] != None || p.gate[i] != None {
 			continue
 		}
-		if !mesh.Complete(i) || (int(i) < len(mesh.Source) && parent.Downhill[mesh.Source[i]] == None) {
+		switch {
+		case !mesh.Complete(i):
+			p.sinks = append(p.sinks, i)
+			if p.by != nil {
+				p.by[i] = homeCell(mesh, lineage, int(i))
+			}
+		case int(i) < len(mesh.Source) && parent.Downhill[mesh.Source[i]] == None:
 			p.sinks = append(p.sinks, i)
 		}
 	}
@@ -317,12 +344,11 @@ func pin(ctx *StageCtx, course float64) *pins {
 }
 
 // admit works out the map's Inflows, given which of the cells carried over from the parent have had the course from
-// them laid, and the lake that each cell is in.
-func (p *pins) admit(ctx *StageCtx, lineage *sphere.Lineage, laid []bool, lakeOf []int32) {
+// them laid, the lake that each cell is in, and what landDrained returns for the parent's map.
+func (p *pins) admit(ctx *StageCtx, lineage *sphere.Lineage, laid []bool, lakeOf []int32, drained []float64) {
 	m := ctx.Map
 	parent := ctx.Parent
 	mesh := m.Mesh
-	drained := landDrained(parent)
 
 	// entering holds the parent's own inflows, which the map must be given wherever it shows the whole of their cells.
 	entering := make(map[int32]Inflow, len(parent.Inflows))
@@ -533,8 +559,9 @@ func (p *pins) widen(m *Map, level, bed []float64) {
 	}
 }
 
-// open returns the function that tells a flood whether water may go from one cell to another.
-func (p *pins) open(m *Map) func(from, to int32) bool {
+// gates returns the function that tells a flood whether water may go from one cell to another, which goes by the
+// courses and the lakes.
+func (p *pins) gates(m *Map) func(from, to int32) bool {
 	return func(from, to int32) bool {
 		switch gate := p.gate[to]; {
 		case gate == None:
@@ -545,6 +572,67 @@ func (p *pins) open(m *Map) func(from, to int32) bool {
 			return lakeGate(m.Lake[from]) == gate
 		}
 	}
+}
+
+// open returns the function that tells the flood of the whole map whether water may go from one cell to another, which
+// the flood must then take it to. It goes by the courses and the lakes. Where only the land beside the edge of the map
+// drains off it, the water that rises from a cell at the edge also reaches no further than the cells nearest to the
+// cell of the parent's that it is nearest to, or to one beside that. What lies further in then drains as it would
+// with no edge there, which is how it drains in the map of a sibling.
+func (p *pins) open(m *Map) func(from, to int32) bool {
+	gates := p.gates(m)
+	if p.by == nil {
+		return gates
+	}
+	around := m.Parent.Mesh
+	return func(from, to int32) bool {
+		by := p.by[from]
+		if by == None || p.gate[to] != None {
+			return gates(from, to)
+		}
+		if home := homeCell(m.Mesh, p.lineage, int(to)); home != by && !slices.Contains(around.Neighbors(by), home) {
+			return false
+		}
+		p.by[to] = by
+		return true
+	}
+}
+
+// strays returns the cells that the flood of the whole map has reached and that have a neighbor it has not, which
+// only water from the edge could get to and was kept from. They are the sources of a flood that reaches the rest.
+func (p *pins) strays(m *Map, reached []bool) []int32 {
+	if p.by == nil {
+		return nil
+	}
+	var beside []int32
+	for i := range int32(len(reached)) {
+		if reached[i] && slices.ContainsFunc(m.Mesh.Neighbors(i), func(neighbor int32) bool { return !reached[neighbor] }) {
+			beside = append(beside, i)
+		}
+	}
+	return beside
+}
+
+// rivers returns the function that tells whether a river runs in a cell of the map, whose water has been drained. On a
+// course that is for the parent's map to say, so that the maps of all of its children have the same rivers where they
+// overlap. Elsewhere it is what own reports, which goes by the water that the map itself has there. A river runs on
+// through the dry land below it.
+func (p *pins) rivers(m *Map, own func(cell int32) bool) func(cell int32) bool {
+	river := make([]bool, len(p.gate))
+	for i := range int32(len(river)) {
+		if onCourse := p.gate[i] >= 0; (onCourse && !p.runs[i]) || (!onCourse && !own(i)) {
+			continue
+		}
+		for cell := i; !river[cell]; {
+			river[cell] = true
+			down := m.Downhill[cell]
+			if down == None || m.Elevation[down] < 0 || m.Lake[down] != None {
+				break
+			}
+			cell = down
+		}
+	}
+	return func(cell int32) bool { return river[cell] }
 }
 
 // fill makes the lake one of the map's, given what it spills and the area that drains through it.
@@ -572,6 +660,8 @@ type courseRouter struct {
 	lakeOf  []int32
 	wander  noise.Noise
 	feature float64
+	// going holds how hard the going seems in each cell, apart from its height, or 0 until that has been worked out.
+	going []float64
 	// cost holds the cost of the cheapest way found to each cell, which is infinite between searches, and from the
 	// cell before it on that way.
 	cost    []float64
@@ -608,10 +698,14 @@ func (r *courseRouter) route(a, b int32, top, bottom float64) []int32 {
 					continue
 				}
 			}
-			at := mesh.Pos[next].Scale(r.feature)
+			going := r.going[next]
+			if going == 0 {
+				at := mesh.Pos[next].Scale(r.feature)
+				going = math.Exp(courseWander * r.wander.At(at.X, at.Y, at.Z))
+				r.going[next] = going
+			}
 			height := r.m.Elevation[next]
-			weight := math.Exp(courseWander*r.wander.At(at.X, at.Y, at.Z)) +
-				(max(height-top, 0)+max(bottom-height, 0))/courseCut
+			weight := going + (max(height-top, 0)+max(bottom-height, 0))/courseCut
 			cost := item.key + weight*mesh.Pos[next].Sub(mesh.Pos[item.cell]).Length()
 			if cost < r.cost[next] {
 				if math.IsInf(r.cost[next], 1) {
@@ -643,7 +737,7 @@ func (r *courseRouter) route(a, b int32, top, bottom float64) []int32 {
 // map's own relief sends it, which is where the smaller rivers come from.
 func drainPinned(ctx *StageCtx) error {
 	how := pinnings[ctx.Map.Path.Level()]
-	fixed := pin(ctx, how.course)
+	fixed := pin(ctx, how)
 	if err := ctx.Canceled(); err != nil {
 		return err
 	}

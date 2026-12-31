@@ -224,11 +224,17 @@ type pinning struct {
 	// course is the least flow, in cubic meters a second, that the parent's map must have in a cell for the way its
 	// water runs on from there to be kept. Smaller flows find their own way over the finer relief.
 	course float64
+	// edge is whether water runs off the edge of the map only from the land beside it: from the cells nearest to
+	// the cell of the parent's that a cell at the edge is nearest to, or to one beside that. The rest then drains
+	// to what the map shows, so it is only for a map that keeps every course.
+	edge bool
 }
 
+// A region keeps the way on from every cell of its continent's, and only the land beside its edge drains off it, so
+// that the maps of regions that meet drain alike where they do. Continents meet only at sea.
 var pinnings = map[level.Level]pinning{
 	level.Continent: {rivers: riverLimits{flow: 60, basin: 3000}, course: 150},
-	level.Region:    {rivers: riverLimits{flow: 5, basin: 200}, course: 20},
+	level.Region:    {rivers: riverLimits{flow: 5, basin: 200}, course: 0, edge: true},
 }
 
 // parallel splits the indexes [0, n) into contiguous ranges and calls fn with each range on a goroutine of its own,

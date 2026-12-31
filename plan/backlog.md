@@ -2,9 +2,9 @@
 
 Ideas that are not scheduled in any phase. Move an item into a phase file when work on it is agreed.
 
-- Water that meets across a border: the maps of neighbors agree on their heights and on the courses of their
-  parent's rivers, but each works out its own small streams, its own lake shores and the level to which it fills a
-  hollow, so these can differ where two maps meet.
+- A river as wide on either side of a border: the maps of neighbors have a river in the same cells, but each
+  gathers the water that it carries for itself, and takes what comes from beyond its edge as the continent's map has
+  it, so a river can be drawn a little wider on one side of a border than on the other.
 - Highways across a region that has no map: a highway is drawn from each region's map as far as where the next
   map's stretch starts. Where a region between two that are shown has no map loaded, their stretches of a highway
   that crosses it need not meet.

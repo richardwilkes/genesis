@@ -234,8 +234,9 @@ func TestWaterFromBeyondEdge(t *testing.T) {
 			cells, at := tc.pick(t, world)
 			ctx := refineMadeUp(t, world, cells, "edge")
 			how := pinnings[level.Continent]
+			how.course = cmp.Or(tc.course, how.course)
 			for {
-				c.NoError(drain(ctx, pin(ctx, cmp.Or(tc.course, how.course)), how.rivers))
+				c.NoError(drain(ctx, pin(ctx, how), how.rivers))
 				m := ctx.Map
 				checkDrainage(t, m, 0)
 				checkWarmth(t, m)
@@ -253,6 +254,31 @@ func TestWaterFromBeyondEdge(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestEdgeDrainsWhatNothingElseDoes checks that a map whose land has nothing to drain to but its edge has all of it
+// drain there, though only the land beside the edge may drain off it.
+func TestEdgeDrainsWhatNothingElseDoes(t *testing.T) {
+	// The land slopes down to a sea that is far from what the map shows.
+	world := madeUpWorld(t, 2000, func(p sphere.Vec3) float64 {
+		if p.Z < -0.5 {
+			return -1000
+		}
+		return 200 + 2000*(p.Z+0.5)
+	})
+	world.Rivers = nil
+	var cells []int32
+	for i, steps := range rings(world.Mesh, []int32{world.Mesh.Nearest(sphere.FromLatLon(20, 0), 0)}, 3) {
+		if steps >= 0 {
+			cells = append(cells, int32(i))
+		}
+	}
+	ctx := refineMadeUp(t, world, cells, "edge")
+	how := pinning{rivers: pinnings[level.Region].rivers, course: math.Inf(1), edge: true}
+	if err := drain(ctx, pin(ctx, how), how.rivers); err != nil {
+		t.Fatal(err)
+	}
+	checkDrainage(t, ctx.Map, 0)
 }
 
 // TestLandDrainedAboveDryOutlet checks that the land above a lake that a finer map finds to spill nothing, though its
@@ -319,7 +345,7 @@ func TestLakesShareNoCells(t *testing.T) {
 	// With this seed, the course from the upper lake to the lower crosses their shores more than once.
 	ctx := refineMadeUp(t, world, []int32{upper, lower}, "shore2720")
 	holder := make(map[int32]int)
-	for k, lake := range pin(ctx, pinnings[level.Continent].course).lakes {
+	for k, lake := range pin(ctx, pinnings[level.Continent]).lakes {
 		for _, cell := range lake.cells {
 			if other, held := holder[cell]; held {
 				t.Fatalf("cell %d is in lakes %d and %d", cell, other, k)

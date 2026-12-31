@@ -161,18 +161,14 @@ func (d *WorldDockable) removeSettlement(path spec.Path) {
 
 // placeMenu returns the contextual menu for a point of the unit sphere on one of the world's maps, given what
 // describes the map and how near to a place the point has to be to be taken for it, in radians. It offers to add a
-// settlement to the region there, of the kinds that the map shows, and to remove the place there.
+// settlement to the region there, of the kinds that the map shows there, and to remove the place there.
 func (d *WorldDockable) placeMenu(readout *mapReadout, p sphere.Vec3, reach float64) unison.Menu {
 	f := unison.DefaultMenuFactory()
 	menu := f.NewMenu(unison.PopupMenuTemporaryBaseID|unison.ContextMenuIDFlag, "", nil)
 	offer := func(title string, action func()) {
 		menu.InsertItem(-1, f.NewItem(-1, title, unison.KeyBinding{}, nil, func(unison.MenuItem) { action() }))
 	}
-	if region, ok := readout.regionAt(p); ok {
-		kinds := []settlement.Kind{settlement.City}
-		if region == readout.m.Path {
-			kinds = settlement.Kinds
-		}
+	if region, kinds, ok := readout.addable(p); ok {
 		for _, kind := range kinds {
 			offer(addHereTitle(kind), func() { d.addSettlement(region, kind, p) })
 		}

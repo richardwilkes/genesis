@@ -229,7 +229,8 @@ func TestMapReadoutOfContinent(t *testing.T) {
 }
 
 // TestMapReadoutOfRegion pins that the line that describes a point of a region's map names the town or village there,
-// and the region and the continent that its continent's map has the point in.
+// and the region and the continent that its continent's map has the point in, and that a town or a village may be
+// added only to a region whose map is shown.
 func TestMapReadoutOfRegion(t *testing.T) {
 	c := check.New(t)
 	s := spec.New("readout", gen.Version)
@@ -277,10 +278,16 @@ func TestMapReadoutOfRegion(t *testing.T) {
 		}
 		beyond++
 		c.Equal([]string{continent.Regions[region].Name, continent.Name}, names(mesh.Pos[at], 2))
+		// The scene has no map that would show a town or a village there.
+		path, kinds, ok := r.addable(mesh.Pos[at])
+		c.True(ok)
+		c.Equal(continent.Path.Child(continent.Regions[region].ID), path)
+		c.Equal([]settlement.Kind{settlement.City}, kinds)
 	}
 	c.True(beyond > 0, "the map shows no land of another region")
 
-	// With the map of a region beside it, a village of that region is named too, as is the region.
+	// With the map of a region beside it, a village of that region is named too, as is the region, and any kind of
+	// settlement may be added there.
 	other := slices.IndexFunc(continent.Regions, func(region gen.Region) bool {
 		return region.ID != continent.Regions[own].ID && len(region.Cities) != 0
 	})
@@ -297,6 +304,10 @@ func TestMapReadoutOfRegion(t *testing.T) {
 		continent.Regions[other].Name,
 		continent.Name,
 	}, names(beside.Mesh.Pos[village.Cell], 3))
+	path, kinds, ok := r.addable(beside.Mesh.Pos[village.Cell])
+	c.True(ok)
+	c.Equal(beside.Path, path)
+	c.Equal(settlement.Kinds, kinds)
 }
 
 func TestWrapParts(t *testing.T) {

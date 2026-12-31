@@ -34,6 +34,7 @@ checklist, and [backlog.md](backlog.md) holds ideas that are not yet scheduled.
 | [19](phase-19-crossing.md)  | A highway crosses water that the finer land puts in its way     | done        |
 | [20](phase-20-islands.md)   | A tab shows its node's islands, and a neighbor's bring its map  | done        |
 | [21](phase-21-joining.md)   | A stream carries no more than the river that it joins           | done        |
+| [22](phase-22-menu.md)      | The menu on a neighbor's land adds a town or a village too      | done        |
 
 Phases 0–3 were built first, and Rich reviewed the world-level output on 2026-12-29. Phases 4 and 5 followed, and Rich
 has yet to review their continents and regions. The phases from 6 on are items that Rich took from the

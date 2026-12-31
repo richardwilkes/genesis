@@ -2,8 +2,6 @@
 
 Ideas that are not scheduled in any phase. Move an item into a phase file when work on it is agreed.
 
-- The contextual menu on a neighbor's land: it offers only a city there, not a town or a village as it does on the
-  tab's own region, though it offers to remove a town or a village that is shown there.
 - The speed of drawing with neighbors on a world of the usual size: a pixel takes two searches where a map alone
   needs one, and the cost has been measured only at the least mesh level, where a picture 1100 pixels square took
   38 ms alone and 150 ms with thirty neighbors.

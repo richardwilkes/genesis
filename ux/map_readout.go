@@ -399,6 +399,19 @@ func (r *mapReadout) regionAt(p sphere.Vec3) (path spec.Path, ok bool) {
 	return m.Path.Child(m.Regions[region].ID), true
 }
 
+// addable returns the path of the region whose land the point of the unit sphere is on, as regionAt does, and the
+// kinds of settlement that the scene shows there, which are those that may be added from it: every kind if the scene
+// has the region's map, and otherwise only a city.
+func (r *mapReadout) addable(p sphere.Vec3) (region spec.Path, kinds []settlement.Kind, ok bool) {
+	if region, ok = r.regionAt(p); !ok {
+		return "", nil, false
+	}
+	if slices.ContainsFunc(r.beside, func(m *gen.Map) bool { return m.Path == region }) {
+		return region, settlement.Kinds, true
+	}
+	return region, []settlement.Kind{settlement.City}, true
+}
+
 // continentAt returns the continent that the point of the unit sphere is on, or nil if it is in the sea or the map is
 // not the world's.
 func (r *mapReadout) continentAt(p sphere.Vec3) *gen.Continent {

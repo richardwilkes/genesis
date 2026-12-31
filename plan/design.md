@@ -340,7 +340,8 @@ One workspace window, as in `../gcs/ux/workspace.go`: a navigator, a document do
 - Map dockable: one tab per opened node, so drilling into a continent opens a tab beside the world. Drag to pan, wheel
   to zoom, hover readout (lat/long, elevation, temperature, rainfall, biome, river or lake, city, town or village,
   region, continent), double-click to open a child, and a menu that adds a settlement where the mouse is or removes the
-  one there. Pan and zoom handling borrows from `../maptics/internal/battlemap`.
+  one there. It offers a village, a town or a city on the land of a region whose map the tab shows, and only a city
+  elsewhere. Pan and zoom handling borrows from `../maptics/internal/battlemap`.
 - Toolbar on the dockable: style popup, a toggle between the flat map and a globe that dragging turns, overlay toggles,
   zoom and, on the tab of a continent or a region, a Neighbors toggle, which is on to begin with.
 - Compass at the top right of the map: a needle that points the way north lies at the middle of the view, or an N or

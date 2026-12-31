@@ -181,3 +181,16 @@ the best of seven, in ms, on Rich's machine.
 - Halfway through the handover, the map of a large continent that fills the view is still partly equirectangular:
   a continent of 9,700 km across is 3% of the way to Lambert's when it fits a window of three by two, and one of
   7,600 km over the pole is 60% of the way.
+
+## Verification
+
+- `./build.sh -a` passes.
+- With any one of these put in, a test fails: more allowed past a pole than the map can show without folding, the
+  equirectangular end found without its middle, a point not followed from Lambert's when the first steps miss it, a
+  handover that starts with more of the world in view, positions outside the part of the plane that is used taken for
+  the sight, and the last picture not taken to stand in for one of a flat map about another middle.
+- A picture halfway through the handover with every overlay was drawn three times, with two processors and with all of
+  them, and was the same byte for byte.
+- The app was driven off screen, not by hand: its pictures were looked at when fitted, halfway through the handover,
+  with a pole at the middle, turned about the pole, and zoomed back out to the whole world. The item of "Done when"
+  that is Rich's is open, so the phase stays in progress.

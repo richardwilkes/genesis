@@ -47,12 +47,13 @@ The problems that were found, and the phase that deals with each:
    and towns, villages and roads only from a region's, so a town can be marked only once the map of its region is
    there, a moment after the zoom that calls for it. [Phase 32](phase-32-zoom.md) asks for the maps, and
    [phase 33](phase-33-marks.md) sets what is marked at each zoom.
-4. A band of zoom that cannot be sharp everywhere. Each level is eight times finer than the one above, and a
-   region's map is there whole or not at all. Where a continent's cells are a few pixels apart, a large window can
-   still hold more regions than the limit allows: some 35 of the average size, about 9 GB, in a window of 1800 by
-   1400 points at two pixels to a point. That is an estimate, which phase 32 is to replace with a measurement. In
-   that band the view fills in from its middle and the rest stays as the continent's map has it. The
-   [backlog](backlog.md) has the levels between, which would mend it.
+4. A band of zoom that cannot be sharp everywhere. Each level is eight times finer than the one above, and a region's
+   map is there whole or not at all. Where a continent's cells are a few pixels apart, a large window can still hold
+   more regions than the limit allows. [Phase 32](phase-32-zoom.md) measured it: where the maps of regions take over, a
+   window of 1800 by 1400 points calls for 14 to 23 regions of "demo", 3.5 to 7.6 GB, which with the continents' maps is
+   just over what a machine with 16 GB allows. The estimate here had been some 35 regions and 9 GB. In that band the
+   view fills in from its middle and the rest stays as the continent's map has it. The [backlog](backlog.md) has the
+   levels between, which would mend it.
 5. A finer map is not a sharper copy of the coarser one. A region's map works out its own water and biomes, has
    rivers from 5 m³/s where its continent's has them from 60, and moves each city from the middle of the continent's
    cell to the best site about it, which can be several kilometers away. So things shift at the zoom where the one

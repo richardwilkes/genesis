@@ -20,7 +20,7 @@ import (
 const (
 	// finestApart is how many points apart, at the most, a view shows the finest cells that its map has to show, which
 	// is as far in as it can be zoomed.
-	finestApart = 16
+	finestApart = 8
 	// revealMargin is how much wider than a part of the map the view is made when it is made smaller to show it, and
 	// revealPoints how many points around the part's edge stand for it.
 	revealMargin = 1.08

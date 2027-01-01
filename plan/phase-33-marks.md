@@ -67,7 +67,7 @@ the borders of regions and without:
 - [x] `model/render`: places and roads are left out by kind beyond the scale for each.
 - [x] `ux`: the readout and the menu go by what is marked.
 - [x] Pictures at a ladder of zooms, and Rich's choices recorded here.
-- [ ] `plan/design.md`: "Rendering" and "App".
+- [x] `plan/design.md`: "Rendering" and "App".
 
 ## Done when
 

@@ -347,6 +347,13 @@ backlog.
   of the sphere that holds it, and is passed over when that misses the cap that holds what the image shows.
 - A region's roads are drawn in three widths, and its settlements in place of the continent's cities that are in it.
   A continent's highways are drawn on its own map and, on a region's, beyond the region's own stretch of each.
+- What a picture marks goes by the scale of its view, in kilometers to a point at its middle, which is the same on a
+  display of any density. `render.Marked` says which kinds: cities and highways from any scale, towns and roads from 2.5
+  km to a point in, and villages and tracks from 1.25. A picture is then no thicker with marks from far out than from
+  near. Nothing but cities and highways is marked until a continent's cells are 3 points apart, which is when the maps
+  of regions are called for, so the land of a region whose map is there is marked as that of one whose map is not until
+  both are due theirs. A view that shows the cells of a region's map 4 points apart marks all that the map has, since a
+  world of large cells is never seen from as near as those scales. The borders of regions are drawn from any scale.
 - Overlays are drawn as paths on a `*unison.Canvas`: rivers by flux, the coastline, the graticule, the borders of a
   continent's regions as dashed lines, and its cities as marks with their names, largest first, wherever a name fits
   without covering another. What is placed is noted in the squares of the image that it comes into, so that a mark or
@@ -386,10 +393,12 @@ One workspace window, as in `../gcs/ux/workspace.go`: a navigator, a document do
   to zoom, hover readout (lat/long, elevation, temperature, rainfall, biome, river or lake, city, town or village,
   region, continent), double-click to open a child, and a menu that adds a settlement where the mouse is or removes the
   one there. It offers a village, a town or a city on the land of a region whose map the tab shows, and only a city
-  elsewhere. The readout and the menu go by the map that draws the point, in the world's tab as in any other. A view
-  zooms out until all of its map fits and in until the finest cells that it has to show are 8 points apart at its
-  middle: those of a region's map in the tab of a world or of a region, 0.9 km across, and those of a continent's in the
-  tab of a continent. Pan and zoom handling borrows from `../maptics/internal/battlemap`.
+  elsewhere. The readout and the menu go by the map that draws the point, in the world's tab as in any other, and by
+  what the view marks there: a place is named, or can be removed, only if the view marks its kind, and only a kind that
+  it marks can be added, so that nothing is added that is not then seen. A view zooms out until all of its map fits and
+  in until the finest cells that it has to show are 8 points apart at its middle: those of a region's map in the tab of
+  a world or of a region, 0.9 km across, and those of a continent's in the tab of a continent. Pan and zoom handling
+  borrows from `../maptics/internal/battlemap`.
 - Dragging the flat map of the world, or zooming it about the mouse, keeps the point of the sphere that is under the
   mouse there, as turning a globe does. The map is drawn about its middle, so the viewport finds the middle that does
   so. North stays straight up at the middle: a drag toward a pole ends with the pole in the middle of the panel, and a
@@ -502,7 +511,9 @@ Each test pins a stated guarantee:
   from whichever map the point before it was in; a step of a highway that both have is drawn from one of them; a view
   shows a part of the sphere that reaches into its image; a view calls for the map of a continent that it shows any of
   and for a region's only once it shows the cells of the continent's map 3 points apart, the nearest to its middle
-  first, and keeps a region's until those are half as far apart or the region is half of its width out of view.
+  first, and keeps a region's until those are half as far apart or the region is half of its width out of view; a view
+  marks towns and villages, and draws roads and tracks, only from the scale for each in, and a picture has a kind of
+  place or of road only where its view marks that kind.
 
 Model behavior is tested in `model`. `ux` tests start a headless workspace through `ux/uxtest` only where the behavior
 needs the real UI, and never call `t.Parallel`.

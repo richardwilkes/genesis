@@ -1002,7 +1002,7 @@ func TestMapsOfViewsBehindAreLetGoFirst(t *testing.T) {
 		*ux.RegionLimit = world.HeldSize() - 1
 		ux.LimitRegions()
 	}))
-	s.Equal(len(second)-1, kept(second), "the maps that only the view behind calls for were all kept, or more than one went")
+	s.Equal(len(second)-1, kept(second), "not just one of the maps that only the view behind calls for went")
 	s.Equal(len(first), kept(first), "a map that the view in front calls for was let go")
 	runtime.GC()
 	runtime.GC()

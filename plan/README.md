@@ -79,6 +79,7 @@ Made on 2026-12-31, once Rich had used the app.
 | Viewing  | One map of a world that shows more as it is zoomed in, in place of a tab to a node: phases 30 to 35   |
 | Levels   | A continent and a region stay what is generated and what an override is for, as "Drill-down" has them |
 | Shifting | A far view is cut from the regions' maps once they are generated, so that zooming in moves nothing    |
+| Views    | New View opens another view of a world. A tab is called by the world and the place that it shows      |
 
 ## Naming
 

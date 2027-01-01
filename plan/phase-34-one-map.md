@@ -48,7 +48,7 @@ Asked through the question dialog on 2026-12-31, when Rich said that the tabs of
 - [x] `ux`, `model/settings`: `NodeDockable`, the Neighbors box and its setting are removed, and the limit goes by
       the views in front.
 - [x] The tests whose subject is gone are deleted.
-- [ ] `plan/README.md` and `plan/design.md`: one map to a world.
+- [x] `plan/README.md` and `plan/design.md`: one map to a world.
 
 ## Done when
 
@@ -94,3 +94,21 @@ Asked through the question dialog on 2026-12-31, when Rich said that the tabs of
   the two has it. No test pins that.
 - The headless tests that need the maps of continents or of a region set the limit to what those maps take, so that
   no other is generated and no overview is cut behind the test.
+
+## Verification
+
+- `./build.sh -a` passes.
+- With any one of these put in, a test fails: a node that is opened is only brought into view; a fit that never makes
+  the map larger; a double-click that always opens the continent, or the region wherever the map says which; one that
+  selects nothing; a settlement that is opened as itself; a tab whose title is never brought up to date; a holder that
+  is the first land found, or never a region; a change to the spec after which no map of a node is generated again; a
+  map that a view keeps without calling for it left as it was; a region's map let go while its continent's is generated
+  again; a new view that starts at all of the world, has no map, or is not told how the world's generation stands; a
+  change to the world that only its own tab shows; a selection that only its own tab draws attention to; a world that
+  closes without its views; a view that is closed and still keeps maps, or that Close leaves open; maps kept by the
+  world's own view alone; a view in another tab that counts for nothing in front; a map that is not taken as called for
+  when a view in front calls for it; maps let go without regard to when they were called for; and room that is never
+  made by letting go of what no view in front calls for.
+- No test pins that a map which two views in front call for counts as being as near as the nearer has it, nor that the
+  maps of nodes wait for the world's own before they are generated again, which changes only the order.
+- Still Rich's: to open a region from the navigator, and to hold two views of one world side by side.

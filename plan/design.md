@@ -319,18 +319,18 @@ backlog.
 ## Rendering
 
 - A `Projection` interface with forward and inverse: equirectangular for a picture of the whole world, Lambert azimuthal
-  equal-area for continents and regions, orthographic for either on a globe, and for the flat map of the world's tab one
-  that follows what the map is zoomed in on.
-- The flat map of the world's tab is drawn about the middle of its view. It is the equirectangular while the view shows
-  half of the way around the world or 1.8 radians of latitude, or more, and Lambert's about its middle once the view
-  shows 60% of both or less, so that what is there has its true shape at any latitude. Between the two, the point shown
-  at a position is the one in the direction of the weighted mean of the points that the two have there. That is direct,
-  so the base layer costs little more than the equirectangular's. Where a point falls is found by steps: from between
-  where the two have it, from where Lambert's has it as the share falls from 1 when that fails, and for the overlays
-  from where the last point fell. The mix cannot start in a wider view, where it would fold near a pole and show some of
-  the world twice, and it uses only the part of the plane that such a view can reach. How far a view can be moved grows
-  with the share, from the edges of the equirectangular to anywhere, and stops short of the fold past a pole, so that
-  the map never jumps as it is zoomed.
+  equal-area for continents and regions, orthographic for either on a globe, and for the flat map of a view in the app
+  one that follows what the map is zoomed in on.
+- The flat map of a view in the app is drawn about the middle of the view. It is the equirectangular while the view
+  shows half of the way around the world or 1.8 radians of latitude, or more, and Lambert's about its middle once the
+  view shows 60% of both or less, so that what is there has its true shape at any latitude. Between the two, the point
+  shown at a position is the one in the direction of the weighted mean of the points that the two have there. That is
+  direct, so the base layer costs little more than the equirectangular's. Where a point falls is found by steps: from
+  between where the two have it, from where Lambert's has it as the share falls from 1 when that fails, and for the
+  overlays from where the last point fell. The mix cannot start in a wider view, where it would fold near a pole and
+  show some of the world twice, and it uses only the part of the plane that such a view can reach. How far a view can be
+  moved grows with the share, from the edges of the equirectangular to anywhere, and stops short of the fold past a
+  pole, so that the map never jumps as it is zoomed.
 - Base layer: an own software rasterizer fills an RGBA buffer pixel by pixel. It inverts the projection, finds the mesh
   triangle that holds the point by walking from the previous pixel's cell, and colors it with continuous values
   interpolated, the coastline at the interpolated sea-level contour, and hillshade. Outside a patch it falls back to
@@ -407,90 +407,85 @@ second and a half without. Either way, what is drawn depends on neither the cach
 
 One workspace window, as in `../gcs/ux/workspace.go`: a navigator, a document dock and an inspector, side by side.
 
-- Navigator: open worlds, each expanding to continents → regions → settlements as they are generated. The world's
-  document generates the map of each continent that has been opened, and keeps it up to date with the spec. It does the
-  same for a region, but only while the region's tab is open and the limit below allows, and for the continents and
-  regions that the view of the world's own tab calls for. Selecting a row brings what it is for into view on the map of
-  the active document, which moves or shrinks only if it has to, and draws attention to it on every map of its world: a
-  continent or a region by a line around it in a color no style uses, and a settlement by a ring. A new view and the
-  line show together, once there is a picture of that view. A tab draws no line around the node it is itself for.
-- Map dockable: one tab per opened node, so drilling into a continent opens a tab beside the world. Drag to pan, wheel
-  to zoom, hover readout (lat/long, elevation, temperature, rainfall, biome, river or lake, city, town or village,
-  region, continent), double-click to open a child, and a menu that adds a settlement where the mouse is or removes the
-  one there. It offers a village, a town or a city on the land of a region whose map the tab shows, and only a city
-  elsewhere. The readout and the menu go by the map that draws the point, in the world's tab as in any other, and by
-  what the view marks there: a place is named, or can be removed, only if the view marks its kind, and only a kind that
-  it marks can be added, so that nothing is added that is not then seen. A view zooms out until all of its map fits and
-  in until the finest cells that it has to show are 8 points apart at its middle: those of a region's map in the tab of
-  a world or of a region, 0.9 km across, and those of a continent's in the tab of a continent. Pan and zoom handling
-  borrows from `../maptics/internal/battlemap`.
+- Navigator: open worlds, each expanding to continents → regions → settlements as they are generated. Selecting a row
+  brings what it is for into view on the map of the active document, which moves or shrinks only if it has to, and draws
+  attention to it on every view of its world: a continent or a region by a line around it in a color no style uses, and
+  a settlement by a ring. A new view and the line show together, once there is a picture of that view. Activating a row
+  opens its node. The navigator selects the row of a world when one of the world's tabs comes to the front, unless
+  something in that world is selected, and the inspector goes by what is selected.
+- One map to a world. The tab of a world shows a view of it at whatever zoom it is given, and a continent or a region
+  has no tab of its own. Opening a node has the view in front show all of it as large as there is room for, in or out:
+  by activating its row in the navigator, or by a double-click on the map, which also selects the row. A double-click
+  opens the continent under the mouse, and the region once the view shows that continent as large as fits or larger. A
+  settlement has no extent, so opening one shows its region. A tab is called by the world and by the smallest node that
+  holds all of the land in view, going by a grid of points across the view: "demo", "demo: Aldmere", "demo: Vibosu
+  Reach". The name changes as the view is moved.
+- New View, in the File menu, opens another view of the active world in a tab of its own, which starts out showing what
+  the view in front does and can be dragged beside it. Each view has its own place, zoom, style, overlays and choice of
+  flat map or globe. They share the world's document: its spec, its maps, undo and saving. Closing the world's own tab
+  closes its other views, which are not put back when the workspace is restored.
+- A view: drag to pan, wheel to zoom, hover readout (lat/long, elevation, temperature, rainfall, biome, river or lake,
+  city, town or village, region, continent), and a menu that adds a settlement where the mouse is or removes the one
+  there. It offers a village, a town or a city on the land of a region whose map the view shows, and only a city
+  elsewhere. The readout and the menu go by the map that draws the point, and by what the view marks there: a place is
+  named, or can be removed, only if the view marks its kind, and only a kind that it marks can be added, so that nothing
+  is added that is not then seen. A view zooms out until all of the world fits and in until the cells of a region's map,
+  0.9 km across, are 8 points apart at its middle. Pan and zoom handling borrows from `../maptics/internal/battlemap`.
 - Dragging the flat map of the world, or zooming it about the mouse, keeps the point of the sphere that is under the
   mouse there, as turning a globe does. The map is drawn about its middle, so the viewport finds the middle that does
   so. North stays straight up at the middle: a drag toward a pole ends with the pole in the middle of the panel, and a
   drag to the side then turns the map about it. Until there is a picture of the new view, the last one is shown moved,
   turned and scaled to match.
-- Toolbar on the dockable: style popup, a toggle between the flat map and a globe that dragging turns, overlay toggles,
-  zoom and, on the tab of a continent or a region, a Neighbors toggle, which is on to begin with.
+- Toolbar on each view: style popup, a toggle between the flat map and a globe that dragging turns, overlay toggles and
+  zoom.
 - Compass at the top right of the map: a needle that points the way north lies at the middle of the view, or an N or an
-  S in place of the needle when a pole is there. Every globe has one, and so does the flat map of a continent or a
-  region, where north is straight up only at the map's middle. The flat map of the world has one once it is zoomed in
-  far enough to be drawn about its middle, and none before that, when north is straight up all over it. A click on a
-  globe's compass turns the globe about its middle until north is up.
+  S in place of the needle when a pole is there. Every globe has one. The flat map has one once it is zoomed in far
+  enough to be drawn about its middle, and none before that, when north is straight up all over it. A click on a globe's
+  compass turns the globe about its middle until north is up.
 - Inspector dockable: seed with a randomize button, world parameters, the selected node's overrides. A region can have a
   settlement added, a settlement that was generated can be removed, and one that was added can be given a type, a
   population and a place. Edits go through undo, as GCS settings dockables do.
-- File menu: New World, Open, Save, Save As (`.genesis`, registered in `ux/file_types.go`), Export Image.
+- File menu: New World, New View, Open, Save, Save As (`.genesis`, registered in `ux/file_types.go`), Export Image,
+  which writes what the view in front shows.
 - Settings window, from the standard Preferences item: how many gigabytes of disk the generated maps that are kept
   may take, which is 32 unless set and keeps none at 0. They are kept in the user's cache directory, or in the one
   that the `-cache` flag names.
-- Generation runs on a goroutine with progress and cancel; results return through `unison.InvokeTask`. A change to
-  the spec revises the world's atlas, so only what the change bears on is generated again, and a map that it leaves
-  alone is taken as it is, with no generation started for it. What is being generated when the change is made goes
-  on if the change does not bear on it, with its progress shown as it was, and undoing or redoing the last change
-  shows the maps there were at once.
-- A continent's tab generates the continent's own map, with its own progress and cancel, and shows the world's map
-  framed on the continent until that is ready. A region's tab does the same with the region's map, and shows its
-  continent's framed on the region until that is ready. A tab is framed on its node's extent, so it shows the node's
-  islands from the start, however far out they lie.
-- The world's tab draws finer maps as it is zoomed in, in place of the world's coarser one. `render.Calls` says which
-  its view calls for: the map of each continent that the view shows any of, going by the caps of its mainland and its
-  islands, and the map of each region that it shows any of once the cells of that continent's map are 3 points apart at
-  the middle of the view. That is in points, so a window calls for the same maps on any display. The world's document
-  asks for those maps for a tab that is in front, one at a time, the continents first and of each kind the nearest to
-  the middle of the view first, or reads them from the cache. `render.Keeps` says which the view keeps: every
-  continent's, and a region's until those cells are half as far apart or the region is half of the view's width out of
-  view, so that a view moved a little way and back has no map made again. The row under the map says while any is on its
-  way, with a bar and no button to cancel.
-- The world's tab draws the maps of continents by the overviews of their regions. Once the maps that its view calls for
-  are there, the world's document has the overview of every region of each continent in view cut, one at a time and the
-  nearest to the middle of the view first, or read from the cache. A region's map is generated for that and let go
-  again, so an overview is cut only while there is room for that map under the limit below, and nothing is let go to
-  make the room. A region shifts once as its overview arrives, and the row under the map says how many are to come, with
-  a bar and no button. For "demo" that is three and a half minutes the first time a world is opened and a tenth of a
-  second from the cache after that. A picture that lacks an overview which has come since is shown until the next is
-  drawn, so the map goes on being drawn while they arrive. The tabs of a world's continents and regions draw by the
-  overviews that the world has, and a city that is selected is ringed where its overview has it. A change to the spec
-  lets go the overviews that it bears on, which are cut again.
-- A region's map can take most of a gigabyte, so the maps of the regions of every open world may take no more than half
-  of the machine's memory between them, or 2 GB if that is more. A region whose tab is in front of the others it is
-  stacked with is always kept. While the limit is exceeded, the others are let go, starting with the one whose tab was
-  in front the longest ago. Such a tab stays open, shows the continent's map, and has the region's map generated again
-  when it is next in front. The maps that are held for a view alone, a world's tab's or a node's neighbors, count
-  against the limit too and go before any of those: first the ones that no tab in front calls for, the one called for
-  the longest ago first, then the furthest from the middle of its view, and a continent's after those of its regions. A
-  map that the world's tab calls for is asked for only if there is room for what the map above it says it will take, 216
-  bytes for each cell that it will have, which the maps that are kept and no longer called for give up first. Where
-  there is no room, the rest of the view stays as the coarser map has it.
-- Neighbors: with its Neighbors toggle on, the tab of a region shows the maps of the other regions of its continent that
-  its view has room for, in place of the continent's coarser map, and the tab of a continent those of the other
-  continents. A node is in view if the image shows any of the cap of its mainland or of one of its islands, and that cap
-  is at least 48 points across there. The world's document generates those maps for a tab that is in front, one at a
-  time and the nearest to the middle of the view first, or reads them from the cache. They count against the limit
-  above: none is asked for unless there is room for one more the size of the tab's own, and they are let go before the
-  map of any region with a tab, those that no tab in front has in view first. One that no open tab has in view any
-  longer is let go at once, and so is one that a change to the spec bears on, to be asked for again. While any is on its
-  way, the row under the tab's map says so, unless it has the tab's own map to tell of, with a bar for how much there is
-  of the maps of all the nodes in view. It has no button to cancel them, since the toggle does that.
+- Generation runs on a goroutine with progress and cancel; results return through `unison.InvokeTask`. A change to the
+  spec revises the world's atlas, so only what the change bears on is generated again, and a map that it leaves alone is
+  taken as it is, with no generation started for it. What is being generated when the change is made goes on if the
+  change does not bear on it, with its progress shown as it was, and undoing or redoing the last change shows the maps
+  there were at once. The maps of the continents and the regions that the change bears on stay, and are generated again
+  where they are once the world's own is there, one at a time: first those that a view in front calls for, then the
+  others that it keeps. The atlas thus keeps what each was made from, and a region that is renamed does not have its
+  continent generated from nothing. The map of a region waits for that of its continent.
+- A view draws finer maps as it is zoomed in, in place of the world's coarser one. `render.Calls` says which it calls
+  for: the map of each continent that the view shows any of, going by the caps of its mainland and its islands, and the
+  map of each region that it shows any of once the cells of that continent's map are 3 points apart at the middle of the
+  view. That is in points, so a window calls for the same maps on any display. The world's document asks for those maps
+  for a view whose tab is in front, one at a time, the continents first and of each kind the nearest to the middle of
+  the view first, or reads them from the cache. `render.Keeps` says which the view keeps: every continent's, and a
+  region's until those cells are half as far apart or the region is half of the view's width out of view, so that a view
+  moved a little way and back has no map made again. The row under the map says while any is on its way, with a bar and
+  no button to cancel.
+- A view draws the maps of continents by the overviews of their regions. Once the maps that it calls for are there, the
+  world's document has the overview of every region of each continent in view cut, one at a time and the nearest to the
+  middle of the view first, or read from the cache. A region's map is generated for that and let go again, so an
+  overview is cut only while there is room for that map under the limit below, and nothing is let go to make the room. A
+  region shifts once as its overview arrives, and the row under the map says how many are to come, with a bar and no
+  button. For "demo" that is three and a half minutes the first time a world is opened and a tenth of a second from the
+  cache after that. A picture that lacks an overview which has come since is shown until the next is drawn, so the map
+  goes on being drawn while they arrive. A city that is selected is ringed where its overview has it. A change to the
+  spec lets go the overviews that it bears on, which are cut again.
+- A region's map can take most of a gigabyte, so the maps of the continents and the regions of every open world may take
+  no more than half of the machine's memory between them, or 2 GB if that is more. The limit goes by the views whose
+  tabs are in front of the others they are stacked with. A map that no view of its world keeps any longer is let go at
+  once, going by what each view kept when it was last in front. While the limit is exceeded, more are let go: first the
+  ones that no view in front calls for, the one called for the longest ago first, then the furthest from the middle of
+  the view that calls for it, and a continent's after those of its regions. So a map that only a view behind another
+  calls for goes first, and is generated again when that view is next in front. A map that a view calls for is asked for
+  only if there is room for what the map above it says it will take, 216 bytes for each cell that it will have, which
+  the maps that are kept and no longer called for give up first. Where there is no room, the rest of the view stays as
+  the coarser map has it.
 
 ## Reuse
 
@@ -568,6 +563,7 @@ needs the real UI, and never call `t.Parallel`.
    the subtropics, and rivers reaching the sea.
 3. Run step 2 twice and compare the SHA-256 of the output. Change one world override and confirm the output changes.
 4. `./genesis`: generate, pan and zoom, switch styles, check the hover readout, edit the seed and parameters, save and
-   reopen a `.genesis` file, export an image, and open a continent in its own tab.
+   reopen a `.genesis` file, export an image, open a region from the navigator, and hold two views of a world side by
+   side.
 5. Timing: world generation at level 7 takes about two seconds.
 6. `git status` is clean at the end of each phase.

@@ -342,3 +342,50 @@ func TestViewportReveal(t *testing.T) {
 		})
 	}
 }
+
+// TestViewportFramesAPart pins that framing a part of the sphere brings it to the middle of the panel and makes the
+// map larger or smaller, whichever it takes, until the part comes close to the edge of the panel.
+func TestViewportFramesAPart(t *testing.T) {
+	// These are the maps that can show any part of the sphere in the middle of the panel.
+	frames := map[string]render.View{
+		"world": testFrames()["world"],
+		"globe": render.Globe(sphere.FromLatLon(40, 100), 0.4, 500),
+	}
+	far := sphere.FromLatLon(50, -20)
+	east, north := sphere.Tangent(far)
+	for name, frame := range frames {
+		t.Run(name, func(t *testing.T) {
+			c := check.New(t)
+			port := newViewport(&frame, testCells)
+			port.resize(900, 300, 1)
+			// fills checks that the panel shows the points to the east, north, west and south of far at an angle from
+			// it, the farthest of them close to its edge.
+			fills := func(radius float64) {
+				t.Helper()
+				p, ok := port.view.Projection.Inverse(port.view.Plane(450, 150))
+				c.True(ok)
+				c.True(p.Sub(far).Length() < 1e-9, "what was framed is not in the middle")
+				var reach float64
+				for _, toward := range []sphere.Vec3{east, north, east.Scale(-1), north.Scale(-1)} {
+					edge := far.Scale(math.Cos(radius)).Add(toward.Scale(math.Sin(radius)))
+					c.True(port.shows(edge))
+					x, y, shown := port.view.Projection.Forward(edge)
+					c.True(shown)
+					px, py := port.view.Pixel(x, y)
+					reach = max(reach, math.Hypot(px-450, py-150))
+				}
+				c.True(reach > 0.85*150, "the part reaches %v pixels from the middle of a panel 300 high", reach)
+			}
+			port.zoom(4, 450, 150)
+			before := port.view.Scale
+			c.True(port.frameOn(far, 0.5))
+			c.True(port.view.Scale < before, "the map was not made smaller")
+			fills(0.5)
+			before = port.view.Scale
+			c.True(port.frameOn(far, 0.05))
+			c.True(port.view.Scale > before, "the map was not made larger")
+			fills(0.05)
+			c.False(port.frameOn(far, 0.05), "a part that is framed was framed again")
+		})
+	}
+}

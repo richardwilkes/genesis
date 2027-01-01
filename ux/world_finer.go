@@ -69,6 +69,13 @@ func (d *WorldDockable) look() {
 	d.wants = render.OverviewCalls(&view, world, continents)
 }
 
+// awaited reports whether the map of a node is from before the spec was last changed and that of the node which holds
+// it has yet to be generated again, until when nothing says whether the tab is to keep the map.
+func (d *WorldDockable) awaited(path spec.Path) bool {
+	above := d.nodes[path.Parent()]
+	return d.nodes[path].stale && above != nil && (above.stale || above.generator.current != nil)
+}
+
 // need returns roughly how much memory the map of one of the world's nodes takes once it has been generated, in bytes,
 // going by the map of the node that holds it. It is 0 if that map is not there, or has no such node.
 func (d *WorldDockable) need(path spec.Path) int64 {
@@ -90,13 +97,23 @@ func (d *WorldDockable) need(path spec.Path) int64 {
 	return 0
 }
 
-// askFiner has the world generate the map of the first of the nodes that look last gave the tab's view that it has
-// yet to be asked for, if room reports that there is room for what the map is taken to need. Only one map that is
-// wanted for a view alone is generated at a time in a world, and the one that is wanted first is not passed over for
-// one that there is room for.
+// askFiner has the world generate one more map, once its own is up to date. That is the first of those that look last
+// gave the tab's view which the world has from before the spec was last changed, failing that the first such map that
+// the tab is to keep, and failing that the first that look gave which has yet to be asked for, if room reports that
+// there is room for what the map is taken to need. One that takes the place of another needs no room. Only one such
+// map is generated at a time in a world, and the one that is wanted first is not passed over for one that there is
+// room for.
 func (d *WorldDockable) askFiner(room func(need int64) bool) {
-	if d.generatingBeside() {
+	if !d.current || d.generatingNode() {
 		return
+	}
+	for _, paths := range [][]spec.Path{d.calls, slices.Sorted(maps.Keys(d.keeps))} {
+		for _, path := range paths {
+			if node := d.nodes[path]; node != nil && node.stale {
+				d.generateNode(path)
+				return
+			}
+		}
 	}
 	for _, path := range d.calls {
 		if d.nodes[path] != nil {
@@ -107,7 +124,7 @@ func (d *WorldDockable) askFiner(room func(need int64) bool) {
 			continue
 		}
 		if room(need) {
-			d.wantBeside(path)
+			d.wantNode(path)
 		}
 		return
 	}
@@ -126,14 +143,15 @@ func (d *WorldDockable) showFiner() {
 	d.mapView.SetBeside(finer, d.heldOverviews())
 }
 
-// finerProgress returns how much there is of the maps that look last gave the tab's view, from 0 to 1, as
-// NodeDockable.neighborProgress does of the maps beside a node's. ok is false if none of them is on its way.
+// finerProgress returns how much there is of the maps that look last gave the tab's view, from 0 to 1, counting one
+// that has yet to be asked for, or to be generated again, as not begun and leaving out one that could not be
+// generated. ok is false if none of them is on its way.
 func (d *WorldDockable) finerProgress() (fraction float64, ok bool) {
 	count := 0
 	queued := false
 	for _, path := range d.calls {
 		switch node := d.nodes[path]; {
-		case node == nil:
+		case node == nil || node.stale:
 			queued = true
 		case node.generator.current != nil:
 			fraction += node.fraction
@@ -145,7 +163,7 @@ func (d *WorldDockable) finerProgress() (fraction float64, ok bool) {
 		}
 		count++
 	}
-	if !ok && (!queued || !d.generatingBeside()) {
+	if !ok && (!queued || !d.generatingNode()) {
 		return 0, false
 	}
 	return fraction / float64(count), true

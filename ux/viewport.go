@@ -347,6 +347,24 @@ func (v *viewport) hold(x, y, px, py float64) {
 // far as the limits on panning allow. The map is made smaller if the part would not otherwise fit, and never larger.
 // It returns true if what the panel shows has changed.
 func (v *viewport) reveal(center sphere.Vec3, radius float64) bool {
+	points := around(center, radius)
+	if !slices.ContainsFunc(points, func(p sphere.Vec3) bool { return !v.shows(p) }) {
+		return false
+	}
+	return v.bring(points, radius, false)
+}
+
+// frameOn shows the part of the sphere within an angle, in radians, of a point of it as large as the panel has room
+// for, with a little to spare, as far as the map may be zoomed in. A globe is turned to face the point, and any other
+// map is moved to put the point in the middle, as far as the limits on panning allow. It returns true if what the
+// panel shows has changed.
+func (v *viewport) frameOn(center sphere.Vec3, radius float64) bool {
+	return v.bring(around(center, radius), radius, true)
+}
+
+// around returns a point of the sphere and, after it, revealPoints points at an angle from it, in radians, which stand
+// for the part of the sphere within that angle of it. There are none of those if the angle is 0.
+func around(center sphere.Vec3, radius float64) []sphere.Vec3 {
 	points := make([]sphere.Vec3, 1, 1+revealPoints)
 	points[0] = center
 	if radius > 0 {
@@ -358,11 +376,19 @@ func (v *viewport) reveal(center sphere.Vec3, radius float64) bool {
 			points = append(points, middle.Add(toward.Scale(math.Sin(radius))))
 		}
 	}
-	if !slices.ContainsFunc(points, func(p sphere.Vec3) bool { return !v.shows(p) }) {
-		return false
-	}
+	return points
+}
+
+// bring puts the first of what around returned for a part of the sphere in the middle of the panel, and makes the map
+// small enough to show the rest of them with room to spare. If larger is true, the map is first made as large as that
+// allows. It returns true if what the panel shows has changed.
+func (v *viewport) bring(points []sphere.Vec3, radius float64, larger bool) bool {
 	before := v.view
+	center := points[0]
 	if follows(v.view.Projection) {
+		if larger {
+			v.view.Scale = v.most()
+		}
 		v.frameFlat(points)
 		return v.view != before
 	}
@@ -384,7 +410,11 @@ func (v *viewport) reveal(center sphere.Vec3, radius float64) bool {
 			}
 		}
 	}
-	v.view.Scale = min(v.view.Scale, fit/revealMargin)
+	if fit /= revealMargin; larger {
+		v.view.Scale = fit
+	} else {
+		v.view.Scale = min(v.view.Scale, fit)
+	}
 	v.constrain()
 	return v.view != before
 }

@@ -62,11 +62,10 @@ type MapView struct {
 	// HoverCallback is called with a line that describes the point of the map under the mouse, each time that may have
 	// changed. The line is empty when there is no such point.
 	HoverCallback func(text string)
-	// OpenCallback is called with the path of a continent of a world's map, or of a region of a continent's, when it is
-	// double-clicked.
+	// OpenCallback is called with the path of the continent that a double-click on the map is on or, if the view
+	// already shows that continent as large as fits or larger, of the region, if the maps say which.
 	OpenCallback func(path spec.Path)
-	// ViewCallback is called once the part of the map that the panel shows has changed, and when whether to show the
-	// neighbors has.
+	// ViewCallback is called once the part of the map that the panel shows has changed.
 	ViewCallback func()
 	// menuCallback is called for the contextual menu for a point of the unit sphere that the map shows, given what
 	// describes the map and how near to a place the point has to be to be taken for it, in radians. It returns nil if
@@ -88,16 +87,17 @@ type MapView struct {
 	told            render.View // The view that ViewCallback was last called for
 	mouse           geom.Point
 	globe           bool
-	neighbors       bool
 	hovering        bool
 	dragging        bool
 	drawing         bool // True while another goroutine is drawing a picture
 }
 
-// revealed is the part of the sphere within an angle, in radians, of a point of it.
+// revealed is the part of the sphere within an angle, in radians, of a point of it, which a view is to be brought
+// into, or to fit if fit is true.
 type revealed struct {
 	center sphere.Vec3
 	radius float64
+	fit    bool
 }
 
 // awaited is a view that takes the place of the one shown once there is a picture of it, along with what it was made
@@ -199,7 +199,7 @@ func (v *MapView) SetMap(m *gen.Map) {
 	}
 }
 
-// SetBeside sets the maps to show along with the one that SetMap was given, which are those of siblings of its node,
+// SetBeside sets the maps to show along with the one that SetMap was given, which are those of nodes below its own,
 // and the overviews of regions to draw the maps by. What render.NewSceneOver has no place for beside that map is left
 // out.
 func (v *MapView) SetBeside(beside []*gen.Map, overviews []*gen.Overview) {
@@ -225,28 +225,6 @@ func (v *MapView) setScene(scene *render.Scene) {
 	}
 	v.updateHover()
 	v.MarkForRedraw()
-}
-
-// Neighbors returns true if the maps of the nodes beside the one whose map is shown are to be shown as well.
-func (v *MapView) Neighbors() bool {
-	return v.neighbors
-}
-
-// SetNeighbors sets whether the maps of the nodes beside the one whose map is shown are to be shown as well.
-func (v *MapView) SetNeighbors(neighbors bool) {
-	if v.neighbors != neighbors {
-		v.neighbors = neighbors
-		if v.ViewCallback != nil {
-			v.ViewCallback()
-		}
-	}
-}
-
-// SetFrames replaces the frames given to NewMapView and shows the one in use.
-func (v *MapView) SetFrames(frames *MapFrames) {
-	v.frames = *frames
-	v.port.setCells(frames.Cells)
-	v.showFrame()
 }
 
 // SetCells sets the angle, in radians, between the middles of the finest cells that the map has to show, and leaves
@@ -340,6 +318,23 @@ func (v *MapView) SetHighlight(highlight *render.Highlight) {
 func (v *MapView) Reveal(center sphere.Vec3, radius float64) {
 	v.revealing = &revealed{center: center, radius: radius}
 	v.MarkForRedraw()
+}
+
+// Fit shows the part of the map within an angle, in radians, of a point of the unit sphere as large as the panel has
+// room for, by moving the map or turning the globe and making the map larger or smaller. The new view is worked out
+// and shown as that of Reveal is.
+func (v *MapView) Fit(center sphere.Vec3, radius float64) {
+	v.revealing = &revealed{center: center, radius: radius, fit: true}
+	v.MarkForRedraw()
+}
+
+// Holder returns the path of the smallest node that has all of the land that the view shows, as far as the maps that
+// it has say: a region, a continent, or the world if it shows the land of more than one continent or none at all.
+func (v *MapView) Holder() spec.Path {
+	if v.readout == nil {
+		return spec.WorldPath
+	}
+	return v.readout.holder(&v.port.view)
 }
 
 // settle drops whatever view is on its way, for something else that is about to change the one shown.
@@ -447,7 +442,7 @@ func (v *MapView) mouseDown(where geom.Point, button, clickCount int, _ mod.Modi
 	}
 	if clickCount == 2 && v.OpenCallback != nil && v.readout != nil {
 		if p, ok := v.pointAt(where); ok {
-			if path, found := v.readout.childAt(p); found {
+			if path, found := v.readout.nodeAt(p, &v.port); found {
 				v.OpenCallback(path)
 				return true
 			}
@@ -521,7 +516,14 @@ func (v *MapView) draw(gc *unison.Canvas, dirty geom.Rect) {
 	v.syncSize()
 	if v.revealing != nil {
 		v.awaited = nil
-		if port := v.port; port.reveal(v.revealing.center, v.revealing.radius) {
+		port := v.port
+		changed := false
+		if v.revealing.fit {
+			changed = port.frameOn(v.revealing.center, v.revealing.radius)
+		} else {
+			changed = port.reveal(v.revealing.center, v.revealing.radius)
+		}
+		if changed {
 			v.awaited = &awaited{port: port, revealed: *v.revealing}
 		}
 		v.revealing = nil

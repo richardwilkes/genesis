@@ -69,13 +69,6 @@ func (p *generationPanel) showStopped(reason string) {
 	p.show(reason, p.label, p.generate)
 }
 
-// showNeighbors shows that the maps to be shown beside the map are on their way, and how much of them there is, from 0
-// to 1. There is no button to cancel them, since the Neighbors box of the toolbar does that.
-func (p *generationPanel) showNeighbors(fraction float64) {
-	p.bar.SetCurrent(float32(fraction))
-	p.show(i18n.Text("Generating the neighbors…"), p.label, p.bar)
-}
-
 // showFiner shows that the maps that a view of a world calls for are on their way, and how much of them there is,
 // from 0 to 1. There is no button to cancel them, since moving the view away does that.
 func (p *generationPanel) showFiner(fraction float64) {

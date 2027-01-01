@@ -109,11 +109,11 @@ func (n *Navigator) beginFollowing() func() {
 	return func() { n.following = was }
 }
 
-// followDocument selects the row for what the document shows. The selection is left alone if the document is that of a
-// world and something in the world is already selected.
+// followDocument selects the row for the world that the document shows, unless something in that world is already
+// selected.
 func (n *Navigator) followDocument(d MapDockable) {
-	key := navigatorKey{world: d.World(), path: d.NodePath()}
-	if key.path == spec.WorldPath && n.selectedNode(key.world) != spec.WorldPath {
+	key := navigatorKey{world: d.World(), path: spec.WorldPath}
+	if n.selectedNode(key.world) != spec.WorldPath {
 		return
 	}
 	if n.rows.rows[key] == nil {

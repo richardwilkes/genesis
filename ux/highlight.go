@@ -36,20 +36,11 @@ func syncHighlights() {
 	}
 }
 
-// syncHighlight has the world's maps draw attention to the node of the world that is selected in the navigator: a
-// continent or a region by the line around it, and a settlement by a ring. The tab that is for the node does not,
-// since all that it shows is that node.
+// syncHighlight has the world's map draw attention to the node of the world that is selected in the navigator: a
+// continent or a region by the line around it, and a settlement by a ring.
 func (d *WorldDockable) syncHighlight() {
-	path := Workspace.Navigator.selectedNode(d)
-	d.highlight = d.highlightOf(path)
+	d.highlight = d.highlightOf(Workspace.Navigator.selectedNode(d))
 	d.mapView.SetHighlight(d.highlight.shown)
-	for _, tab := range d.nodeTabs() {
-		if tab.path == path {
-			tab.mapView.SetHighlight(nil)
-		} else {
-			tab.mapView.SetHighlight(d.highlight.shown)
-		}
-	}
 }
 
 // highlightOf returns what draws attention to the node at path, which is nothing if the maps generated so far do not
@@ -97,15 +88,10 @@ func (d *WorldDockable) highlightOf(path spec.Path) highlighting {
 	return now
 }
 
-// reveal brings the node at path into view in the active document, if that shows the world or part of it, and in the
-// world's own tab otherwise, which it brings to the front.
+// reveal brings the node at path into view in the view of the world that is in front, as OpenNode picks it.
 func (d *WorldDockable) reveal(path spec.Path) {
-	shown, ok := ActiveDocument().(MapDockable)
-	if !ok || shown.World() != d {
-		ActivateDockable(d)
-		shown = d
-	}
+	view := d.frontView()
 	if place, found := d.place(path); found {
-		shown.MapView().Reveal(place.center, place.radius)
+		view.Reveal(place.center, place.radius)
 	}
 }

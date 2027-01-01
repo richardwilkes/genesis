@@ -15,7 +15,6 @@ import (
 	"strings"
 
 	"github.com/richardwilkes/genesis/model/settings"
-	"github.com/richardwilkes/genesis/model/spec"
 	"github.com/richardwilkes/toolbox/v3/errs"
 	"github.com/richardwilkes/toolbox/v3/xos"
 	"github.com/richardwilkes/unison"
@@ -54,13 +53,11 @@ type KeyedDockable interface {
 	DockKey() string
 }
 
-// MapDockable is a document that shows the map of one node of a world.
+// MapDockable is a document that shows the map of a world.
 type MapDockable interface {
 	unison.Dockable
-	// World returns the document of the world that the node is part of, which is this one if it is the world itself.
+	// World returns the document of the world, which may be this one.
 	World() *WorldDockable
-	// NodePath returns the path of the node.
-	NodePath() spec.Path
 	// MapView returns the view of the map.
 	MapView() *MapView
 	// Generating returns true while the map the document is to show is being generated.

@@ -10,6 +10,7 @@
 package ux
 
 import (
+	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -92,8 +93,8 @@ func TestMapReadout(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			c := check.New(t)
 			c.Equal(latLonText(tc.at)+"  •  "+tc.want, r.text(tc.at, 0))
-			// Double-clicking opens the continent that the readout names.
-			path, ok := r.childAt(tc.at)
+			// The land is that of the continent that the readout names.
+			path, ok := r.landAt(tc.at)
 			c.Equal(strings.HasSuffix(tc.want, "Terra"), ok)
 			if ok {
 				c.Equal(spec.Path("c1"), path)
@@ -208,11 +209,11 @@ func TestMapReadoutOfContinent(t *testing.T) {
 	c.Equal(named, parts(near, 1.01*near.AngleTo(at))[len(parts(near, 1.01*near.AngleTo(at)))-3:])
 	c.False(slices.Contains(parts(near, 0.99*near.AngleTo(at)), cityText))
 
-	// Double-clicking opens the region that the readout names, and nothing in the sea.
-	path, ok := r.childAt(at)
+	// The land is that of the region that the readout names, and the sea is no land.
+	path, ok := r.landAt(at)
 	c.True(ok)
 	c.Equal(m.Path.Child(m.Regions[city.Region].ID), path)
-	_, ok = r.childAt(mesh.Pos[slices.Index(m.Elevation, slices.Min(m.Elevation))])
+	_, ok = r.landAt(mesh.Pos[slices.Index(m.Elevation, slices.Min(m.Elevation))])
 	c.False(ok)
 
 	// What the map shows of another continent is named as the world's map has it.
@@ -248,6 +249,61 @@ func TestMapReadoutOfContinent(t *testing.T) {
 	}
 	c.Equal(m.Biome[cover.Cell].String(), covered(r))
 	c.Equal(cover.Biome.String(), covered(newMapReadout(render.NewSceneOver([]*gen.Overview{o}, m), nil)))
+}
+
+// TestMapReadoutHolder pins which node is taken to hold all of the land that a view shows: the region if it is all one
+// region's, the continent if it is that of more than one of its regions, and the world if it is that of more than one
+// continent or there is none.
+func TestMapReadoutHolder(t *testing.T) {
+	c := check.New(t)
+	s := spec.New("readout", gen.Version)
+	s.World.MeshLevel.World = new(spec.MinWorldMeshLevel)
+	m, err := gen.NewAtlas(s).Node(t.Context(), "c1", nil)
+	c.NoError(err)
+	world := m.Parent
+	mesh := m.Mesh
+	r := newMapReadout(render.NewScene(world, m), nil)
+	// regions returns how many regions have the cells within two steps of a cell, or 0 if any of those is not the land
+	// of a region.
+	regions := func(cell int32) int {
+		found := map[int32]bool{}
+		for _, near := range mesh.Neighbors(cell) {
+			for _, one := range append(mesh.Neighbors(near), near) {
+				if m.Region[one] == gen.None || m.Elevation[one] < 0 {
+					return 0
+				}
+				found[m.Region[one]] = true
+			}
+		}
+		return len(found)
+	}
+	inner, edge := gen.None, gen.None
+	for cell := range mesh.Pos {
+		switch count := regions(int32(cell)); {
+		case count == 1 && inner == gen.None:
+			inner = cell
+		case count > 1 && edge == gen.None && slices.ContainsFunc(mesh.Neighbors(int32(cell)), func(near int32) bool {
+			return m.Region[near] != m.Region[cell]
+		}):
+			edge = cell
+		}
+	}
+	if inner == gen.None || edge == gen.None {
+		t.Fatal("the continent has no cell well within a region, or none beside another region")
+	}
+	// view returns a view of the land around a point, which is as many cells of the continent's map across as given.
+	view := func(p sphere.Vec3, cells float64) *render.View {
+		const size = 240
+		lat, lon := p.LatLon()
+		shown := render.Flat(lon*math.Pi/180, lat*math.Pi/180, size/(cells*sphere.Spacing(mesh.Level)), size, size)
+		return &shown
+	}
+	c.Equal(m.Path.Child(m.Regions[m.Region[inner]].ID), r.holder(view(mesh.Pos[inner], 0.5)))
+	c.Equal(m.Path, r.holder(view(mesh.Pos[edge], 2)))
+	c.Equal(spec.WorldPath, r.holder(view(world.Mesh.Pos[slices.Index(world.Elevation, slices.Min(world.Elevation))], 0.5)))
+	c.True(len(world.Continents) > 1)
+	whole := render.Flat(0, 0, 512/(2*math.Pi), 512, 256)
+	c.Equal(spec.WorldPath, r.holder(&whole))
 }
 
 // TestMapReadoutOfRegion pins that the line that describes a point of a region's map names the town or village there,

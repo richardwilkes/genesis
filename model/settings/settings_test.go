@@ -48,8 +48,6 @@ func TestSaveThenLoad(t *testing.T) {
 	s.MapOverlays = []overlay.Overlay{overlay.Graticule}
 	s.MapStyle = style.Plates
 	s.MapGlobe = true
-	c.True(s.MapNeighbors, "a view does not start out showing its neighbors")
-	s.MapNeighbors = false
 	s.MapCacheGB = 0
 	c.NoError(s.Save(path))
 	c.Equal(s, settings.Load(path))
@@ -67,6 +65,18 @@ func TestMapOverlaysOfNoneIsNotTheDefault(t *testing.T) {
 
 	c.NoError(os.WriteFile(path, []byte(`{"file_type": "settings", "version": 1}`), 0o600))
 	c.Equal(settings.New(), settings.Load(path))
+}
+
+// TestLoadTakesAFileWithASettingThatIsGone verifies that a file which was saved when there was a setting that there no
+// longer is loads, and is not set aside as damaged.
+func TestLoadTakesAFileWithASettingThatIsGone(t *testing.T) {
+	c := check.New(t)
+	path := filepath.Join(t.TempDir(), "prefs.json")
+	data := `{"file_type": "settings", "version": 1, "map_globe": true, "map_neighbors": false}`
+	c.NoError(os.WriteFile(path, []byte(data), 0o600))
+	want := settings.New()
+	want.MapGlobe = true
+	c.Equal(want, settings.Load(path))
 }
 
 // TestLoadFallsBackToDefaults verifies that a file that cannot be loaded yields the defaults and is kept under another

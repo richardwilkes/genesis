@@ -21,6 +21,8 @@ import (
 type FileBackedDockable interface {
 	unison.Dockable
 	unison.TabCloser
+	// Name returns what the content is called, which the dockable's title may add to.
+	Name() string
 	// BackingFilePath returns the path of the file, or an empty string if the content has never been saved.
 	BackingFilePath() string
 	// Save writes the content to its file, first asking where that should be if saveAs is true or the content has never
@@ -76,9 +78,9 @@ func attemptSaveIfModified(d FileBackedDockable) bool {
 	if !d.Modified() {
 		return true
 	}
-	question := i18n.Text("Save changes made to\n%s?", d.Title())
+	question := i18n.Text("Save changes made to\n%s?", d.Name())
 	if d.BackingFilePath() == "" {
-		question = i18n.Text("Save\n%s?", d.Title())
+		question = i18n.Text("Save\n%s?", d.Name())
 	}
 	switch unison.YesNoCancelDialog(question, "") {
 	case unison.ModalResponseDiscard:

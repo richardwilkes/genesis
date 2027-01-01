@@ -440,18 +440,71 @@ func wrapParts(line string, limit float32, width func(text string) float32) []st
 	return append(lines, current)
 }
 
-// childAt returns the path of the node that the point of the unit sphere is in, among those that the node the map is
-// of is made up of: the continents of a world and the regions of a continent. ok is false if it is in none.
-func (r *mapReadout) childAt(p sphere.Vec3) (path spec.Path, ok bool) {
-	switch {
-	case r.m == r.world:
-		if continent := r.continentAt(p); continent != nil {
-			return r.m.Path.Child(continent.ID), true
-		}
-	case len(r.m.Region) != 0:
-		return r.regionAt(p)
+const (
+	// holderSamples is how many points across and down a view are looked at for the land that it shows.
+	holderSamples = 12
+	// scaleSlack is how much smaller than another a scale may be and still be taken to be as large, as a share of it.
+	scaleSlack = 1e-6
+)
+
+// landAt returns the path of the node whose land the point of the unit sphere is on: the region, if the maps say
+// which, and otherwise the continent. ok is false if it is on none.
+func (r *mapReadout) landAt(p sphere.Vec3) (path spec.Path, ok bool) {
+	if path, ok = r.regionAt(p); ok {
+		return path, true
+	}
+	if continent := r.continentAt(p); continent != nil {
+		return r.world.Path.Child(continent.ID), true
 	}
 	return "", false
+}
+
+// nodeAt returns the path of the node that a double-click on the point of the unit sphere opens in a view: the
+// continent whose land the point is on or, if the view already shows that continent as large as fits or larger, the
+// region, if the maps say which. ok is false if the point is on no land.
+func (r *mapReadout) nodeAt(p sphere.Vec3, port *viewport) (path spec.Path, ok bool) {
+	continent := r.continentAt(p)
+	if continent == nil {
+		return "", false
+	}
+	fitted := *port
+	fitted.frameOn(continent.Extent.Center, continent.Extent.Radius)
+	if port.view.Scale >= fitted.view.Scale*(1-scaleSlack) {
+		if path, ok = r.regionAt(p); ok {
+			return path, true
+		}
+	}
+	return r.world.Path.Child(continent.ID), true
+}
+
+// holder returns the path of the smallest node that has all of the land that a view shows, going by the points of a
+// grid across the view: a region, a continent, or the world if it shows the land of more than one continent or none.
+func (r *mapReadout) holder(view *render.View) spec.Path {
+	var held spec.Path
+	found := false
+	for i := range holderSamples {
+		for k := range holderSamples {
+			p, ok := view.Projection.Inverse(view.Plane((float64(i)+0.5)*float64(view.Width)/holderSamples,
+				(float64(k)+0.5)*float64(view.Height)/holderSamples))
+			if !ok {
+				continue
+			}
+			path, ok := r.landAt(p)
+			if !ok {
+				continue
+			}
+			if !found {
+				held, found = path, true
+				continue
+			}
+			for held != path && !strings.HasPrefix(string(path), string(held)+"/") {
+				if held = held.Parent(); held == spec.WorldPath {
+					return held
+				}
+			}
+		}
+	}
+	return held
 }
 
 // regionAt returns the path of the region whose land the point of the unit sphere is on, which the map of the

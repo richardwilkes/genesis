@@ -43,11 +43,11 @@ Asked through the question dialog on 2026-12-31, when Rich said that the tabs of
 
 ## Tasks
 
-- [ ] `ux`: opening a node frames it in the tab in front, from the map and from the navigator.
+- [x] `ux`: opening a node frames it in the tab in front, from the map and from the navigator.
 - [ ] `ux`: another view of a world, if Rich wants it.
-- [ ] `ux`, `model/settings`: `NodeDockable`, the Neighbors box and its setting are removed, and the limit goes by
+- [x] `ux`, `model/settings`: `NodeDockable`, the Neighbors box and its setting are removed, and the limit goes by
       the views in front.
-- [ ] The tests whose subject is gone are deleted.
+- [x] The tests whose subject is gone are deleted.
 - [ ] `plan/README.md` and `plan/design.md`: one map to a world.
 
 ## Done when
@@ -61,4 +61,28 @@ Asked through the question dialog on 2026-12-31, when Rich said that the tabs of
 
 ## Notes and deviations
 
-None yet.
+- The first, third and fourth tasks are one change. Opening a node had no meaning of its own while the node still
+  had a tab to go to.
+- A double-click on the map opens the continent under the mouse. Once the view shows that continent as large as
+  fits, or larger, it opens the region instead, if the continent's map is there to say which. Going by whether the
+  view showed the land of one continent alone would not do: a view that fits one continent often has a corner of
+  another in it.
+- A double-click on the map also selects the node in the navigator, as opening its tab did, so that the inspector
+  has it. Opening a settlement shows its region.
+- The navigator still selects the row of a world when the world's tab comes to the front, unless something in that
+  world is selected. It follows the world, never a node.
+- The title goes by the smallest node that holds all of the land in view, found from a grid of 12 by 12 points across
+  the view. The world's own name, without the place, is what the navigator's row and the question about unsaved
+  changes use. Export Image offers the title.
+- After a change to the spec, the maps of nodes that the change bears on stay and are generated again where they
+  are, one at a time: first those that the view calls for, then the others that it keeps. Phase 33 had the tab of a
+  world let such a map go, which was no loss while the tab of a node kept it. Now that would have the atlas forget
+  what the map was made from, and a region renamed in the inspector would have its continent generated from
+  nothing. The map of a region waits for that of its continent, and is not let go meanwhile.
+- A map that a view keeps without calling for it is the first to go when another that it calls for needs the room,
+  as before. That now holds for the map of a continent that is out of view too, which a tab used to keep whatever
+  the limit was.
+- `MapView.SetFrames` went with the tabs, which alone used it. `mapReadout` still describes a scene whose first map
+  is not the world's, which only its tests make now.
+- The headless tests that need the maps of continents or of a region set the limit to what those maps take, so that
+  no other is generated and no overview is cut behind the test.

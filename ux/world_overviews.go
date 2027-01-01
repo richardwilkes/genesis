@@ -48,11 +48,11 @@ func (d *WorldDockable) overviewsLeft() int {
 }
 
 // askOverview has the world cut the first of the overviews that look last gave the tab's view that it has yet to cut,
-// if it is generating nothing else for a view alone. An overview is cut from the map of its region, which is generated
-// for as long as that takes unless the world keeps it, so room must report that there is room for what that map is
-// taken to need. The one that is wanted first is not passed over for one that there is room for.
+// if it is generating the map of no node. An overview is cut from the map of its region, which is generated for as
+// long as that takes unless the world keeps it, so room must report that there is room for what that map is taken to
+// need. The one that is wanted first is not passed over for one that there is room for.
 func (d *WorldDockable) askOverview(room func(need int64) bool) {
-	if d.generatingBeside() {
+	if d.generatingNode() {
 		return
 	}
 	for _, path := range d.wants {

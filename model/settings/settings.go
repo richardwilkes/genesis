@@ -73,8 +73,6 @@ type Settings struct {
 	MapStyle style.Style `json:"map_style"`
 	// MapGlobe is true if a new view of a map starts out as a globe.
 	MapGlobe bool `json:"map_globe,omitempty"`
-	// MapNeighbors is true if a new view of a continent or a region starts out showing the maps of those beside it.
-	MapNeighbors bool `json:"map_neighbors"`
 	// MapCacheGB is how many gigabytes of disk the generated maps that are kept may take. None are kept if it is 0.
 	MapCacheGB int `json:"map_cache_gb"`
 }
@@ -87,11 +85,10 @@ func DefaultPath() string {
 // New returns the settings used when there is no usable settings file.
 func New() *Settings {
 	return &Settings{
-		Header:       jio.NewHeader(FileType),
-		MapOverlays:  []overlay.Overlay{overlay.Rivers, overlay.Coastline, overlay.Regions, overlay.Roads, overlay.Cities},
-		MapStyle:     style.DefaultStyle,
-		MapNeighbors: true,
-		MapCacheGB:   DefaultMapCacheGB,
+		Header:      jio.NewHeader(FileType),
+		MapOverlays: []overlay.Overlay{overlay.Rivers, overlay.Coastline, overlay.Regions, overlay.Roads, overlay.Cities},
+		MapStyle:    style.DefaultStyle,
+		MapCacheGB:  DefaultMapCacheGB,
 	}
 }
 

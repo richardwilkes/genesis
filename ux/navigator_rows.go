@@ -80,7 +80,7 @@ func (n *navigatorRows) update(worlds []*WorldDockable) []*navigatorRow {
 	}
 	roots := make([]*navigatorRow, 0, len(worlds))
 	for _, world := range worlds {
-		root := row(world, spec.WorldPath, world.Title(), nil)
+		root := row(world, spec.WorldPath, world.Name(), nil)
 		root.tip = world.Tooltip()
 		if m := world.mapView.Map(); m != nil {
 			for i := range m.Continents {

@@ -42,8 +42,9 @@ func overviewWorld(t *testing.T) (s *spec.Spec, region spec.Path) {
 
 // TestOverview pins that the overview of a region has its continent's cities where the region's map has them, a way on
 // from each of the region's cells that a river of the continent's leaves, and a way for each step of a highway of the
-// continent's from one of those cells, and that each way runs from and to where the continent's map has the line, by
-// way of the cells that the region's map has it in, and passes close by all of those.
+// continent's from one of those cells, that each way runs from and to where the continent's map has the line, by way of
+// the cells that the region's map has it in, and passes close by all of those, and that it has what covers each of the
+// region's cells that the two maps have another biome for.
 func TestOverview(t *testing.T) {
 	c := check.New(t)
 	s, path := overviewWorld(t)
@@ -179,12 +180,23 @@ func TestOverview(t *testing.T) {
 	}
 	c.True(stretches > 0, "no highway of the continent's runs through the region")
 	c.Equal(stretches, len(o.Highways))
+
+	var covers []Cover
+	for i, source := range m.Mesh.Source {
+		if continent.Region[source] == own && m.Biome[i] != continent.Biome[source] {
+			covers = append(covers, Cover{Cell: source, Biome: m.Biome[i]})
+		}
+	}
+	slices.SortFunc(covers, func(a, b Cover) int { return int(a.Cell - b.Cell) })
+	c.True(len(covers) > 0, "the region's map has the biome of the continent's at every cell")
+	c.Equal(covers, o.Biomes)
 }
 
 // TestAtlasOverview pins that an atlas lets go of the map that it generated for an overview alone and keeps one that
 // was asked for, gives the same overview again without generating anything, takes from a cache the overview that
 // another atlas cut, and once revised keeps an overview that the change to the spec does not bear on, as one of the
-// continent's map as it then is, and cuts another in place of one whose region the change does bear on.
+// continent's map as it then is, and cuts another in place of one whose region the change does bear on. An overview
+// that it keeps has no hold on a map of its continent that the atlas has let go.
 func TestAtlasOverview(t *testing.T) {
 	c := check.New(t)
 	s, path := overviewWorld(t)
@@ -239,6 +251,7 @@ func TestAtlasOverview(t *testing.T) {
 	c.Equal(first.Cities, read.Cities)
 	c.Equal(first.Rivers, read.Rivers)
 	c.Equal(first.Highways, read.Highways)
+	c.Equal(first.Biomes, read.Biomes)
 	c.Equal(path, read.Path)
 
 	// An atlas that has been asked for the region's map keeps it.
@@ -248,11 +261,14 @@ func TestAtlasOverview(t *testing.T) {
 	c.True(kept > 0)
 	overview(other)
 	c.Equal(kept, other.Size(path), "the region's map was let go though it had been asked for")
+	other.Forget(path.Parent())
+	c.True(other.overviews[path].o.Parent == nil, "an overview holds on to the map of a continent that was forgotten")
 
 	// A name is nothing that an overview goes by, so one given to the continent leaves the overview standing, as one
 	// of the continent's map by that name.
 	s.SetName(path.Parent(), "Renamed")
 	a = a.Revise(s)
+	c.True(a.overviews[path].o.Parent == nil, "an overview holds on to the map of a continent that has another name")
 	c.True(a.ReadyOverview(path) == nil, "the overview is ready before the continent's map is")
 	renamed := overview(a)
 	c.Equal(0, len(of(string(path))), "%v ran for an overview that a name does not bear on", ran)

@@ -92,6 +92,7 @@ func (w *mapWriter) overview(o *Overview) {
 	w.value(reflect.ValueOf(o.Cities))
 	w.value(reflect.ValueOf(o.Rivers))
 	w.value(reflect.ValueOf(o.Highways))
+	w.value(reflect.ValueOf(o.Biomes))
 }
 
 // shared writes a field of a map, or only that it is what the map of the tier before has, if that is so of a slice
@@ -276,6 +277,7 @@ func (r *mapReader) overview(o *Overview) {
 	r.value(reflect.ValueOf(&o.Cities).Elem())
 	r.value(reflect.ValueOf(&o.Rivers).Elem())
 	r.value(reflect.ValueOf(&o.Highways).Elem())
+	r.value(reflect.ValueOf(&o.Biomes).Elem())
 }
 
 func (r *mapReader) shared(v, was reflect.Value) {

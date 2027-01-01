@@ -302,6 +302,10 @@ func (a *Atlas) Revise(s *spec.Spec) *Atlas {
 	}
 	for path, one := range a.overviews {
 		if agrees(one.told, revised.spec) {
+			// A map of its continent that no longer serves is one that the overview must not keep.
+			if !serving[one.o.Parent] {
+				one = one.bare()
+			}
 			revised.overviews[path] = one
 		}
 	}
@@ -651,7 +655,7 @@ func (a *Atlas) generate(ctx context.Context, one *making, stages []Stage, at ti
 
 // Forget lets go of the map of the node at path and of those of the nodes below it, so that each is generated afresh
 // the next time it is asked for. Whoever is waiting for one that is being generated still gets it. The overviews of
-// regions are kept.
+// regions are kept, less any hold on the map of a continent that is let go.
 func (a *Atlas) Forget(path spec.Path) {
 	a.lock.Lock()
 	defer a.lock.Unlock()
@@ -663,6 +667,11 @@ func (a *Atlas) Forget(path spec.Path) {
 				node.releaseAll()
 			}
 			delete(a.nodes, one)
+		}
+	}
+	for one, held := range a.overviews {
+		if path == spec.WorldPath || one.Parent() == path {
+			a.overviews[one] = held.bare()
 		}
 	}
 }

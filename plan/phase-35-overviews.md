@@ -91,14 +91,17 @@ Asked through the question dialog once there are times to show.
 
 ## Notes and deviations
 
-- An overview holds no layers. The approach took a region's map to differ from its continent's at the continent's
-  cells, in its water and its biomes. It does not: at those cells a region's map has the continent's heights,
-  temperatures, rain, flow and lakes to the last bit, since its water is pinned to the continent's, and its biomes
-  differ at none to 0.2% of them. That was counted over the cells of three regions of "demo", the largest, the
-  smallest and one between. What shifts when a region's map takes over is then only what lies between those cells:
-  where a city stands, and the way that a river or a highway takes from one cell to the next. So an overview is the
-  sites of the region's cities and those ways, and a picture has them drawn over the continent's own map. It is not
-  a patch of the continent's mesh, and a scene has no more maps for it.
+- An overview holds no layers, only the biomes that differ. The approach took a region's map to differ from its
+  continent's at the continent's cells, in its water and its biomes. It all but does not. Counted over the 3,177,067
+  cells that the 189 regions of "demo" own, a region's map has another height at 2 of them, another temperature at
+  the same 2, another flow at 45, a lake at the very cells where the continent's has one, and another biome at
+  17,980, which is 0.57% of them and 3.9% in the region with the most. Nearly all of those are a wetland in the one
+  map and a forest in the other, since a region's map finds its wetlands from its own water. They show: a patch of
+  wetland some cells across comes or goes when the region's map takes over. What shifts then is that, and what lies
+  between the cells: where a city stands, and the way that a river or a highway takes from one cell to the next. So
+  an overview is the sites of the region's cities, those ways, and what covers each of the region's cells that its
+  map has another biome for, and a picture has them drawn over the continent's own map. It is not a patch of the
+  continent's mesh, and a scene has no more maps for it.
 - A way is the points of the cells that the region's map has the line in, less those that the line through the
   rest passes within a sixteenth of the distance between the continent's cells of. A river's way runs on from one
   of the continent's cells to the next, since a region's map keeps the way on from every such cell. A highway's
@@ -115,6 +118,10 @@ Asked through the question dialog once there are times to show.
   map.
 - The region's map that an atlas generates for an overview alone is let go as soon as the overview is cut. One
   that was asked for through `Atlas.Node` is kept until it is forgotten.
+- An atlas keeps an overview whatever becomes of the maps, and an overview has the map of its continent. So one
+  that the atlas keeps lets go of that map when the atlas forgets the continent, or is revised to a spec that gives
+  the continent another map, and is given the map that there then is when it is next asked for. The map of a
+  continent would otherwise stay for as long as the overview of one of its regions did.
 - `render.NewSceneOver` makes a scene with overviews. One is left out unless it is of a continent's map that the
   scene has and of a region that the scene has no map of.
 - A river needs no rule for who draws it. The maps of regions that meet have a river of the continent's take the

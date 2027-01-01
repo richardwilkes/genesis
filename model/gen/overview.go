@@ -13,6 +13,7 @@ import (
 	"context"
 	"slices"
 
+	"github.com/richardwilkes/genesis/model/enums/biome"
 	"github.com/richardwilkes/genesis/model/enums/level"
 	"github.com/richardwilkes/genesis/model/spec"
 	"github.com/richardwilkes/genesis/model/sphere"
@@ -25,11 +26,11 @@ import (
 const overviewSlack = 1.0 / 16
 
 // Overview is what a region's finished map has otherwise than its continent's map does of what a view from far out
-// shows: where the continent's cities stand, and the ways that the continent's rivers and highways take between the
-// continent's cells. At those cells a region's map has the heights, the climate and the water of its continent's. So a
-// picture of the continent's map that has the cities and the lines of an overview where the overview has them shows
-// them where a picture of the region's map does, and nothing moves when the one map takes over from the other. An
-// overview is small. Treat one obtained from an Atlas as read-only.
+// shows: where the continent's cities stand, the ways that the continent's rivers and highways take between the
+// continent's cells, and what covers those few of the cells that it has another biome for. At those cells a region's
+// map has the heights, the climate and the water of its continent's. So a picture of the continent's map that has what
+// an overview has, where the overview has it, shows it where a picture of the region's map does, and nothing moves
+// when the one map takes over from the other. An overview is small. Treat one obtained from an Atlas as read-only.
 type Overview struct {
 	// Parent is the continent's map, which the region's map was refined from. The cells, the cities, the rivers and
 	// the roads that the overview speaks of are that map's.
@@ -45,6 +46,17 @@ type Overview struct {
 	// Highways holds the ways of the continent's highways that start at one of the region's own cells, in the order
 	// of the highways and then along each.
 	Highways []Stretch
+	// Biomes holds what covers each of the region's own cells that the region's map has another biome for than the
+	// continent's does, in the order of the cells.
+	Biomes []Cover
+}
+
+// Cover is what a region's map has cover one of its continent's cells.
+type Cover struct {
+	// Cell is the cell of the continent's map.
+	Cell int32
+	// Biome is what the region's map has there.
+	Biome biome.Biome
 }
 
 // Site is where a region's map has one of its continent's cities.
@@ -183,6 +195,13 @@ func cut(m *Map) *Overview {
 		}
 		return int(a.From - b.From)
 	})
+
+	for i, source := range mesh.Source {
+		if parent.Region[source] == own && m.Biome[i] != parent.Biome[source] {
+			o.Biomes = append(o.Biomes, Cover{Cell: source, Biome: m.Biome[i]})
+		}
+	}
+	slices.SortFunc(o.Biomes, func(a, b Cover) int { return int(a.Cell - b.Cell) })
 	return o
 }
 
@@ -236,6 +255,17 @@ type overview struct {
 	// spec, which the atlas's spec says too.
 	key  string
 	told []told
+}
+
+// bare returns the overview as one that keeps no map of its continent from being let go. standing gives it the map
+// that it is then an overview of.
+func (o *overview) bare() *overview {
+	if o.o.Parent == nil {
+		return o
+	}
+	loose := *o.o
+	loose.Parent = nil
+	return &overview{o: &loose, key: o.key, told: o.told}
 }
 
 // agrees returns whether a spec says everything in a list of what stages were told.

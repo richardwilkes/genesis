@@ -188,6 +188,17 @@ an `id` of `p` and a number, a `lat` and `lon`, and optionally a `name`, a `type
   answers it records. It holds a layer as the bytes that hold it in memory, and only says so where a tier shares a
   layer with the one before. The files that were used the longest ago are deleted once all of them take more than
   the cache's limit.
+- `Atlas.Overview(ctx, path)` gives the overview of a region: what the region's finished map has otherwise than its
+  continent's map does of what a view from far out shows. That is where the continent's cities stand, the way that each
+  of the continent's rivers and highways takes from one of the continent's cells to the next, less the points that the
+  line through the rest passes within a sixteenth of the distance between those cells of, and what covers the few cells
+  that the region's map has another biome for. At the continent's cells a region's map has the heights, the climate and
+  the water of the continent's, so an overview holds no layers. It is cut from the region's map as the places tier
+  leaves it, which is generated if need be and let go again unless it was asked for through `Atlas.Node`, and it holds
+  no names. An atlas keeps every overview that it has cut, 25 MB for the 189 of "demo", and its cache has each as a
+  file, kept under what the region's map was made from and named for what its stages were told. A revised atlas keeps
+  the overviews that the change does not bear on, each without the map of its continent if that is another now, and
+  `Atlas.ReadyOverview` gives the one that stands without generating anything.
 
 ## World stages (phase 2)
 
@@ -338,6 +349,15 @@ backlog.
   through outside both regions or beside the border of either, so a map has its stretch as far as the first of those
   cells that another map is nearer to, where that map's stretch takes the highway up. From such a cell that no map has
   the whole of, the way on is drawn from the map that is nearest to the next.
+- A scene may be given overviews, by `render.NewSceneOver`. It takes each that is of a continent's map which it has and
+  of a region which it has no map of. Over such a region the continent's map is drawn with the region's cities where the
+  overview has them, with the steps of its rivers and highways that leave the region's cells along the overview's ways,
+  and, in the Biome style, with its cells covered as the overview has them. The map of a region beside it gives a
+  highway up at the first cell of the region with the overview, as it does to the map of a region that is nearer. So
+  what a view from far out shows of a region is where the region's own map has it, and nothing moves when that map takes
+  over: it adds the land between the continent's cells, the towns, the villages, the roads and the lesser rivers.
+  `render.OverviewCalls` says which overviews a view calls for: that of every region of each continent that it shows any
+  of, the nearest to its middle first.
 - A pixel that is in the same triangle of the parent's cells as the one before it is looked for in that triangle's
   map alone. A map's coastline is worked out once and kept with it, as chains of steps from triangle to triangle. Of
   the coastline, the rivers and the roads, what is sure to miss the image is left out, and the steps that follow one
@@ -375,8 +395,13 @@ There is no second binary. As GCS does for `-convert` and `-sync`, `model/render
 
 ```
 genesis -render out.png [-seed text | file.genesis] [-node c2] [-style biome]
-        [-overlays rivers,coastline,regions,roads,cities] [-size 2048] [-stats]
+        [-overlays rivers,coastline,regions,roads,cities] [-size 2048] [-stats] [-refined]
 ```
+
+A picture is drawn from the node's own map and those above it. With `-refined` it is drawn as the tab of a world draws
+it: from the maps of the continents that the picture shows any of as well, by the overviews of the regions that it
+shows any of, all of which are generated first. That takes three and a half minutes for the whole of "demo", against a
+second and a half without. Either way, what is drawn depends on neither the cache nor the memory that the machine has.
 
 ## App
 
@@ -436,6 +461,16 @@ One workspace window, as in `../gcs/ux/workspace.go`: a navigator, a document do
   continent's, and a region's until those cells are half as far apart or the region is half of the view's width out of
   view, so that a view moved a little way and back has no map made again. The row under the map says while any is on its
   way, with a bar and no button to cancel.
+- The world's tab draws the maps of continents by the overviews of their regions. Once the maps that its view calls for
+  are there, the world's document has the overview of every region of each continent in view cut, one at a time and the
+  nearest to the middle of the view first, or read from the cache. A region's map is generated for that and let go
+  again, so an overview is cut only while there is room for that map under the limit below, and nothing is let go to
+  make the room. A region shifts once as its overview arrives, and the row under the map says how many are to come, with
+  a bar and no button. For "demo" that is three and a half minutes the first time a world is opened and a tenth of a
+  second from the cache after that. A picture that lacks an overview which has come since is shown until the next is
+  drawn, so the map goes on being drawn while they arrive. The tabs of a world's continents and regions draw by the
+  overviews that the world has, and a city that is selected is ringed where its overview has it. A change to the spec
+  lets go the overviews that it bears on, which are cut again.
 - A region's map can take most of a gigabyte, so the maps of the regions of every open world may take no more than half
   of the machine's memory between them, or 2 GB if that is more. A region whose tab is in front of the others it is
   stacked with is always kept. While the limit is exceeded, the others are let go, starting with the one whose tab was
@@ -501,7 +536,11 @@ Each test pins a stated guarantee:
   an atlas revised for an edit runs only the stages the edit bears on and has the maps that a new atlas generates; a
   stage that is running when an atlas is revised goes on if the edit does not bear on it; going back to the spec before
   the last change generates nothing; an atlas counts once the memory that a node's maps share; maps taken from a cache
-  are those that are generated, and only what a change to the spec bears on is generated again.
+  are those that are generated, and only what a change to the spec bears on is generated again; the overview of a region
+  has its cities where the region's map has them, a way for each step of a river or of a highway of the continent's that
+  leaves one of the region's cells, by way of the cells that the region's map has the line in, and what covers each cell
+  that the region's map has another biome for; an overview read from the cache is the one that was cut, and a revised
+  atlas keeps one that the change does not bear on.
 - `render`: projection forward then inverse returns the input; a view of the flat map shows each point of the sphere
   once, the right way round, wherever it may be moved and however far it is from the equirectangular to Lambert's, is
   the one or the other to the pixel at either end, and does not jump as it is zoomed; north at the middle of a globe
@@ -513,7 +552,10 @@ Each test pins a stated guarantee:
   and for a region's only once it shows the cells of the continent's map 3 points apart, the nearest to its middle
   first, and keeps a region's until those are half as far apart or the region is half of its width out of view; a view
   marks towns and villages, and draws roads and tracks, only from the scale for each in, and a picture has a kind of
-  place or of road only where its view marks that kind.
+  place or of road only where its view marks that kind; a scene with the overview of a region marks the region's cities
+  where a scene with its map does, draws the continent's rivers and highways there along the ways that the region's map
+  has them take, and covers a cell as the overview has it; a view calls for the overview of every region of each
+  continent that it shows any of, the nearest first.
 
 Model behavior is tested in `model`. `ux` tests start a headless workspace through `ux/uxtest` only where the behavior
 needs the real UI, and never call `t.Parallel`.

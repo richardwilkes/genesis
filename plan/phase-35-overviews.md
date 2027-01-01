@@ -1,6 +1,6 @@
 # Phase 35: a far view cut from the regions' maps
 
-Status: in progress
+Status: done
 
 Goal: once the map of a region has been generated, what a view shows of that region from far out is cut from that
 map, so that zooming in adds to the picture and moves nothing in it.
@@ -71,9 +71,9 @@ Asked through the question dialog on 2026-12-31, with the times below.
 - [x] `ux`: the overviews of the regions in view are asked for, the row under the map tells of them, and the
       readout reads them.
 - [x] `model/render`: the option of `-render`.
-- [ ] Figures for "demo": the time to cut every overview afresh and to read them all from the cache, what they take
+- [x] Figures for "demo": the time to cut every overview afresh and to read them all from the cache, what they take
       in memory and on disk, and the time of a picture of the whole world and of a continent with them.
-- [ ] `plan/design.md`: "Pipeline and atlas", "Rendering", "App" and "Command line".
+- [x] `plan/design.md`: "Pipeline and atlas", "Rendering", "App" and "Command line".
 
 ## Done when
 
@@ -88,6 +88,59 @@ Asked through the question dialog on 2026-12-31, with the times below.
   nothing that moves with them.
 - A picture of the whole world with every overview takes no more than twice what it takes without. If it takes
   more, a coarser cut at the world's cells is drawn from far out.
+
+## What was measured
+
+All of the world "demo", on Rich's machine, by tests that were not kept. It has 4 continents and 189 regions.
+
+| What                                                           | Figure                     |
+| -------------------------------------------------------------- | -------------------------- |
+| Every overview cut afresh, the regions' maps generated for it  | 3 min 33 s                 |
+| One overview cut afresh                                        | 0.04 s to 3.3 s            |
+| Every overview cut from regions' maps that the cache has       | 7.8 s                      |
+| Every overview read from the cache                             | 0.07 s                     |
+| The overviews in memory                                        | 25 MB                      |
+| The overviews on disk, 189 files                               | 23.5 MB                    |
+| What they hold: sites of cities                                | 385                        |
+| Ways of rivers                                                 | 157,447, of 750,066 points |
+| Ways of highways                                               | 5,046, of 134,608 points   |
+| Cells with another biome                                       | 17,980                     |
+| A scene, its finder and its places made again with an overview | 0.1 ms                     |
+| `-render` of the world, 4,096 pixels wide                      | 1.6 s                      |
+| The same with `-refined`                                       | 3 min 30 s                 |
+
+A picture of 2,200 by 1,400 pixels, two to a point, with the coastline, the rivers, the borders, the roads and the
+cities, from the maps of the four continents:
+
+| View                                | Without overviews | With all 189 |
+| ----------------------------------- | ----------------- | ------------ |
+| The whole world                     | 118 ms            | 129 ms       |
+| The first continent                 | 121 ms            | 132 ms       |
+| About Vibosu, at 5 km to a point    | 60 ms             | 86 ms        |
+| About Vibosu, at 2.6 km to a point  | 53 ms             | 75 ms        |
+
+- A picture of the whole world with every overview takes 1.1 times what it takes without, so no coarser cut is
+  needed from far out.
+- What moves when the maps of the regions take over was counted in the view about Vibosu at 2.6 km to a point, just
+  before they do, by drawing one overlay at a time from the continent's map and from the maps of the eleven regions
+  that the view calls for just after. Of the pixels that the overlay colors in the first, the share that are
+  within a point of one that it colors in the second:
+
+  | Overlay  | The continent's map alone | With the overviews |
+  | -------- | ------------------------- | ------------------ |
+  | Rivers   | 99.8%                     | 100.0%             |
+  | Roads    | 87.0%                     | 100.0%             |
+  | Cities   | 89.3%                     | 100.0%             |
+
+- Of the 157,473 steps of the continents' rivers that leave a cell of a region, 26 have no way in the region's
+  overview. Each is where a river leaves a lake: the region's map has the lake drain from a cell of its own, and no
+  river at the cell that the continent's map has it leave from. Of the 63,682 steps of highways, 2 have none. Those
+  are drawn as the continent's map has them, and so still shift by less than a cell.
+- With the land colored by biome and no overlay, 3.0% of the pixels of that view change by more than a sixth of
+  the range of a color when the regions' maps take over, and 2.3% with the overviews. The rest is the land between
+  the continent's cells, which a region's map has and no overview does.
+- A region's map has highways of its own, which are not the continent's: the busiest of the roads between its
+  places. Those come in with the region's map, as its towns and its roads do.
 
 ## Notes and deviations
 
@@ -154,3 +207,26 @@ Asked through the question dialog on 2026-12-31, with the times below.
   own, as the tab of a world does, since a picture of the world from the world's map alone has nothing that an
   overview bears on. It cuts the overviews of the regions that the picture shows any of, and no others. Its report
   counts all of that as generated, and lists the stages of the node's own map alone.
+
+## Verification
+
+- `./build.sh -a` passes.
+- With any one of these put in, a test fails. In `model/gen`: a way thinned with eight times the slack; ways for the
+  rivers or the highways of any region and not the region's own; a way that ends at any cell; no biome cut, or none read
+  from the cache; the region's map kept once the overview is cut, or let go though it was asked for; a revised atlas
+  that carries no overview, or every one; a cache that is not read; an overview that holds on to the map of a continent
+  which was forgotten or renamed. In `model/render`: a river drawn without its course, or a highway without its stretch;
+  a highway that the map of the region beside does not give up; a city at the continent's cell; an overview taken along
+  with the map of its region; a style or a readout that goes by the continent's biome; overviews called for of a
+  continent that is out of view, or in another order than by nearness; `-refined` ignored. In `ux`: an overview cut with
+  no room for its region's map, or while a map that the view calls for is on its way; a row that says nothing of them; a
+  view that is not given them; a city ringed at the continent's cell; a picture thrown away for lacking an overview that
+  came while it was drawn.
+- Nothing pins that the overviews of a continent are brought up to date in one step when its map is replaced, or that
+  they are let go with the continent's map. With either taken out they are cut again, which a test cannot tell from
+  their having stayed.
+- The test of the tab cuts the overviews of a world with little land and coarse regions, 32 of them. With the 189 of the
+  usual test world it took longer under the race detector than a headless session waits for the application to go quiet.
+- The pictures that Rich was shown were drawn off screen from "demo": one stretch about Vibosu at 5, 3.5, 2.6, 2.4 and
+  1.7 km to a point, each from the continent's map alone, from that with the overviews, and from the maps of the
+  regions.

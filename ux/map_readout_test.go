@@ -177,12 +177,13 @@ func TestLongestReadoutNeedsTheMostLines(t *testing.T) {
 }
 
 // TestMapReadoutOfContinent pins what the line that describes a point of a continent's map names beyond what one of
-// the world's does.
+// the world's does, and that it gives a cell the biome that the overview of its region has for it.
 func TestMapReadoutOfContinent(t *testing.T) {
 	c := check.New(t)
 	s := spec.New("readout", gen.Version)
 	s.World.MeshLevel.World = new(spec.MinWorldMeshLevel)
-	m, err := gen.NewAtlas(s).Node(t.Context(), "c1", nil)
+	atlas := gen.NewAtlas(s)
+	m, err := atlas.Node(t.Context(), "c1", nil)
 	c.NoError(err)
 	world := m.Parent
 	mesh := m.Mesh
@@ -228,6 +229,25 @@ func TestMapReadoutOfContinent(t *testing.T) {
 		c.Equal([]string{riverText(world.Rivers[river.Parent].Name), other}, parts(mesh.Pos[source], 0))
 	}
 	c.True(foreign > 0, "the map shows no river of another continent that the world's map has")
+
+	// A cell that the map of its region has another biome for is described by that one, given the region's overview.
+	var o *gen.Overview
+	for i := range m.Regions {
+		o, err = atlas.Overview(t.Context(), m.Path.Child(m.Regions[i].ID), nil)
+		c.NoError(err)
+		if len(o.Biomes) != 0 {
+			break
+		}
+	}
+	if len(o.Biomes) == 0 {
+		t.Fatal("the map of every region has the biomes of the continent's")
+	}
+	cover := o.Biomes[0]
+	covered := func(r *mapReadout) string {
+		return strings.Split(r.text(mesh.Pos[cover.Cell], 0), readoutSeparator)[4]
+	}
+	c.Equal(m.Biome[cover.Cell].String(), covered(r))
+	c.Equal(cover.Biome.String(), covered(newMapReadout(render.NewSceneOver([]*gen.Overview{o}, m), nil)))
 }
 
 // TestMapReadoutOfRegion pins that the line that describes a point of a region's map names the town or village there,

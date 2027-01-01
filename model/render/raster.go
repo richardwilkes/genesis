@@ -45,7 +45,7 @@ func Raster(s *Scene, look style.Style, view *View) *image.RGBA {
 	s = s.drawnFrom(look)
 	shades := make([]shader, len(s.maps))
 	for i, one := range s.maps {
-		shades[i] = shaders[look.EnsureValid()].shade(one)
+		shades[i] = shaders[look.EnsureValid()].shade(one, s.fars[i])
 	}
 	rows := func(start, end int) {
 		find := newFinder(s)
@@ -75,19 +75,27 @@ func Raster(s *Scene, look style.Style, view *View) *image.RGBA {
 
 // styling is how a style is drawn.
 type styling struct {
-	// shade makes the shader for a map.
-	shade func(m *gen.Map) shader
+	// shade makes the shader for a map, given what the overviews of a scene have of its regions, which may be nil.
+	shade func(m *gen.Map, over *far) shader
 	// holds reports whether a map has the layers the style draws.
 	holds func(m *gen.Map) bool
 }
 
 // shaders holds how each style is drawn.
 var shaders = map[style.Style]styling{
-	style.Biome:         {shade: biomeShader, holds: func(m *gen.Map) bool { return m.Biome != nil }},
-	style.Elevation:     {shade: elevationShader, holds: func(m *gen.Map) bool { return m.Elevation != nil }},
-	style.Temperature:   {shade: temperatureShader, holds: func(m *gen.Map) bool { return m.MeanTemperature != nil }},
-	style.Precipitation: {shade: precipitationShader, holds: func(m *gen.Map) bool { return m.AnnualPrecipitation != nil }},
-	style.Plates:        {shade: platesShader, holds: func(m *gen.Map) bool { return m.Plate != nil }},
+	style.Biome:       {shade: biomeShader, holds: func(m *gen.Map) bool { return m.Biome != nil }},
+	style.Elevation:   {shade: alone(elevationShader), holds: func(m *gen.Map) bool { return m.Elevation != nil }},
+	style.Temperature: {shade: alone(temperatureShader), holds: func(m *gen.Map) bool { return m.MeanTemperature != nil }},
+	style.Precipitation: {
+		shade: alone(precipitationShader),
+		holds: func(m *gen.Map) bool { return m.AnnualPrecipitation != nil },
+	},
+	style.Plates: {shade: alone(platesShader), holds: func(m *gen.Map) bool { return m.Plate != nil }},
+}
+
+// alone makes what shades a map in a style that draws nothing of an overview.
+func alone(shade func(m *gen.Map) shader) func(m *gen.Map, over *far) shader {
+	return func(m *gen.Map, _ *far) shader { return shade(m) }
 }
 
 // drawnFrom returns the map that a picture of m in a style is drawn from: m itself, or the nearest map above it that

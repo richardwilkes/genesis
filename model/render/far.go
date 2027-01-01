@@ -13,13 +13,14 @@ import (
 	"slices"
 	"sync"
 
+	"github.com/richardwilkes/genesis/model/enums/biome"
 	"github.com/richardwilkes/genesis/model/gen"
 	"github.com/richardwilkes/genesis/model/sphere"
 )
 
 // far is what the overviews of a scene have of the regions of one continent's map. Where a region has one, its
-// cities, and the rivers and the highways that leave its cells, are drawn as the overview has them and not as the
-// continent's map does. Its methods take a nil far as one with no overview.
+// cities, the rivers and the highways that leave its cells, and the biomes of those cells are drawn as the overview
+// has them and not as the continent's map does. Its methods take a nil far as one with no overview.
 type far struct {
 	m *gen.Map
 	// by holds the overview of each of the map's regions, or nil.
@@ -27,6 +28,9 @@ type far struct {
 	// lines holds what river has returned for each of the map's rivers, once it has been asked for.
 	lines []*farLine
 	once  []sync.Once
+	// covers holds what biomes has returned, once it has been asked for.
+	covers  []biome.Biome
+	covered sync.Once
 }
 
 // farLine is one of a continent's rivers as the overviews have it.
@@ -63,6 +67,28 @@ func (f *far) of(cell int32) *gen.Overview {
 // owns reports whether a cell of the continent's map is one of a region that has an overview.
 func (f *far) owns(cell int32) bool {
 	return f.of(cell) != nil
+}
+
+// biomes returns what covers each cell of the continent's map, which is what an overview has for a cell where it has
+// other than the map does.
+func (f *far) biomes() []biome.Biome {
+	f.covered.Do(func() {
+		f.covers = f.m.Biome
+		cloned := false
+		for _, o := range f.by {
+			if o == nil || len(o.Biomes) == 0 || len(f.m.Biome) == 0 {
+				continue
+			}
+			if !cloned {
+				f.covers = slices.Clone(f.m.Biome)
+				cloned = true
+			}
+			for _, one := range o.Biomes {
+				f.covers[one.Cell] = one.Biome
+			}
+		}
+	})
+	return f.covers
 }
 
 // site returns where the overviews have the city at an index in the continent's Cities stand. ok is false if none

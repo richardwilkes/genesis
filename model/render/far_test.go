@@ -11,6 +11,7 @@ package render_test
 
 import (
 	"image"
+	"image/color"
 	"slices"
 	"testing"
 
@@ -27,8 +28,9 @@ import (
 // TestSceneWithOverview pins that a scene with the overview of a region marks the region's cities where a scene with
 // the region's map does, and draws the rivers and the highways of the continent's there along the ways that the
 // region's map has them take, that the map of the region beside it gives up a highway at the first cell of the region
-// with the overview, from where the overview's way is drawn though that map reaches further, and that an overview of
-// a region whose map the scene has is left out.
+// with the overview, from where the overview's way is drawn though that map reaches further, that a cell which the
+// overview has another biome for is drawn as that, and that an overview of a region whose map the scene has is left
+// out.
 func TestSceneWithOverview(t *testing.T) {
 	c := check.New(t)
 	s := spec.New("render", gen.Version)
@@ -196,4 +198,20 @@ func TestSceneWithOverview(t *testing.T) {
 	at = int(py)*view.Width + int(px)
 	c.True(!slices.Equal(draw(both, render.NewOverlays(overlay.Roads)).Pix[4*at:4*at+4], draw(both, 0).Pix[4*at:4*at+4]),
 		"the highway is not drawn where the map of the region beside reaches")
+
+	// A cell that the region's map has another biome for is covered by that one, in the picture too.
+	if len(o.Biomes) == 0 {
+		t.Fatal("the region's map has the biome of the continent's at every cell")
+	}
+	cover := o.Biomes[0]
+	alone := render.NewScene(continent)
+	c.Equal(cover.Biome, over.Biome(continent, cover.Cell))
+	c.Equal(continent.Biome[cover.Cell], alone.Biome(continent, cover.Cell))
+	x, y, ok = view.Projection.Forward(continent.Mesh.Pos[cover.Cell])
+	c.True(ok)
+	px, py = view.Pixel(x, y)
+	colored := func(scene *render.Scene) color.RGBA {
+		return render.Raster(scene, style.Biome, &view).RGBAAt(int(px), int(py))
+	}
+	c.True(colored(over) != colored(alone), "the cell is drawn as the continent's map has it")
 }

@@ -13,6 +13,7 @@ import (
 	"slices"
 	"sync"
 
+	"github.com/richardwilkes/genesis/model/enums/biome"
 	"github.com/richardwilkes/genesis/model/enums/style"
 	"github.com/richardwilkes/genesis/model/gen"
 	"github.com/richardwilkes/genesis/model/spec"
@@ -67,8 +68,8 @@ func NewScene(first *gen.Map, rest ...*gen.Map) *Scene {
 	return NewSceneOver(nil, first, rest...)
 }
 
-// NewSceneOver returns the scene of the given maps, as NewScene does, which has the cities, the rivers and the
-// highways of each region that it has an overview of where the overview has them, and not where the map of the
+// NewSceneOver returns the scene of the given maps, as NewScene does, which has the cities, the rivers, the highways
+// and the biomes of each region that it has an overview of as the overview has them, and not as the map of the
 // region's continent does. An overview is left out unless it is of a continent's map that is in the scene and of a
 // region that the scene has no map of.
 func NewSceneOver(overviews []*gen.Overview, first *gen.Map, rest ...*gen.Map) *Scene {
@@ -175,6 +176,15 @@ func NewSceneOver(overviews []*gen.Overview, first *gen.Map, rest ...*gen.Map) *
 // Treat it as read-only.
 func (s *Scene) Overviews() []*gen.Overview {
 	return s.overviews
+}
+
+// Biome returns what covers a cell of one of the scene's maps as the scene draws it, which is what the overview of
+// the cell's region has, if the scene has one that has other than the map does there.
+func (s *Scene) Biome(m *gen.Map, cell int32) biome.Biome {
+	if i := slices.Index(s.maps, m); i >= 0 && s.fars[i] != nil {
+		return s.fars[i].biomes()[cell]
+	}
+	return m.Biome[cell]
 }
 
 // farAbove returns what the scene's overviews have of the regions of the map that the one at an index was refined

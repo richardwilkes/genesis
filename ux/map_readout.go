@@ -36,6 +36,7 @@ type mapReadout struct {
 	m      *gen.Map
 	beside []*gen.Map
 	all    []*gen.Map
+	scene  *render.Scene
 	find   *render.Finder
 	// above finds the points of a region's map in the maps above it, which say whose land they are on, for each
 	// continent's map that such a point has been looked for in.
@@ -75,6 +76,7 @@ func newMapReadout(scene *render.Scene, before *mapReadout) *mapReadout {
 	r := &mapReadout{
 		m:      m,
 		beside: beside,
+		scene:  scene,
 		find:   render.NewFinder(scene),
 		above:  make(map[*gen.Map]*render.Finder),
 		places: render.Places(scene),
@@ -166,7 +168,7 @@ func (r *mapReadout) text(p sphere.Vec3, reach float64) string {
 		}
 	case cell >= 0:
 		land = cells[cell]
-		kind = m.Biome[land]
+		kind = r.scene.Biome(m, land)
 		if river, exists := r.river(m, land); exists && !sea {
 			if name := riverName(m, &m.Rivers[river]); name != "" {
 				names = append(names, riverText(name))

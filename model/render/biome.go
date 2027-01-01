@@ -37,10 +37,15 @@ var biomeColors = map[biome.Biome]color.RGBA{
 }
 
 // biomeShader colors the land by its biome, shaded by its relief, and the sea by its depth, with the ice that covers
-// it. Between cells of different biomes the colors blend, so that the map does not show the shape of the cells.
-func biomeShader(m *gen.Map) shader {
+// it. Between cells of different biomes the colors blend, so that the map does not show the shape of the cells. A
+// cell has the biome that the overviews have for it, if over is not nil.
+func biomeShader(m *gen.Map, over *far) shader {
 	light := hillshade(m)
 	lakes := lakeCover(m)
+	kinds := m.Biome
+	if over != nil {
+		kinds = over.biomes()
+	}
 	return func(s *sample) color.RGBA {
 		height := s.value(m.Elevation)
 		sea := height < 0
@@ -50,7 +55,7 @@ func biomeShader(m *gen.Map) shader {
 		// Only the cells on the same side of the coast as the point have a say in its color.
 		var r, g, b, total float64
 		for i, cell := range s.cells {
-			kind := m.Biome[cell]
+			kind := kinds[cell]
 			if (m.Elevation[cell] < 0) != sea || kind == biome.Lake {
 				continue
 			}

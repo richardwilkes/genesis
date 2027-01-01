@@ -124,6 +124,8 @@ Asked through the question dialog once there are times to show.
   continent would otherwise stay for as long as the overview of one of its regions did.
 - `render.NewSceneOver` makes a scene with overviews. One is left out unless it is of a continent's map that the
   scene has and of a region that the scene has no map of.
+- The Biome style draws a cell of a continent's map by the biome that an overview has for it, and `Scene.Biome`
+  gives the readout the same. The other styles draw nothing of an overview.
 - A river needs no rule for who draws it. The maps of regions that meet have a river of the continent's take the
   same way where they overlap, so a step of it is the same line whether it is drawn from the continent's map by
   the overview's way or from the map of a region that reaches there.

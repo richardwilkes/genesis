@@ -1,6 +1,6 @@
 # Phase 33: cities, then towns, then villages as a map is zoomed in
 
-Status: in progress
+Status: done
 
 Goal: what a map marks goes by how far it is zoomed in: cities from far out, then towns, then villages, and
 highways, then roads, then tracks, on every tab and whichever maps it has.
@@ -91,3 +91,13 @@ the borders of regions and without:
   a world of any size. On "demo" that is 2.5 km to a point.
 - The tab of a region marks by its scale as every tab does, so one that frames a large region has no villages
   until it is zoomed in. The pictures of `-render` go by the same rule.
+
+## Verification
+
+- `./build.sh -a` passes.
+- With any one of these put in, a test fails: a picture that marks a kind of place, or draws a kind of road, whatever
+  its view marks; a scale for towns or for villages that is off by 1%; all of a region's map marked only from the
+  scale for villages in; towns marked before a view calls for the maps of regions; a map view that names a place, or
+  offers a kind, that its view does not mark; and a map view that goes by pixels and not by points.
+- The pictures that Rich chose from were drawn off screen from "demo" with the maps that the tab of a world would
+  hold at each scale.

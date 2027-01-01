@@ -45,7 +45,7 @@ checklist, and [backlog.md](backlog.md) holds ideas that are not yet scheduled.
 | [30](phase-30-parents.md)   | A picture drawn from the maps of more than one parent           | done        |
 | [31](phase-31-flat.md)      | A flat map that is true to shape wherever it is zoomed in       | in progress |
 | [32](phase-32-zoom.md)      | The world's tab draws finer maps as it is zoomed in             | in progress |
-| [33](phase-33-marks.md)     | Cities, then towns, then villages as a map is zoomed in         | in progress |
+| [33](phase-33-marks.md)     | Cities, then towns, then villages as a map is zoomed in         | done        |
 | [34](phase-34-one-map.md)   | One map to a world in place of a tab to a node                  | not started |
 | [35](phase-35-overviews.md) | A far view cut from the regions' maps, so that nothing shifts   | not started |
 

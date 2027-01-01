@@ -1103,7 +1103,15 @@ func TestWorldTabDrawsFinerMapsWithinTheLimit(t *testing.T) {
 // an overview came is shown until there is one with the overview.
 func TestWorldTabDrawsByOverviews(t *testing.T) {
 	uxtest.Swap(t, ux.RegionLimit, *ux.RegionLimit)
-	s := start(t, writeWorld(t, "world"))
+	// The world has little land, and so few regions, and their maps are coarse, since that of every one of them is
+	// generated.
+	small := spec.New("world", gen.Version)
+	small.World.MeshLevel.World = new(spec.MinWorldMeshLevel)
+	small.World.MeshLevel.Region = new(8)
+	small.World.OceanFraction = new(0.95)
+	file := filepath.Join(t.TempDir(), "world"+spec.Extension)
+	check.New(t).NoError(small.Save(file))
+	s := start(t, file)
 	d, m := s.waitForMap()
 	world := d.World()
 	view := d.MapView()

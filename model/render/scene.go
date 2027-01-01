@@ -23,8 +23,8 @@ import (
 // Scene is what a picture is drawn from: the maps of any of the nodes of a world, and the maps above each of them. The
 // maps of a scene that have the same parent, which is the map that each was refined from, are drawn side by side: each
 // triangle of the parent's cells is drawn from the one of them that is nearest to it, and from the parent's map if
-// none of them has it. A map that is the only one below its parent is drawn wherever it reaches. A Scene is safe for
-// concurrent use.
+// none of them has it. A map has a triangle if it has the whole of one of its cells, so a map that is the only one
+// below its parent is drawn wherever it has such a triangle. A Scene is safe for concurrent use.
 type Scene struct {
 	// given holds the maps that the scene was made from, less those that were left out, in the order given.
 	given []*gen.Map
@@ -37,7 +37,7 @@ type Scene struct {
 	below [][]int
 	// grounds holds what the maps below each map that has any have of its cells, once ground has been asked for it.
 	grounds []ground
-	// turfs holds what each of the maps that is one of several below its parent draws.
+	// turfs holds what each of the maps that has a parent draws.
 	turfs []turf
 	// overviews holds the overviews that the scene was given, less those that were left out, in the order given, and
 	// fars what they have of the regions of each map, which is nil for a map with no such region.
@@ -122,6 +122,8 @@ type turf struct {
 	// become.
 	by   []int32
 	each int
+	// all is true if every one of those triangles is drawn from the map.
+	all  bool
 	once sync.Once
 }
 
@@ -272,7 +274,7 @@ func (s *Scene) Maps() []*gen.Map {
 }
 
 // several reports whether the map at an index is one of several of the scene's that have the same parent, which
-// share what they draw between them. One that is not draws all that it has.
+// share what they draw between them.
 func (s *Scene) several(i int) bool {
 	return s.above[i] >= 0 && len(s.below[s.above[i]]) > 1
 }
@@ -347,10 +349,11 @@ func (s *Scene) keeper(above int, cell int32) int {
 	return s.ground(above).keeper(cell)
 }
 
-// turf returns the part of one of the scene's maps that is drawn from it, or nil if the map is not one of several
-// below its parent.
+// turf returns the part of one of the scene's maps that is drawn from it, or nil if all of it is: the map has no
+// parent, or each of its triangles is drawn from it.
 func (s *Scene) turf(i int) *turf {
-	if !s.several(i) {
+	above := s.above[i]
+	if above < 0 {
 		return nil
 	}
 	own := &s.turfs[i]
@@ -359,16 +362,30 @@ func (s *Scene) turf(i int) *turf {
 		roots, each := mesh.Roots()
 		own.each = each
 		own.by = make([]int32, len(roots))
-		shared := s.ground(s.above[i])
+		own.all = true
+		shared := s.ground(above)
 		for k, root := range roots {
 			own.by[k] = int32(shared.drawer(mesh.Source[root[0]], mesh.Source[root[1]], mesh.Source[root[2]]))
+			own.all = own.all && own.by[k] == int32(i)
 		}
 	})
+	if own.all {
+		return nil
+	}
 	return own
 }
 
+// sole returns the index of the only map of the scene below the one at an index, if all of that map is drawn from it,
+// and otherwise -1: the maps below share out the triangles of the one at the index, or leave some to it.
+func (s *Scene) sole(above int) int {
+	if below := s.below[above]; len(below) == 1 && s.turf(below[0]) == nil {
+		return below[0]
+	}
+	return -1
+}
+
 // drawsTriangle returns a function that reports whether one of the triangles of one of the scene's maps is drawn from
-// that map and not from another with the same parent, as all of them are if there is no other.
+// that map, and neither from another with the same parent nor from the parent's.
 func (s *Scene) drawsTriangle(i int) func(tri int32) bool {
 	own := s.turf(i)
 	if own == nil {
@@ -377,9 +394,9 @@ func (s *Scene) drawsTriangle(i int) func(tri int32) bool {
 	return func(tri int32) bool { return own.by[int(tri)/own.each] == int32(i) }
 }
 
-// draws returns a function that reports whether what is at a cell of one of the scene's maps is drawn from it and not
-// from another with the same parent. A cell on the line between two triangles goes with the one that rooted gives it,
-// which is the same one in each map that has all of the triangles around the cell.
+// draws returns a function that reports whether what is at a cell of one of the scene's maps is drawn from it, and
+// neither from another with the same parent nor from the parent's. A cell on the line between two triangles goes with
+// the one that rooted gives it, which is the same one in each map that has all of the triangles around the cell.
 func (s *Scene) draws(i int) func(cell int32) bool {
 	own := s.turf(i)
 	if own == nil {
@@ -420,7 +437,7 @@ func (s *Scene) hides(i int, has func(m *gen.Map) bool) func(a, b, c int32) bool
 }
 
 // showsTriangle returns a function that reports whether one of the triangles of one of the scene's maps is drawn from
-// that map: from neither another with the same parent nor one below it.
+// that map: from neither another with the same parent, the parent's nor one below it.
 func (s *Scene) showsTriangle(i int) func(tri int32) bool {
 	draws := s.drawsTriangle(i)
 	hidden := s.hides(i, func(_ *gen.Map) bool { return true })
@@ -428,22 +445,22 @@ func (s *Scene) showsTriangle(i int) func(tri int32) bool {
 		return draws
 	}
 	tris := s.maps[i].Mesh.Tris
-	if !s.several(i) {
+	if s.turf(i) == nil {
 		return func(tri int32) bool { return !hidden(tris[tri][0], tris[tri][1], tris[tri][2]) }
 	}
 	return func(tri int32) bool { return draws(tri) && !hidden(tris[tri][0], tris[tri][1], tris[tri][2]) }
 }
 
 // showsStep returns a function that reports whether a step from one cell of one of the scene's maps to another is
-// drawn from that map: the cell that it leaves is not drawn from another map with the same parent, and neither cell
-// is covered by a map below that has reports as having what is being drawn.
+// drawn from that map: the cell that it leaves is drawn neither from another map with the same parent nor from the
+// parent's, and neither cell is covered by a map below that has reports as having what is being drawn.
 func (s *Scene) showsStep(i int, has func(m *gen.Map) bool) func(from, to int32) bool {
 	draws := s.draws(i)
 	hidden := s.hides(i, has)
 	switch {
 	case hidden == nil:
 		return func(from, _ int32) bool { return draws(from) }
-	case !s.several(i):
+	case s.turf(i) == nil:
 		return func(from, to int32) bool { return !hidden(from, to, sphere.NoVertex) }
 	default:
 		return func(from, to int32) bool { return draws(from) && !hidden(from, to, sphere.NoVertex) }

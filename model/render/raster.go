@@ -138,13 +138,15 @@ type finder struct {
 	maps []*gen.Map
 	// near holds the cell of each map that held the last point found in it, or sphere.NoVertex.
 	near []int32
-	// shared holds, for each map that several of the scene's maps are below, what was last worked out of which of them
-	// a point is drawn from.
+	// shared holds, for each map whose triangles the maps below it share out, what was last worked out of which of
+	// them a point is drawn from.
 	shared []sharing
 	// above holds the index of the parent of each map, which is -1 for the last, and below those of the maps of the
 	// scene that it is the parent of.
 	above []int
 	below [][]int
+	// sole holds what the scene's sole gives for each map.
+	sole []int
 	// from is the index of the map that a search starts below, which is the last that one went down from, or -1 if the
 	// scene has one map.
 	from int
@@ -172,6 +174,10 @@ func newFinder(s *Scene) *finder {
 		shared: make([]sharing, len(s.maps)),
 		above:  s.above,
 		below:  s.below,
+		sole:   make([]int, len(s.maps)),
+	}
+	for i := range f.sole {
+		f.sole[i] = s.sole(i)
 	}
 	f.reset()
 	return f
@@ -249,14 +255,14 @@ func (f *finder) in(i int, p sphere.Vec3) (at int, ok bool) {
 // under finds p in the map that it is drawn from among those below the map at an index, that map itself and the maps
 // that are not below it.
 func (f *finder) under(above int, p sphere.Vec3) (at int, ok bool) {
-	if below := f.below[above]; len(below) == 1 {
-		return f.only(below[0], p)
+	if only := f.sole[above]; only >= 0 {
+		return f.only(only, p)
 	}
 	return f.among(above, p)
 }
 
-// only finds p in the map at an index, which is the only one below its parent, if that map holds it, and otherwise
-// in whichever other map it is drawn from.
+// only finds p in the map at an index, which is the only one below its parent and all of which is drawn from it, if
+// that map holds it, and otherwise in whichever other map it is drawn from.
 func (f *finder) only(i int, p sphere.Vec3) (at int, ok bool) {
 	if f.near[i] != sphere.NoVertex {
 		if cells, weights, found := f.maps[i].Mesh.Locate(p, f.near[i]); found {
@@ -273,10 +279,10 @@ func (f *finder) only(i int, p sphere.Vec3) (at int, ok bool) {
 	return f.enter(i, p), true
 }
 
-// enter finds p in the map at an index, which is the only one below its parent, once it has been found in the parent's
-// map, and returns the parent's index if the map does not hold it. The search starts from the cell of the parent's
-// that holds the point, if the map has that cell. Without one to start from, it could stop at the wrong side of a gap
-// in the map.
+// enter finds p in the map at an index, which is the only one below its parent and all of which is drawn from it, once
+// it has been found in the parent's map, and returns the parent's index if the map does not hold it. The search starts
+// from the cell of the parent's that holds the point, if the map has that cell. Without one to start from, it could
+// stop at the wrong side of a gap in the map.
 func (f *finder) enter(i int, p sphere.Vec3) int {
 	mesh := f.maps[i].Mesh
 	if start := mesh.Carried(f.cells[0]); start != sphere.NoVertex {
@@ -290,10 +296,10 @@ func (f *finder) enter(i int, p sphere.Vec3) int {
 	return f.above[i]
 }
 
-// among finds p in the map that it is drawn from among the several below the map at an index, and otherwise in
-// whichever other map it is drawn from. Which of several maps a point is drawn from goes by the triangle of the cells
-// above them that it is in. A point that is still in the triangle that the last one was in is drawn from the same map,
-// so only that one is searched.
+// among finds p in the map that it is drawn from among those below the map at an index, which share out its
+// triangles, and otherwise in whichever other map it is drawn from. Which of the maps a point is drawn from goes by
+// the triangle of the cells above them that it is in. A point that is still in the triangle that the last one was in
+// is drawn from the same map, so only that one is searched.
 func (f *finder) among(above int, p sphere.Vec3) (at int, ok bool) {
 	shared := &f.shared[above]
 	missed := false
@@ -309,10 +315,10 @@ func (f *finder) among(above int, p sphere.Vec3) (at int, ok bool) {
 	return f.pick(above, p, missed), true
 }
 
-// pick finds p in the one of the several maps below the map at an index that the triangle around it there is drawn
-// from, once it has been found in that map, and returns the index if the triangle is drawn from none of them or the
-// one does not hold the point. missed is true if the map that the last point's triangle is drawn from has been
-// searched for p in vain.
+// pick finds p in the one of the maps below the map at an index, which share out its triangles, that the triangle
+// around it there is drawn from, once it has been found in that map, and returns the index if the triangle is drawn
+// from none of them or the one does not hold the point. missed is true if the map that the last point's triangle is
+// drawn from has been searched for p in vain.
 func (f *finder) pick(above int, p sphere.Vec3, missed bool) int {
 	shared := &f.shared[above]
 	if f.cells != shared.between {
@@ -332,8 +338,8 @@ func (f *finder) pick(above int, p sphere.Vec3, missed bool) int {
 // down finds p in the maps below the one at an index, once it has been found in that one, and returns the index if
 // none of them draws it.
 func (f *finder) down(at int, p sphere.Vec3) int {
-	if below := f.below[at]; len(below) == 1 {
-		return f.enter(below[0], p)
+	if only := f.sole[at]; only >= 0 {
+		return f.enter(only, p)
 	}
 	return f.pick(at, p, false)
 }

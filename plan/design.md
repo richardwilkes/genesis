@@ -359,16 +359,18 @@ backlog.
   from the map that is nearest to it, going by the steps from the map's own cells to the triangle's three corners, and
   from the parent's map if none of them has it. The parent's map is in turn one of those below the map above it. So a
   point is looked for in the world's map, then in the map of the continent that draws it there, then in the map of the
-  region that draws it there. A map that is the only one of the scene below its parent is drawn wherever it reaches. A
-  map is left out of a scene that already has another map of its node, or of a node above it, as one made before its
+  region that draws it there. A map has a triangle if it has the whole of one of its cells, so a map that is the only
+  one of the scene below its parent is drawn wherever it has such a triangle, and a triangle at the rim of the parent's
+  map that it has the whole of no cell of is drawn from the parent's map however many maps the scene has below that one.
+  A map is left out of a scene that already has another map of its node, or of a node above it, as one made before its
   parent was last generated would bring. The coastline goes by the same triangles, and a stretch of a river by the map
   that draws the cell it bends around. Each map has all of the roads between its own places and all of its settlements.
   The stretches of a highway on the maps of two regions go the same way only through the continent's cells that it runs
   through outside both regions or beside the border of either, so a map has its stretch as far as the first of those
   cells that another map is nearer to, where that map's stretch takes the highway up. From such a cell that no map has
-  the whole of, the way on is drawn from the map that is nearest to the next. A scene has, for each map with maps
-  below it, which of those hold each of its cells and how many steps away, worked out when it is first asked, so the
-  map of a triangle is found among the few that reach it however many the scene has.
+  the whole of, the way on is drawn from the map that is nearest to the next. A scene has, for each map with maps below
+  it, which of those hold each of its cells and how many steps away, worked out when it is first asked, so the map of a
+  triangle is found among the few that reach it however many the scene has.
 - A scene may be given overviews, by `render.NewSceneOver`. It takes each that is of a continent's map which it has and
   of a region which it has no map of. Over such a region the continent's map is drawn with the region's cities where the
   overview has them, with the steps of its rivers and highways that leave the region's cells along the overview's ways,

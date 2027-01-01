@@ -192,6 +192,13 @@ that hold each cell, takes 194 ns with it, and 94 ns in the scene without them.
   the whole of none of its cells: everywhere else such a map has nothing of the triangle to draw. A scene of several
   regions draws such a triangle from the continent's map, whose lines nothing hides there, which the test has a
   continent of two cells for, since few regions of a generated world reach the rim of their continent's map.
+- A scene of one region drew such a triangle from the region's map, since a finder asked the only map below a
+  continent's for a point before the continent's, and drew the region's lines there beside the continent's, which
+  nothing hid. Rich chose, on 2027-01-01, that the continent's map draws it however many maps the scene has. So a map
+  that is the only one below its parent now goes by the rule that several do, and the same test has a scene of the one
+  region. A finder still asks such a map first when every triangle that it has is drawn from it, which holds for all but
+  a map that reaches the rim of its parent's. This takes the place of what [phase 30](phase-30-parents.md) kept, that a
+  map alone is drawn wherever it holds the point.
 - The test of the tab has a world with one small continent whose maps are at levels 8 and 10, so that a view of all of
   it is too far out to keep a coarse map. In the world that the other tests of `ux` use, such a view calls for them.
 - Looked at in pictures drawn off screen from "demo", about Vibosu at 12, 9.9, 7, 4.9, 3.5, 2.6 and 2.4 km to a point,

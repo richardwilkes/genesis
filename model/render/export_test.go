@@ -117,6 +117,12 @@ func Kept(s *Scene, m *gen.Map, stretch *gen.Road) [][]sphere.Vec3 {
 	return s.kept(slices.Index(s.maps, m), stretch, slices.Sorted(slices.Values(m.Parent.Roads[stretch.Parent].Cells)))
 }
 
+// ShowsTriangle returns a function that reports whether one of the triangles of one of a scene's maps is drawn from
+// that map.
+func ShowsTriangle(s *Scene, m *gen.Map) func(tri int32) bool {
+	return s.showsTriangle(slices.Index(s.maps, m))
+}
+
 // Hillshade returns how brightly each cell of a map is lit.
 var Hillshade = hillshade
 

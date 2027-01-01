@@ -637,14 +637,15 @@ func TestSceneAcrossContinents(t *testing.T) {
 }
 
 // TestSceneAtRimOfContinent checks that a triangle at the rim of a continent's map, which the map of a region has
-// without the whole of any of its cells, is drawn from the continent's map, whose lines nothing hides there.
+// without the whole of any of its cells, is drawn from the continent's map, whose lines nothing hides there, and that
+// the region's map leaves its lines out there, whether the scene has the maps of two regions or of that one alone.
 func TestSceneAtRimOfContinent(t *testing.T) {
 	c := check.New(t)
 	// The continent is the icosahedron's cell at the north pole and one of its southern ring, which lie across an edge
 	// from each other. The rim of its map turns inward at each end of that edge, where the cells beside the one at the
 	// corner go around it from rim to rim.
-	world := &gen.Map{Mesh: sphere.NewIcosphere(0)}
-	continent := &gen.Map{Path: "c1", Parent: world, Mesh: world.Mesh.Refine([]int32{0, 6}, 0, 2)}
+	world := &gen.Map{Mesh: sphere.NewIcosphere(0), Continents: []gen.Continent{{ID: "c1", Cells: []int32{0, 6}}}}
+	continent := &gen.Map{Path: "c1", Parent: world, Mesh: world.Mesh.Refine(world.Continents[0].Cells, 0, 2)}
 	mesh := continent.Mesh
 	corner := mesh.Carried(1)
 	beside := mesh.Neighbors(corner)
@@ -661,6 +662,32 @@ func TestSceneAtRimOfContinent(t *testing.T) {
 	if _, _, ok := first.Mesh.Locate(p, first.Mesh.Carried(corner)); !ok {
 		t.Fatal("the first region's map does not hold the point")
 	}
-	m, _, _, ok := render.NewFinder(render.NewScene(first, second)).Find(p)
-	c.True(ok && m == continent, "a triangle that a map has the whole of no cell of is drawn from it")
+	// within is the place of that triangle among those that the mesh of the first region's map started with.
+	roots, each := first.Mesh.Roots()
+	within := slices.IndexFunc(roots, func(root [3]int32) bool {
+		return !slices.ContainsFunc(root[:], func(cell int32) bool {
+			return !slices.Contains([]int32{corner, beside[3], beside[4]}, first.Mesh.Source[cell])
+		})
+	})
+	if within < 0 {
+		t.Fatal("the first region's map has not the triangle")
+	}
+	for _, tc := range []struct {
+		scene *render.Scene
+		name  string
+	}{
+		{name: "two regions", scene: render.NewScene(first, second)},
+		{name: "one region", scene: render.NewScene(first)},
+	} {
+		m, _, _, ok := render.NewFinder(tc.scene).Find(p)
+		c.True(ok && m == continent, "%s: a triangle that a map has the whole of no cell of is drawn from it", tc.name)
+		shows := render.ShowsTriangle(tc.scene, first)
+		shown := 0
+		for tri := within * each; tri < (within+1)*each; tri++ {
+			if shows(int32(tri)) {
+				shown++
+			}
+		}
+		c.Equal(0, shown, "%s: the triangles of a map that are drawn from it where it has the whole of no cell", tc.name)
+	}
 }

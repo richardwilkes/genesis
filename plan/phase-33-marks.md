@@ -45,11 +45,28 @@ Asked through the question dialog, with pictures of one stretch of "demo" at a l
   the continent's cells are a pixel or so apart, and show both.
 - Whether the scales are fixed or a setting. Claude would fix them.
 
+Rich chose on 2026-12-31, from pictures of "demo" about its largest city at 2.5, 1.75, 1.25, 0.9, 0.6, 0.4, 0.2 and
+0.117 km to a point, each as it would be with cities and highways alone, with towns and roads, and with villages
+and tracks too, and from pictures of the whole world and of views at 20, 15, 7.5 and 3.75 km to a point, each with
+the borders of regions and without:
+
+- Towns and roads from 2.5 km to a point, which is as soon as a region's map is there. A panel of 1,100 points is
+  then 2,750 km across, and every town has room for its mark and its name.
+- Villages and tracks from 1.25 km to a point, where the panel is 1,375 km across. The view is full there, but
+  nearly every village has its mark and its name. At 1.75 many have a mark and no name, and at 2.5 the land is
+  dotted with marks that have none. At 0.9 there is room to spare.
+- The borders of regions are drawn from any scale, as they were. From the whole world they are thin lines, lighter
+  than the cities and highways over them, and not the net that was expected. From a continent in they are what
+  tells its regions apart, and held back until a continent's cells are a point apart they would be missing from
+  views 8,000 to 40,000 km across, where a region is tens of points across. Claude advised against its own proposal
+  once there were pictures.
+- The scales are fixed.
+
 ## Tasks
 
 - [x] `model/render`: places and roads are left out by kind beyond the scale for each.
 - [x] `ux`: the readout and the menu go by what is marked.
-- [ ] Pictures at a ladder of zooms, and Rich's choices recorded here.
+- [x] Pictures at a ladder of zooms, and Rich's choices recorded here.
 - [ ] `plan/design.md`: "Rendering" and "App".
 
 ## Done when

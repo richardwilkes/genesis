@@ -2,6 +2,9 @@
 
 Ideas that are not scheduled in any phase. Move an item into a phase file when work on it is agreed.
 
+- Add a setting to display distances in miles instead of kilometers (the internal calculations can stay as-is -- this
+  would be for display only).
+- Add a toggle to enable a distance legend to the view so that a user can get an idea of scale.
 - City street maps: a generated street-level map for a settlement that matches the terrain around it.
 - Political states, cultures and religions, as layers over regions.
 - Daily weather: conditions for a given place and date, drawn from the seasonal climate normals.

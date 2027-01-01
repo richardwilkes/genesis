@@ -6,8 +6,8 @@ github.com/go-text/typesetting v0.3.5 h1:XZPUooClHY0Vf/rFyUyuPRNEkawARaFzLMQcXLS
 github.com/go-text/typesetting v0.3.5/go.mod h1:XZO1hD+nQVyvVa5IicQk7FsCa4PFQaJ2soWAP1f//68=
 github.com/go-text/typesetting-utils v0.0.0-20260419141703-4ffe8874dabc h1:8FGo2It5K75XkavhTiCKExUfVaVDS1feBnLCru5qeoY=
 github.com/go-text/typesetting-utils v0.0.0-20260419141703-4ffe8874dabc/go.mod h1:3/62I4La/HBRX9TcTpBj4eipLiwzf+vhI+7whTc9V7o=
-github.com/richardwilkes/canvas v0.4.1 h1:8ubZs9Zy9kr+H9KGRhjPh1BHPKLY5Mj4iGg+9PYg+K4=
-github.com/richardwilkes/canvas v0.4.1/go.mod h1:tJQa3up32bA6SivQ3Xg6ZiBCdmqzFH/+cifv9PR9YIA=
+github.com/richardwilkes/canvas v0.4.2 h1:hx4HMnWtf73vcE9bkMQwIlqbNMWuRKpJjUbLuLtpKY8=
+github.com/richardwilkes/canvas v0.4.2/go.mod h1:tJQa3up32bA6SivQ3Xg6ZiBCdmqzFH/+cifv9PR9YIA=
 github.com/richardwilkes/toolbox/v3 v3.0.0 h1:9DqHaaA52B75gMSo0mEFoG4WiRiMBRWPGdPXiQ/87Lo=
 github.com/richardwilkes/toolbox/v3 v3.0.0/go.mod h1:pxLELf9sunvgykkCzttyT5fv80GvrpvLFl2fNbr5lxU=
 github.com/richardwilkes/unison v0.128.0 h1:Q7XAcjq4FWnxNOn+Sfl+J6afWcm/oxYOvRqHBB/aCuE=

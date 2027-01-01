@@ -64,7 +64,7 @@ Asked through the question dialog on 2026-12-31, with the figures under "What wa
       calls for and keeps, and a scene of many maps is no slower to make ready than its maps are to draw.
 - [x] `ux`: the coarse maps that a view calls for are asked for, kept within the limit and shown, and the readout
       and the menu go by the continent's map for what a coarse map lacks.
-- [ ] `model/render`: `-render -refined` draws by coarse maps.
+- [x] `model/render`: `-render -refined` draws by coarse maps.
 - [ ] Figures for "demo": what the coarse maps take on disk and in memory, how long one takes to read, and the time
       of a picture at each step.
 - [ ] `plan/design.md`: "Sphere mesh and refinement", "Pipeline and atlas", "Rendering", "App" and "Command line".
@@ -126,6 +126,9 @@ What a view calls for at each step, with its middle at the middle of each contin
   That is so of the world that the tests of `ux` use, whose continents are at level 7. The helper that leaves them
   room for the maps of the continents alone now abandons what was being cut when the room ran out, which before
   came all the same.
+- `-render -refined` has no limit on memory as the app has, and holds every coarse map that its view calls for at
+  once. A picture of all of "demo" calls for none at 2,048 pixels, for that of every region at level 11 at 4,096 and
+  at level 12 at 8,192, which have 15 M and 62 M cells between them.
 - A call to `Atlas.Coarse` that is canceled leaves the atlas with no coarse map, so that a world which gives up on
   one does not have its atlas keep a map that it knows nothing of.
 

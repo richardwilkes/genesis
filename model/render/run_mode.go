@@ -60,7 +60,8 @@ type Options struct {
 	// Stats asks for a report on the generation to be written along with the image.
 	Stats bool
 	// Refined asks for the map to be drawn as the tab of a world draws it once all that it calls for from far out is
-	// there: from the maps of the continents in the picture, by the overviews of their regions.
+	// there: from the maps of the continents in the picture, by the overviews of their regions, and from the coarse
+	// maps of those regions that a view as far in calls for.
 	Refined bool
 }
 
@@ -86,7 +87,7 @@ func newRenderRunMode(flagSet *flag.FlagSet) runmode.Mode {
 	flagSet.StringVar(&opts.Overlays, "overlays", DefaultOverlays, i18n.Text("The overlays -render draws over the map, as a `list` separated by commas, which may be empty. Valid values are: %s", strings.Join(keys, ", ")))
 	flagSet.IntVar(&opts.Size, "size", 2048, i18n.Text("The width in `pixels` of the image -render writes"))
 	flagSet.BoolVar(&opts.Stats, "stats", false, i18n.Text("Have -render report on the world it generated"))
-	flagSet.BoolVar(&opts.Refined, "refined", false, i18n.Text("Have -render draw the map as the tab of a world does: from the maps of the continents in the picture, with their cities, rivers and highways where the maps of their regions have them. It generates the map of every region in the picture first, which takes far longer"))
+	flagSet.BoolVar(&opts.Refined, "refined", false, i18n.Text("Have -render draw the map as the tab of a world does: from the maps of the continents in the picture, with the land of their regions as fine as a view that far in has it, and their cities, rivers and highways where the maps of their regions have them. It generates the map of every region in the picture first, which takes far longer"))
 	return runmode.Mode{
 		Name:      "render",
 		Requested: func() bool { return opts.Output != "" },
@@ -165,21 +166,35 @@ func framedRadius(radius, area float64, cells int) float64 {
 }
 
 // sceneFromFar returns the scene that the tab of a world draws a view of a map from once all that the view calls for
-// from far out is there: the map itself, the maps of the continents that the view shows any of, and the overviews of
-// those of their regions that it shows any of. It generates them all.
+// from far out is there: the map itself, the maps of the continents that the view shows any of, the overviews of those
+// of their regions that it shows any of, and the coarse maps of those that it is far enough in for. It generates them
+// all.
 func sceneFromFar(atlas *gen.Atlas, m, world *gen.Map, view *View) (*Scene, error) {
-	var continents []*gen.Map
+	var beside []*gen.Map
 	for _, path := range called(view, world, nil, 0, false) {
 		one, err := atlas.Node(context.Background(), path, nil)
 		if err != nil {
 			return nil, err
 		}
-		continents = append(continents, one)
+		beside = append(beside, one)
+	}
+	continents := len(beside)
+	levels := make(map[spec.Path]int)
+	for _, call := range CoarseCalls(view, world, beside) {
+		levels[call.Path] = call.Level
 	}
 	var overviews []*gen.Overview
-	for _, path := range called(view, world, continents, 0, false)[len(continents):] {
+	for _, path := range called(view, world, beside, 0, false)[continents:] {
 		if path == m.Path {
 			continue
+		}
+		// The coarse map comes first, since the map of the region that it is cut from leaves the overview behind.
+		if meshLevel, ok := levels[path]; ok {
+			one, err := atlas.Coarse(context.Background(), path, meshLevel, nil)
+			if err != nil {
+				return nil, err
+			}
+			beside = append(beside, one)
 		}
 		o, err := atlas.Overview(context.Background(), path, nil)
 		if err != nil {
@@ -187,7 +202,7 @@ func sceneFromFar(atlas *gen.Atlas, m, world *gen.Map, view *View) (*Scene, erro
 		}
 		overviews = append(overviews, o)
 	}
-	return NewSceneOver(overviews, m, continents...), nil
+	return NewSceneOver(overviews, m, beside...), nil
 }
 
 // Render generates the world of the spec file named in files, or of the seed in opts when there is none, and writes a

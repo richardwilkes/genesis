@@ -20,6 +20,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/richardwilkes/genesis/model/enums/level"
 	"github.com/richardwilkes/genesis/model/gen"
 	"github.com/richardwilkes/genesis/model/render"
 	"github.com/richardwilkes/genesis/model/spec"
@@ -87,6 +88,33 @@ func TestRender(t *testing.T) {
 	data, err = os.ReadFile(output)
 	c.NoError(err)
 	c.False(bytes.Equal(plain, data), "the picture is the same with the overviews as without")
+
+	// The scene of such a picture has the coarse map that its view calls for of each region in it but its own.
+	atlas := gen.NewAtlas(s)
+	m, err := atlas.Node(t.Context(), "c1/r1", nil)
+	c.NoError(err)
+	world := m.Parent.Parent
+	view := render.Frame(m.Parent.Regions[0].Center, m.Parent.Regions[0].Radius, 512)
+	scene, err := render.SceneFromFar(atlas, m, world, &view)
+	c.NoError(err)
+	var continents []*gen.Map
+	coarse := make(map[spec.Path]int)
+	for _, one := range scene.Maps() {
+		switch {
+		case one.Coarse():
+			coarse[one.Path] = one.Mesh.Level
+		case one.Path.Level() == level.Continent:
+			continents = append(continents, one)
+		}
+	}
+	called := make(map[spec.Path]int)
+	for _, call := range render.CoarseCalls(&view, world, continents) {
+		if call.Path != m.Path {
+			called[call.Path] = call.Level
+		}
+	}
+	c.True(len(called) > 0, "the view calls for no coarse map")
+	c.Equal(called, coarse)
 
 	// So is a continent of one cell, whose radius is 0: the picture shows it with the sea around it.
 	s.World.OceanFraction = new(0.999999)

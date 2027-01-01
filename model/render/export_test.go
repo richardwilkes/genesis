@@ -65,6 +65,10 @@ func CapsOf(points []sphere.Vec3) []sphere.Cap {
 	return capsOf(len(points), func(i int) sphere.Vec3 { return points[i] })
 }
 
+// SceneFromFar returns the scene that the render run mode draws a view of a map from when it is asked to draw as the
+// tab of a world does.
+var SceneFromFar = sceneFromFar
+
 // Sight returns a cap that holds what a view shows and what is within reach pixels of that.
 func Sight(view *View, reach float32) sphere.Cap {
 	spots := newSpotter(view)

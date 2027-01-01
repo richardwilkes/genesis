@@ -28,12 +28,10 @@ import (
 // readoutSeparator goes between the parts of the line that describes a point of a map.
 const readoutSeparator = "  •  "
 
-// mapReadout describes the points of a scene: of the map that a view is of, of the maps shown along with it, and of
-// the maps above them where those do not reach.
+// mapReadout describes the points of a scene whose first map is the world's: of that map, of the maps shown along
+// with it, and of the maps above those where they do not reach.
 type mapReadout struct {
-	// m is the map that the view is of, which is the first that the scene was made from. beside holds it and the maps
-	// shown along with it, and all those and every map above any of them.
-	m      *gen.Map
+	// beside holds the maps that the scene was made from, and all those and every map above any of them.
 	beside []*gen.Map
 	all    []*gen.Map
 	scene  *render.Scene
@@ -68,13 +66,12 @@ type span struct {
 	region string
 }
 
-// newMapReadout returns what describes the points of a scene. It takes over what the readout of the scene that the
-// view showed before worked out for the maps that this one has too, if there was one.
+// newMapReadout returns what describes the points of a scene, the first of whose maps must be the world's. It takes
+// over what the readout of the scene that the view showed before worked out for the maps that this one has too, if
+// there was one.
 func newMapReadout(scene *render.Scene, before *mapReadout) *mapReadout {
 	beside := scene.Maps()
-	m := beside[0]
 	r := &mapReadout{
-		m:      m,
 		beside: beside,
 		scene:  scene,
 		find:   render.NewFinder(scene),
@@ -82,14 +79,12 @@ func newMapReadout(scene *render.Scene, before *mapReadout) *mapReadout {
 		places: render.Places(scene),
 		rivers: make(map[*gen.Map]map[int32]int),
 		spans:  make(map[*gen.Map]*span),
+		world:  beside[0],
 	}
 	for _, one := range beside {
 		for ; one != nil && !slices.Contains(r.all, one); one = one.Parent {
 			r.all = append(r.all, one)
 		}
-	}
-	for one := m; one != nil; one = one.Parent {
-		r.world = one
 	}
 	if before != nil {
 		for _, one := range r.all {
@@ -508,7 +503,7 @@ func (r *mapReadout) holder(view *render.View) spec.Path {
 }
 
 // regionAt returns the path of the region whose land the point of the unit sphere is on, which the map of the
-// region's continent says. ok is false if it is on none, or if the map is the world's.
+// region's continent says. ok is false if it is on none, or if the point is drawn from the world's map.
 func (r *mapReadout) regionAt(p sphere.Vec3) (path spec.Path, ok bool) {
 	m, cells, weights, found := r.find.Find(p)
 	if !found {
@@ -546,20 +541,20 @@ func (r *mapReadout) addable(p sphere.Vec3) (region spec.Path, kinds []settlemen
 	return region, []settlement.Kind{settlement.City}, true
 }
 
-// continentAt returns the continent that the point of the unit sphere is on, or nil if it is in the sea or the map is
-// not the world's.
+// continentAt returns the continent that the point of the unit sphere is on, or nil if it is in the sea or the
+// world's map does not tell continents apart.
 func (r *mapReadout) continentAt(p sphere.Vec3) *gen.Continent {
-	if r.m != r.world || r.m.Continent == nil {
+	if r.world.Continent == nil {
 		return nil
 	}
-	cells, weights, ok := r.m.Mesh.Locate(p, r.near)
+	cells, weights, ok := r.world.Mesh.Locate(p, r.near)
 	if !ok {
 		return nil
 	}
 	r.near = cells[0]
 	var height float64
 	for i, cell := range cells {
-		height += weights[i] * r.m.Elevation[cell]
+		height += weights[i] * r.world.Elevation[cell]
 	}
 	if height < 0 {
 		return nil

@@ -82,8 +82,15 @@ Asked through the question dialog on 2026-12-31, when Rich said that the tabs of
 - A map that a view keeps without calling for it is the first to go when another that it calls for needs the room,
   as before. That now holds for the map of a continent that is out of view too, which a tab used to keep whatever
   the limit was.
-- `MapView.SetFrames` went with the tabs, which alone used it. `mapReadout` still describes a scene whose first map
-  is not the world's, which only its tests make now.
+- `MapView.SetFrames` went with the tabs, which alone used it.
+- `mapReadout` takes the first map of its scene to be the world's, which is what every scene that the app makes has
+  first. What it kept for a scene that began with the map of a continent or a region is gone: the map that the view
+  was of, apart from the world's, and the check that had a continent looked for only when the two were the same.
+  What finds a point of a region's map in the maps above it stays, since a region's map says neither whose region
+  nor whose continent its land is wherever the map comes in a scene. The tests that made a scene of the map of a
+  continent or a region alone now put the world's map first, as does the one of what a map view marks. What only
+  such a scene was the subject of is deleted: the longest line of a continent's map by itself, and a region's map
+  with another's beside it and no world's.
 - New View is in the File menu, under New World, with Shift and the command key and N. The view that it opens
   starts out showing what the view in front does, as that does, and is stacked with it, to be dragged to wherever it
   is wanted. Starting at all of the world would lose the place that the view is most often opened to hold.

@@ -140,7 +140,7 @@ func TestLongestReadoutNeedsTheMostLines(t *testing.T) {
 	world := continent.Parent
 	c.True(len(world.Rivers) > 1 && len(world.Lakes) > 0 && len(world.Continents) > 1 && len(continent.Regions) > 1 &&
 		len(continent.Cities) > 1, "the world lacks what there is to name")
-	for _, maps := range [][]*gen.Map{{world}, {continent}, {world, continent}} {
+	for _, maps := range [][]*gen.Map{{world}, {world, continent}} {
 		m := maps[len(maps)-1]
 		r := newMapReadout(render.NewScene(maps[0], maps[1:]...), nil)
 		longest := r.longest(unevenWidth)
@@ -188,7 +188,7 @@ func TestMapReadoutOfContinent(t *testing.T) {
 	c.NoError(err)
 	world := m.Parent
 	mesh := m.Mesh
-	r := newMapReadout(render.NewScene(m), nil)
+	r := newMapReadout(render.NewScene(world, m), nil)
 	parts := func(p sphere.Vec3, reach float64) []string {
 		return strings.Split(r.text(p, reach), readoutSeparator)[5:]
 	}
@@ -248,7 +248,7 @@ func TestMapReadoutOfContinent(t *testing.T) {
 		return strings.Split(r.text(mesh.Pos[cover.Cell], 0), readoutSeparator)[4]
 	}
 	c.Equal(m.Biome[cover.Cell].String(), covered(r))
-	c.Equal(cover.Biome.String(), covered(newMapReadout(render.NewSceneOver([]*gen.Overview{o}, m), nil)))
+	c.Equal(cover.Biome.String(), covered(newMapReadout(render.NewSceneOver([]*gen.Overview{o}, world, m), nil)))
 }
 
 // TestMapReadoutHolder pins which node is taken to hold all of the land that a view shows: the region if it is all one
@@ -308,8 +308,8 @@ func TestMapReadoutHolder(t *testing.T) {
 
 // TestMapReadoutOfRegion pins that the line that describes a point of a region's map names the town or village there,
 // and the region and the continent that its continent's map has the point in, and that a town or a village may be
-// added only to a region whose map is shown. The same goes for such a map shown along with the world's, where what is
-// drawn from the map of another continent is named as that map has it.
+// added only to a region whose map is shown. What is drawn from the map of another continent is named as that map has
+// it.
 func TestMapReadoutOfRegion(t *testing.T) {
 	c := check.New(t)
 	s := spec.New("readout", gen.Version)
@@ -333,7 +333,8 @@ func TestMapReadoutOfRegion(t *testing.T) {
 	c.NoError(err)
 	c.True(m.Parent == continent)
 	mesh := m.Mesh
-	r := newMapReadout(render.NewScene(m), nil)
+	world := continent.Parent
+	r := newMapReadout(render.NewScene(world, continent, m), nil)
 	// names returns the last parts of the line for a point, which are the names.
 	names := func(p sphere.Vec3, count int) []string {
 		parts := strings.Split(r.text(p, 0), readoutSeparator)
@@ -365,8 +366,8 @@ func TestMapReadoutOfRegion(t *testing.T) {
 	}
 	c.True(beyond > 0, "the map shows no land of another region")
 
-	// With the map of a region beside it, a village of that region is named too, as is the region, and any kind of
-	// settlement may be added there.
+	// A village of another region whose map is in the scene is named, as is the region, and any kind of settlement may
+	// be added there.
 	other := slices.IndexFunc(continent.Regions, func(region gen.Region) bool {
 		return region.ID != continent.Regions[own].ID && len(region.Cities) != 0
 	})
@@ -375,7 +376,9 @@ func TestMapReadoutOfRegion(t *testing.T) {
 	}
 	beside, err := atlas.Node(t.Context(), continent.Path.Child(continent.Regions[other].ID), nil)
 	c.NoError(err)
-	r = newMapReadout(render.NewScene(m, beside), nil)
+	second, err := atlas.Node(t.Context(), "c2", nil)
+	c.NoError(err)
+	r = newMapReadout(render.NewScene(world, beside, second), nil)
 	village = &beside.Settlements[len(beside.Settlements)-1]
 	c.Equal(settlement.Village, village.Kind)
 	c.Equal([]string{
@@ -388,18 +391,7 @@ func TestMapReadoutOfRegion(t *testing.T) {
 	c.Equal(beside.Path, path)
 	c.Equal(settlement.Kinds, kinds)
 
-	second, err := atlas.Node(t.Context(), "c2", nil)
-	c.NoError(err)
-	r = newMapReadout(render.NewScene(continent.Parent, beside, second), nil)
-	c.Equal([]string{
-		placeText(&render.Place{Name: village.Name, People: village.Population, Kind: settlement.Village}),
-		continent.Regions[other].Name,
-		continent.Name,
-	}, names(beside.Mesh.Pos[village.Cell], 3))
-	path, kinds, ok = r.addable(beside.Mesh.Pos[village.Cell])
-	c.True(ok)
-	c.Equal(beside.Path, path)
-	c.Equal(settlement.Kinds, kinds)
+	// What is drawn from the map of another continent is named as that map has it, and only a city may be added there.
 	city := &second.Cities[0]
 	c.Equal([]string{
 		placeText(&render.Place{Name: city.Name, People: city.Population, Kind: settlement.City}),

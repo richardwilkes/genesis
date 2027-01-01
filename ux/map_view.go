@@ -190,7 +190,8 @@ func NewMapView(frames *MapFrames, globe bool, look style.Style, overlays render
 	return v
 }
 
-// SetMap sets the map to show, which may be nil, with none beside it. The part of the projection shown stays the same.
+// SetMap sets the map to show, which is the world's or nil, with none beside it. The part of the projection shown stays
+// the same.
 func (v *MapView) SetMap(m *gen.Map) {
 	if m == nil {
 		v.setScene(nil)

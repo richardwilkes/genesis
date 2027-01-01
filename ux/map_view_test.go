@@ -80,7 +80,8 @@ func TestMapViewNamesAndOffersWhatItMarks(t *testing.T) {
 		Globe: render.Globe(where, whole, 1024),
 		Cells: sphere.Spacing(m.Mesh.Level),
 	}, false, style.Biome, 0)
-	v.SetMap(m)
+	v.SetMap(continent.Parent)
+	v.SetBeside([]*gen.Map{continent, m}, nil)
 	v.port.resize(1024, 1024, 1)
 	for _, one := range []struct {
 		name  string

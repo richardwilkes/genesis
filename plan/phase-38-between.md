@@ -1,6 +1,6 @@
 # Phase 38: the levels between a continent's map and a region's
 
-Status: in progress
+Status: done
 
 Goal: as a view is zoomed in, what it shows of a region sharpens a level of the mesh at a time, and not by the three
 levels that lie between the map of a continent and that of a region all at once.
@@ -67,7 +67,7 @@ Asked through the question dialog on 2026-12-31, with the figures under "What wa
 - [x] `model/render`: `-render -refined` draws by coarse maps.
 - [x] Figures for "demo": what the coarse maps take on disk and in memory, how long one takes to read, and the time
       of a picture at each step.
-- [ ] `plan/design.md`: "Sphere mesh and refinement", "Pipeline and atlas", "Rendering", "App" and "Command line".
+- [x] `plan/design.md`: "Sphere mesh and refinement", "Pipeline and atlas", "Rendering", "App" and "Command line".
 
 ## Done when
 
@@ -160,5 +160,37 @@ that hold each cell, takes 194 ns with it, and 94 ns in the scene without them.
   at level 12 at 8,192, which have 15 M and 62 M cells between them.
 - A call to `Atlas.Coarse` that is canceled leaves the atlas with no coarse map, so that a world which gives up on
   one does not have its atlas keep a map that it knows nothing of.
+- A coarse map that cannot be read is not asked for again until the world is generated again, as an overview that
+  cannot be cut is not. Nothing pins that, since no test has a region whose map cannot be generated.
+- The year turned while this phase was under way. Lint has since wanted the copyright header of every source file to
+  end in 2027, as [phase 0](phase-0-scaffold.md) foresaw, and fails on each that says 2026 alone. The files that this
+  phase added say 2026-2027. Every other one was brought to that for `./build.sh -a` to pass, which is not a task of
+  this phase.
 
 ## Verification
+
+- `./build.sh -a` passes, with the copyright year of every source file brought to 2026-2027.
+- With any one of these put in, a test fails. In `model/gen`: an overview cut without the coarse maps going to the
+  cache; a revised atlas that carries every coarse map, or that leaves one with the map of a continent which is another
+  now; a coarse map that stands whatever it was cut from; a halo of two rings. In `model/render`: the overview of a
+  region left out of a scene that has a coarse map of it; every level called for from as far out; coarse maps kept no
+  further out of view, or no further out, than they are called for; `-refined` without them. In `ux`: a view that is
+  not given a coarse map; one that is kept though no view keeps it, or though the world has the region's own map;
+  nothing read of those that are at hand, or what was read not taken; coarse maps that do not count toward the limit,
+  or that go after their continent's map; a river looked for in the coarse map; a town or a village offered where one
+  is drawn; a picture thrown away for lacking a coarse map that came while it was drawn.
+- Nothing pins four of the rules by which a scene shares out the cells of a map among the maps below it, none of which
+  this phase changed: that a map draws a triangle only where it has the whole of each cell, which of two maps that are
+  as near draws it, and that only such a map hides a line of the parent's. So what the scene's index gives was
+  compared with the search through every map that it took the place of, for every triangle and every cell of three
+  scenes of "demo": one with 38 coarse maps, one with the maps of 10 regions, and the world with its 4 continents. None
+  differed.
+- The test of the tab has a world with one small continent whose maps are at levels 8 and 10, so that a view of all of
+  it is too far out to keep a coarse map. In the world that the other tests of `ux` use, such a view calls for them.
+- Looked at in pictures drawn off screen from "demo", about Vibosu at 12, 9.9, 7, 4.9, 3.5, 2.6 and 2.4 km to a point,
+  each with and without the coarse maps. At 12 the two are the same. From 9.9 the shore of the lake by Vibosu has the
+  bays that the continent's map lacks, and the edges of the biomes are finer. From 4.9 the shore, the islands, the
+  relief and the patches of each biome are all but those of the region's own map, so that between 2.6 and 2.4, where
+  that map takes over, the towns, the roads and the lesser rivers arrive and little else changes. Without the coarse
+  maps the land is that of the continent's cells down to 2.6 and changes all at once at 2.4. The app was not run by
+  hand.

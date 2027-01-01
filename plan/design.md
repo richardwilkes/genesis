@@ -147,6 +147,9 @@ an `id` of `p` and a number, a `lat` and `lon`, and optionally a `name`, a `type
   so that a patch meets its parent's map at its edge.
 - Every vertex of a patch knows its lineage: the parent triangle that holds it and its weights there, which follow
   from the subdivision alone.
+- A patch is divided a level at a time, and the vertices that each level adds come after those of the levels before.
+  The patch that the same cells and halo give when divided fewer times is therefore the start of this one, vertex for
+  vertex, which is what makes a coarse map of a region the start of each layer of the region's own.
 
 ## Pipeline and atlas
 
@@ -200,6 +203,20 @@ an `id` of `p` and a number, a `lat` and `lon`, and optionally a `name`, a `type
   file, kept under what the region's map was made from and named for what its stages were told. A revised atlas keeps
   the overviews that the change does not bear on, each without the map of its continent if that is another now, and
   `Atlas.ReadyOverview` gives the one that stands without generating anything.
+- `Atlas.Coarse(ctx, path, level)` gives a coarse map of a region: the region's finished map cut down to one of the
+  mesh levels that `CoarseLevels` gives, which are the two below a region's own that are finer than its continent's. It
+  is a `Map`, which `Map.Coarse` tells from the region's own, on the mesh that the region's cells and halo of the
+  continent's give when divided that far. At each cell it has the height, the climate of the year, the biome and the
+  lake that the region's map has there, and it has none of the region's rivers, places or roads. It is the one that the
+  atlas has, or the one in the cache, or one cut from the region's map, which is generated and let go again as for an
+  overview. Whenever a region's map is generated for an overview or for a coarse map, the overview and the coarse maps
+  of both levels are cut from it and kept in the cache, so the pass that cuts the overviews of a world leaves every
+  coarse map on disk. A file holds the layers and not the mesh, which is made again from the continent's: 29 bytes a
+  cell, which for the 189 regions of "demo" is 0.4 GB at level 11 and 1.7 GB at level 12, each read in 13 ms and 44 ms
+  on average. In memory a coarse map takes 133 bytes a cell, most of it the mesh. An atlas keeps the last coarse map
+  that it was asked for of a region until `Atlas.DropCoarse` has it let go or the region's continent is forgotten. A
+  revised atlas keeps those that the change does not bear on, `Atlas.ReadyCoarse` gives the one that stands without
+  generating anything, and `Atlas.CoarseAtHand` says whether one is to be had without generating the region's map.
 
 ## World stages (phase 2)
 
@@ -349,7 +366,9 @@ backlog.
   The stretches of a highway on the maps of two regions go the same way only through the continent's cells that it runs
   through outside both regions or beside the border of either, so a map has its stretch as far as the first of those
   cells that another map is nearer to, where that map's stretch takes the highway up. From such a cell that no map has
-  the whole of, the way on is drawn from the map that is nearest to the next.
+  the whole of, the way on is drawn from the map that is nearest to the next. A scene has, for each map with maps
+  below it, which of those hold each of its cells and how many steps away, worked out when it is first asked, so the
+  map of a triangle is found among the few that reach it however many the scene has.
 - A scene may be given overviews, by `render.NewSceneOver`. It takes each that is of a continent's map which it has and
   of a region which it has no map of. Over such a region the continent's map is drawn with the region's cities where the
   overview has them, with the steps of its rivers and highways that leave the region's cells along the overview's ways,
@@ -359,6 +378,15 @@ backlog.
   over: it adds the land between the continent's cells, the towns, the villages, the roads and the lesser rivers.
   `render.OverviewCalls` says which overviews a view calls for: that of every region of each continent that it shows any
   of, the nearest to its middle first.
+- A scene may have a coarse map of a region in place of the region's own. It draws the region's land from it as from
+  any map of a region, and keeps the region's overview, so the region's cities, and the continent's rivers and highways
+  across it, are where the overview has them. `render.CoarseCalls` says which coarse maps a view calls for: one of each
+  region that it shows any of, at the level below the region's own once the cells of the continent's map are 1.5 points
+  apart at its middle, and at the level below that from 0.75. As the levels are, that is from 5 and from 10 km to a
+  point, with the region's own map from 2.5. The land then sharpens by a step of two at each handover, where it went
+  from cells 7.5 km apart to cells 0.9 km apart at once, and what changes is within a cell that is a point and a half
+  across. `render.CoarseKeeps` says which a view keeps, as `render.Keeps` does the maps: a step further out, and half
+  of its width out of view.
 - A pixel that is in the same triangle of the parent's cells as the one before it is looked for in that triangle's
   map alone. A map's coastline is worked out once and kept with it, as chains of steps from triangle to triangle. Of
   the coastline, the rivers and the roads, what is sure to miss the image is left out, and the steps that follow one
@@ -401,8 +429,11 @@ genesis -render out.png [-seed text | file.genesis] [-node c2] [-style biome]
 
 A picture is drawn from the node's own map and those above it. With `-refined` it is drawn as the tab of a world draws
 it: from the maps of the continents that the picture shows any of as well, by the overviews of the regions that it
-shows any of, all of which are generated first. That takes three and a half minutes for the whole of "demo", against a
-second and a half without. Either way, what is drawn depends on neither the cache nor the memory that the machine has.
+shows any of, and from the coarse map of each of those regions that a view as far in calls for, all of which are
+generated first. That takes three and a half minutes for the whole of "demo", against a second and a half without.
+Either way, what is drawn depends on neither the cache nor the memory that the machine has: `-refined` holds every
+coarse map that it draws from at once, which for a picture of all of "demo" is none at 2,048 pixels, 2 GB at 4,096 and
+8 GB at 8,192.
 
 ## App
 
@@ -427,7 +458,7 @@ One workspace window, as in `../gcs/ux/workspace.go`: a navigator, a document do
   world's own tab closes its other views, which are not put back when the workspace is restored.
 - A view: drag to pan, wheel to zoom, hover readout (lat/long, elevation, temperature, rainfall, biome, river or lake,
   city, town or village, region, continent), and a menu that adds a settlement where the mouse is or removes the one
-  there. It offers a village, a town or a city on the land of a region whose map the view shows, and only a city
+  there. It offers a village, a town or a city on the land of a region whose own map the view shows, and only a city
   elsewhere. The readout and the menu go by the map that draws the point, and by what the view marks there: a place is
   named, or can be removed, only if the view marks its kind, and only a kind that it marks can be added, so that nothing
   is added that is not then seen. A view zooms out until all of the world fits and in until the cells of a region's map,
@@ -488,6 +519,15 @@ One workspace window, as in `../gcs/ux/workspace.go`: a navigator, a document do
   cache after that. A picture that lacks an overview which has come since is shown until the next is drawn, so the map
   goes on being drawn while they arrive. A city that is selected is ringed where its overview has it. A change to the
   spec lets go the overviews that it bears on, which are cut again.
+- Between a continent's map and a region's, a view draws a region from a coarse map of it. The world's document reads
+  those that `render.CoarseCalls` gives for a view in front from its atlas or from the cache, off the UI thread and
+  about 100 ms of them at a time, the nearest to the middle of the view first, and the view shows each batch as it
+  comes, over the picture that it has until there is one with them. A coarse map that neither has is cut by what cuts
+  the overviews, along with the overview of its region and ahead of the overviews that are left, so a world whose
+  overviews have been cut has every coarse map in the cache. The region's own map takes the place of its coarse map
+  when it comes, and a finer coarse map that of a coarser. A view keeps the coarse maps that `render.CoarseKeeps`
+  gives, and one that no view keeps is let go at once. Where a coarse map is drawn, the readout names a river as the
+  continent's map has it and the menu offers only a city.
 - A region's map can take most of a gigabyte, so the maps of the continents and the regions of every open world may take
   no more than half of the machine's memory between them, or 2 GB if that is more. The limit goes by the views whose
   tabs are in front of the others they are stacked with. A map that no view of its world keeps any longer is let go at
@@ -497,7 +537,10 @@ One workspace window, as in `../gcs/ux/workspace.go`: a navigator, a document do
   calls for goes first, and is generated again when that view is next in front. A map that a view calls for is asked for
   only if there is room for what the map above it says it will take, 216 bytes for each cell that it will have, which
   the maps that are kept and no longer called for give up first. Where there is no room, the rest of the view stays as
-  the coarser map has it.
+  the coarser map has it. The coarse maps count toward the limit, and one is read only if there is room for 160 bytes
+  for each of its cells. Of what a view in front calls for, the maps of regions are let go before the coarse maps,
+  which take far less and leave the view with each region finer than its continent's map has it, and a continent's map
+  after both.
 
 ## Reuse
 
@@ -547,7 +590,9 @@ Each test pins a stated guarantee:
   has its cities where the region's map has them, a way for each step of a river or of a highway of the continent's that
   leaves one of the region's cells, by way of the cells that the region's map has the line in, and what covers each cell
   that the region's map has another biome for; an overview read from the cache is the one that was cut, and a revised
-  atlas keeps one that the change does not bear on.
+  atlas keeps one that the change does not bear on; a coarse map has at each of its cells what the region's map has
+  there, on the mesh of its level, one read from the cache is the one that was cut, cutting an overview leaves the
+  coarse maps in the cache, and a revised atlas keeps a coarse map that the change does not bear on.
 - `render`: projection forward then inverse returns the input; a view of the flat map shows each point of the sphere
   once, the right way round, wherever it may be moved and however far it is from the equirectangular to Lambert's, is
   the one or the other to the pixel at either end, and does not jump as it is zoomed; north at the middle of a globe
@@ -562,7 +607,10 @@ Each test pins a stated guarantee:
   place or of road only where its view marks that kind; a scene with the overview of a region marks the region's cities
   where a scene with its map does, draws the continent's rivers and highways there along the ways that the region's map
   has them take, and covers a cell as the overview has it; a view calls for the overview of every region of each
-  continent that it shows any of, the nearest first.
+  continent that it shows any of, the nearest first; a scene with a coarse map of a region draws the region's land from
+  it and keeps the region's overview; a view calls for a coarse map of each region that it shows any of, a level
+  coarser for each halving of how far apart it shows the cells of the continent's map, and keeps one a step further
+  out.
 
 Model behavior is tested in `model`. `ux` tests start a headless workspace through `ux/uxtest` only where the behavior
 needs the real UI, and never call `t.Parallel`.

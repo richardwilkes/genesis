@@ -62,7 +62,7 @@ Asked through the question dialog on 2026-12-31, with the figures under "What wa
       much it takes.
 - [x] `model/render`: a scene draws a coarse map with the overview of its region, a view says which coarse maps it
       calls for and keeps, and a scene of many maps is no slower to make ready than its maps are to draw.
-- [ ] `ux`: the coarse maps that a view calls for are asked for, kept within the limit and shown, and the readout
+- [x] `ux`: the coarse maps that a view calls for are asked for, kept within the limit and shown, and the readout
       and the menu go by the continent's map for what a coarse map lacks.
 - [ ] `model/render`: `-render -refined` draws by coarse maps.
 - [ ] Figures for "demo": what the coarse maps take on disk and in memory, how long one takes to read, and the time
@@ -100,5 +100,33 @@ What a view calls for at each step, with its middle at the middle of each contin
 | 2,200 by 1,300  | 2.5 km, as now   | 22 and 28              | 32.0 M and 44.7 M    |
 
 ## Notes and deviations
+
+- A coarse map is a `gen.Map`, which `Map.Coarse` tells from a region's own, and not a type of its own: a scene, the
+  finder and the readout take it as they take any map of a region. It has the region's path, and the continent's map
+  as its parent.
+- A region has both coarse maps only where its own map is three levels finer than its continent's or more. It has
+  one where that is two levels, and none where it is one.
+- A scene shares out the triangles of a map among the maps below it through an index of the maps that hold each of
+  its cells, which it builds the first time that it is asked, where it went through every map below for each
+  triangle. That took the raster of a picture of "demo" with 57 coarse maps from 126 ms to 77 ms.
+- Under the limit on memory the maps of regions are let go before the coarse maps, and not after them as planned. A
+  view that has no room for all that it calls for then still has the land of each region finer than its
+  continent's map has it, and a coarse map frees little.
+- A world reads the coarse maps that are at hand, which are those that its atlas or the cache has, off the UI thread
+  and about 100 ms of them at a time, and shows each batch as it comes. One that is not at hand is cut by the cutter
+  that cuts the overviews, ahead of the overviews that are left, along with the overview of its region. A world with
+  no cache so gets its coarse maps a region at a time, as it gets its overviews.
+- The row under the map counts a region that lacks a coarse map among those that are left in "Refining the far
+  view".
+- A picture that was being drawn when a coarse map came is shown until there is one with it, as phase 35 has it for
+  an overview. Without that a view would show no new picture until the last batch had been read.
+- Where a coarse map is drawn, the readout names a river as the continent's map has it there, and only a city may
+  be added from the menu, as where the continent's own map is drawn.
+- A view goes by points, so in a world whose continents are coarse enough a view of all of it calls for coarse maps.
+  That is so of the world that the tests of `ux` use, whose continents are at level 7. The helper that leaves them
+  room for the maps of the continents alone now abandons what was being cut when the room ran out, which before
+  came all the same.
+- A call to `Atlas.Coarse` that is canceled leaves the atlas with no coarse map, so that a world which gives up on
+  one does not have its atlas keep a map that it knows nothing of.
 
 ## Verification

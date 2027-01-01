@@ -14,6 +14,7 @@ import (
 	"maps"
 	"slices"
 
+	"github.com/richardwilkes/genesis/model/enums/level"
 	"github.com/richardwilkes/genesis/model/memory"
 	"github.com/richardwilkes/genesis/model/spec"
 	"github.com/richardwilkes/unison"
@@ -22,20 +23,25 @@ import (
 // minRegionLimit is the least that regionLimit can be, in bytes.
 const minRegionLimit = 2 << 30
 
-// regionLimit is the most memory, in bytes, that the maps of the continents and the regions of the open worlds may take
-// between them before those that no view in front calls for are let go: half of what the machine has.
+// regionLimit is the most memory, in bytes, that the maps of the continents and the regions of the open worlds may
+// take between them, the coarse maps of regions among them, before those that no view in front calls for are let go:
+// half of what the machine has.
 var regionLimit = max(int64(memory.Physical()/2), minRegionLimit)
 
 // limitRegions has each view of a world whose tab is in front of the others it is stacked with work out which maps it
 // calls for and which it is to keep. A map that no view of its world is to keep is let go, going by what each was to
-// keep when it was last in front, unless that is yet to be known of the map. For as long as the maps that are left
-// then take more memory than regionLimit between them, more are let go: first those that no view in front calls for,
-// the one that was called for the longest ago first, and then the furthest from the middle of the view that calls for
-// it. A continent's goes after those of its regions. While there is room, it then has one more generated for each view
-// in front that calls for a map which is not there, letting go first of those that no view in front calls for if that
-// makes the room. Failing any such map, the view has one of the overviews that it calls for cut, if there is room for
-// the map of that region for as long as it takes. Each view in front then shows whether any such map is on its way,
-// and its tab is called by what it shows. Returns true if any map was let go.
+// keep when it was last in front, unless that is yet to be known of the map, and so is a coarse map that none is to
+// keep or that the world has the region's own map in place of. For as long as the maps that are left then take more
+// memory than regionLimit between them, more are let go: first those that no view in front calls for, the one that was
+// called for the longest ago first, and then the furthest from the middle of the view that calls for it. The maps of
+// regions go before the coarse maps, so that a view which has no room for all that it calls for still has the land of
+// each region finer than its continent's map has it, and a continent's goes after all that is below it. While there is
+// room, it then has one more generated for each view in front that calls for a map which is not there, letting go
+// first of those that no view in front calls for if that makes the room, and has the coarse maps read that the view
+// calls for and that are at hand. Failing any such map, the view has a coarse map that is not at hand or one of the
+// overviews that it calls for cut, if there is room for the map of that region for as long as it takes. Each view in
+// front then shows whether any such map is on its way, and its tab is called by what it shows. Returns true if any
+// map was let go.
 func limitRegions() bool {
 	if Workspace.limiting {
 		return false
@@ -60,8 +66,9 @@ func limitRegions() bool {
 		return false
 	})
 	// rank holds how many maps a view in front calls for ahead of that of a node, going by the view that has the
-	// fewest.
+	// fewest, and coarseRank the same for a coarse map among the coarse maps.
 	rank := make(map[*nodeMap]int)
+	coarseRank := make(map[*coarseMap]int)
 	for _, view := range front {
 		view.look()
 		for i, path := range view.calls {
@@ -72,13 +79,27 @@ func limitRegions() bool {
 				}
 			}
 		}
+		for i, call := range view.coarse {
+			if one := view.world.coarse[call.Path]; one != nil {
+				one.shown = Workspace.shown
+				if ahead, ok := coarseRank[one]; !ok || i < ahead {
+					coarseRank[one] = i
+				}
+			}
+		}
 	}
+	// kept is a map that a world has: that of a node, or a coarse map if coarse is not nil.
 	type kept struct {
-		world *WorldDockable
-		node  *nodeMap
-		path  spec.Path
+		world  *WorldDockable
+		node   *nodeMap
+		coarse *coarseMap
+		path   spec.Path
 		// shown is when the map was last called for, or one of a node below it.
 		shown int
+		// order is 0 for the map of a region, 1 for a coarse map and 2 for the map of a continent, and rank how many
+		// maps of its kind a view in front calls for ahead of it.
+		order int
+		rank  int
 	}
 	var held []kept
 	var total int64
@@ -95,35 +116,66 @@ func limitRegions() bool {
 				let = true
 			}
 		}
+		for _, path := range slices.Collect(maps.Keys(world.coarse)) {
+			if !world.keptCoarse(path) {
+				world.dropCoarse(path)
+				let = true
+			}
+		}
 		for path, node := range world.nodes {
 			total += node.size
 			if node.size == 0 {
 				continue
 			}
-			one := kept{world: world, node: node, path: path, shown: node.shown}
+			one := kept{world: world, node: node, path: path, shown: node.shown, rank: rank[node]}
+			if path.Level() == level.Continent {
+				one.order = 2
+			}
 			for other, below := range world.nodes {
+				if other.Parent() == path {
+					one.shown = max(one.shown, below.shown)
+				}
+			}
+			for other, below := range world.coarse {
 				if other.Parent() == path {
 					one.shown = max(one.shown, below.shown)
 				}
 			}
 			held = append(held, one)
 		}
+		for path, one := range world.coarse {
+			total += one.size
+			held = append(held, kept{world: world, coarse: one, path: path, shown: one.shown, order: 1, rank: coarseRank[one]})
+		}
 	}
 	slices.SortStableFunc(held, func(a, b kept) int {
-		return cmp.Or(cmp.Compare(a.shown, b.shown), cmp.Compare(rank[b.node], rank[a.node]),
-			cmp.Compare(b.path.Level(), a.path.Level()), cmp.Compare(a.path, b.path))
+		return cmp.Or(cmp.Compare(a.shown, b.shown), cmp.Compare(a.order, b.order), cmp.Compare(b.rank, a.rank),
+			cmp.Compare(a.path, b.path))
 	})
 	next := 0
 	letGo := func() {
 		one := held[next]
 		next++
 		// A map that went along with another has been taken off the total already.
+		if one.coarse != nil {
+			if one.world.coarse[one.path] == one.coarse {
+				one.world.dropCoarse(one.path)
+				total -= one.coarse.size
+				let = true
+			}
+			return
+		}
 		if one.world.nodes[one.path] != one.node {
 			return
 		}
 		for path, node := range one.world.nodes {
 			if path.Parent() == one.path {
 				total -= node.size
+			}
+		}
+		for path, below := range one.world.coarse {
+			if path.Parent() == one.path {
+				total -= below.size
 			}
 		}
 		one.world.dropNode(one.path)
@@ -147,6 +199,7 @@ func limitRegions() bool {
 	}
 	for _, view := range front {
 		view.ask(room)
+		view.askCoarse(room)
 		// An overview is not worth the map of another node.
 		view.askCut(func(need int64) bool { return total+need <= regionLimit })
 		view.show()

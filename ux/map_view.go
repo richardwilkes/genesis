@@ -125,7 +125,7 @@ func (p *picturing) draw() (*unison.Image, error) {
 }
 
 // serves reports whether a picture of this can be shown for one of other until that is drawn: they are the same, or
-// differ only in the overviews that their scenes have.
+// differ only in the overviews and the coarse maps that their scenes have, which come faster than pictures are drawn.
 func (p *picturing) serves(other *picturing) bool {
 	if *p == *other {
 		return true
@@ -135,7 +135,12 @@ func (p *picturing) serves(other *picturing) bool {
 	}
 	same := *p
 	same.scene = other.scene
-	return same == *other && slices.Equal(p.scene.Maps(), other.scene.Maps())
+	return same == *other && slices.Equal(wholeMaps(p.scene), wholeMaps(other.scene))
+}
+
+// wholeMaps returns the maps that a scene was made from, less the coarse maps.
+func wholeMaps(scene *render.Scene) []*gen.Map {
+	return slices.DeleteFunc(slices.Clone(scene.Maps()), (*gen.Map).Coarse)
 }
 
 // drawPicture draws the picture that a map view shows. It is a variable so that a test can hold a picture back.
@@ -677,8 +682,8 @@ func (v *MapView) refreshPicture() {
 			if shown := v.shown(); v.awaited != nil && next.serves(&shown) {
 				v.adopt()
 			}
-			// A picture of an earlier view is still of use, as is one that lacks overviews which have come since, but
-			// not one of another map, projection or style.
+			// A picture of an earlier view is still of use, as is one that lacks overviews or coarse maps which have
+			// come since, but not one of another map, projection or style.
 			current := v.wanted
 			current.view = next.view
 			if next.serves(&current) && sameSurface(next.view.Projection, v.port.view.Projection) {

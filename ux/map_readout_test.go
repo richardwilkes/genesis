@@ -318,7 +318,7 @@ func TestMapReadoutHolder(t *testing.T) {
 // TestMapReadoutOfRegion pins that the line that describes a point of a region's map names the town or village there,
 // and the region and the continent that its continent's map has the point in, and that a town or a village may be
 // added only to a region whose map is shown. What is drawn from the map of another continent is named as that map has
-// it.
+// it, and a river across a coarse map of the region as the continent's map has it.
 func TestMapReadoutOfRegion(t *testing.T) {
 	c := check.New(t)
 	s := spec.New("readout", gen.Version)
@@ -410,6 +410,36 @@ func TestMapReadoutOfRegion(t *testing.T) {
 	path, kinds, ok = r.addable(second.Mesh.Pos[city.Cell])
 	c.True(ok)
 	c.Equal(second.Path.Child(second.Regions[city.Region].ID), path)
+	c.Equal([]settlement.Kind{settlement.City}, kinds)
+
+	// A coarse map of the region has neither its rivers nor its places: a river is named as the continent's map has it,
+	// and only a city may be added.
+	levels := gen.CoarseLevels(&continent.Params)
+	coarse, err := atlas.Coarse(t.Context(), m.Path, levels[len(levels)-1], nil)
+	c.NoError(err)
+	r = newMapReadout(render.NewScene(world, continent, coarse), nil)
+	// The rivers are in order of size, so the first to have such a cell is the largest that runs through it.
+	var name string
+	var where sphere.Vec3
+	for i := range continent.Rivers {
+		river := &continent.Rivers[i]
+		at := slices.IndexFunc(river.Cells, func(cell int32) bool {
+			carried := coarse.Mesh.Carried(cell)
+			return int(continent.Region[cell]) == own && carried != sphere.NoVertex && coarse.Elevation[carried] >= 0 &&
+				coarse.Lake[carried] == gen.None
+		})
+		if name = riverName(continent, river); name != "" && at >= 0 {
+			where = continent.Mesh.Pos[river.Cells[at]]
+			break
+		}
+	}
+	if name == "" {
+		t.Fatal("no river that has a name runs through the land of the region")
+	}
+	c.True(slices.Contains(names(where, 4), riverText(name)), "%q is not named where the coarse map is drawn", name)
+	path, kinds, ok = r.addable(where)
+	c.True(ok)
+	c.Equal(m.Path, path)
 	c.Equal([]settlement.Kind{settlement.City}, kinds)
 }
 

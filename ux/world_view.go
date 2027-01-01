@@ -33,7 +33,8 @@ var FinerMaps = true
 // zoom and a look of its own. It shows the map of the world and, drawn in place of that where they reach, the maps that
 // the world's document has of the continents and the regions that the view calls for, if limitRegions has room for
 // them. A continent's map is drawn by the overviews of its regions, which are cut one at a time once those maps are
-// there. The row under the map says while any of them is on its way.
+// there, and a region that the view has no map of from the coarse map that the world has of it. The row under the map
+// says while any of them is on its way.
 type worldView struct {
 	world   *WorldDockable
 	tab     unison.Dockable
@@ -46,6 +47,12 @@ type worldView struct {
 	// wants holds the regions whose overviews the view called for when its tab was last found to be in front, the one
 	// to cut first first.
 	wants []spec.Path
+	// coarse holds the coarse maps that the view called for when its tab was last found to be in front, the one to ask
+	// for first first, and holds the mesh level of the finest coarse map of each region that it was then to keep. far
+	// holds those of coarse that the world lacks and that no map is at hand to be read for, as askCoarse last found.
+	coarse []render.CoarseCall
+	holds  map[spec.Path]int
+	far    []render.CoarseCall
 	// held is the smallest node that had all of the land that the view showed when its tab was last found to be in
 	// front, which the tab's title names.
 	held   spec.Path
@@ -83,13 +90,17 @@ func (v *worldView) make(world *WorldDockable, tab unison.Dockable, from *MapVie
 	v.status = newGenerationPanel(world.cancel, world.Regenerate, v.mapView)
 }
 
-// look works out which maps and which overviews the view calls for, and which of the maps that the world has it is to
-// keep. Until the map of the world is up to date it calls for none and keeps what it kept.
+// look works out which maps, which coarse maps and which overviews the view calls for, and which of the maps and the
+// coarse maps that the world has it is to keep. Until the map of the world is up to date it calls for none and keeps
+// what it kept.
 func (v *worldView) look() {
 	v.calls = nil
 	v.wants = nil
+	v.coarse = nil
+	v.far = nil
 	if !FinerMaps {
 		v.keeps = nil
+		v.holds = nil
 		return
 	}
 	world := v.mapView.Map()
@@ -110,6 +121,11 @@ func (v *worldView) look() {
 		v.keeps[path] = true
 	}
 	v.wants = render.OverviewCalls(&view, world, continents)
+	v.coarse = render.CoarseCalls(&view, world, continents)
+	v.holds = make(map[spec.Path]int)
+	for _, one := range render.CoarseKeeps(&view, world, continents) {
+		v.holds[one.Path] = one.Level
+	}
 }
 
 // ask has the world generate one more map, once its own is up to date. That is the first of those that look last gave
@@ -145,13 +161,65 @@ func (v *worldView) ask(room func(need int64) bool) {
 	}
 }
 
-// askCut has the world cut the first of the overviews that look last gave the view that it has yet to cut, if it is
-// generating the map of no node. An overview is cut from the map of its region, which is generated for as long as that
-// takes unless the world keeps it, so room must report that there is room for what that map is taken to need. The one
-// that is wanted first is not passed over for one that there is room for.
+// askCoarse has the world read the coarse maps that look last gave the view, of the regions that it has neither the
+// map of nor a coarse map as fine, for as long as room reports that there is room for what each is taken to need
+// beyond the one whose place it takes. Only those that are at hand are read, which generates nothing, and the rest
+// are left for askCut. The world reads them a few at a time.
+func (v *worldView) askCoarse(room func(need int64) bool) {
+	d := v.world
+	v.far = nil
+	if !d.current || d.reader.current != nil {
+		return
+	}
+	params := d.spec.Params()
+	var batch []render.CoarseCall
+	for _, call := range v.coarse {
+		if d.landLevel(call.Path) >= call.Level || d.uncut[call.Path] {
+			continue
+		}
+		// A coarse map is below the map of its continent, so it waits for one that is on its way.
+		if continent := d.nodes[call.Path.Parent()]; continent == nil || continent.stale || continent.generator.current != nil {
+			continue
+		}
+		if !d.atlas.CoarseAtHand(call.Path, call.Level) {
+			v.far = append(v.far, call)
+			continue
+		}
+		need := gen.CoarseShare(d.need(call.Path), params.RegionMeshLevel-call.Level)
+		if have := d.coarse[call.Path]; have != nil {
+			need -= have.size
+		}
+		if !room(max(need, 0)) {
+			break
+		}
+		batch = append(batch, call)
+	}
+	if len(batch) != 0 {
+		d.readCoarse(batch)
+	}
+}
+
+// askCut has the world cut the first of the coarse maps that askCoarse left for it, and failing any the first of the
+// overviews that look last gave the view that it has yet to cut, if it is generating the map of no node. Either is cut
+// from the map of its region, which is generated for as long as that takes unless the world keeps it, so room must
+// report that there is room for what that map is taken to need. The one that is wanted first is not passed over for
+// one that there is room for.
 func (v *worldView) askCut(room func(need int64) bool) {
 	d := v.world
 	if d.generatingNode() {
+		return
+	}
+	for _, call := range v.far {
+		if d.nodes[call.Path] == nil {
+			need := d.need(call.Path)
+			if need == 0 {
+				continue
+			}
+			if !room(need) {
+				return
+			}
+		}
+		d.cut(call.Path, call.Level)
 		return
 	}
 	for _, path := range v.wants {
@@ -171,22 +239,33 @@ func (v *worldView) askCut(room func(need int64) bool) {
 				return
 			}
 		}
-		d.cut(path)
+		d.cut(path, 0)
 		return
 	}
 }
 
 // show has the view show, along with the map of the world, the maps that the world has of the nodes that look last
-// had it keep, drawn by the overviews that the world has. They are given in the order of their paths, so that the view
-// is not drawn again just because it has moved.
+// had it keep, drawn by the overviews that the world has, and for each region that look had it keep a coarse map of
+// and that it has no map of, the coarse map that the world has, or the region's own map if the world has that. They
+// are given in the order of their paths, so that the view is not drawn again just because it has moved.
 func (v *worldView) show() {
+	d := v.world
 	var finer []*gen.Map
 	for _, path := range slices.Sorted(maps.Keys(v.keeps)) {
-		if m := v.world.nodeMap(path); m != nil {
+		if m := d.nodeMap(path); m != nil {
 			finer = append(finer, m)
 		}
 	}
-	v.mapView.SetBeside(finer, v.world.heldOverviews())
+	for _, path := range slices.Sorted(maps.Keys(v.holds)) {
+		switch m := d.nodeMap(path); {
+		case v.keeps[path] && m != nil:
+		case m != nil:
+			finer = append(finer, m)
+		case d.coarse[path] != nil:
+			finer = append(finer, d.coarse[path].m)
+		}
+	}
+	v.mapView.SetBeside(finer, d.heldOverviews())
 }
 
 // progress returns how much there is of the maps that look last gave the view, from 0 to 1, counting one that has yet
@@ -215,28 +294,36 @@ func (v *worldView) progress() (fraction float64, ok bool) {
 	return fraction / float64(count), true
 }
 
-// left returns how many of the overviews that look last gave the view the world has yet to cut.
+// left returns how many of the regions that look last gave the view an overview or a coarse map of the world has yet
+// to cut or to read one for.
 func (v *worldView) left() int {
-	left := 0
+	d := v.world
+	lacking := make(map[spec.Path]bool)
 	for _, path := range v.wants {
-		if !v.world.hasOverview(path) && !v.world.uncut[path] {
-			left++
+		if !d.hasOverview(path) && !d.uncut[path] {
+			lacking[path] = true
 		}
 	}
-	return left
+	for _, call := range v.coarse {
+		if d.landLevel(call.Path) < call.Level && !d.uncut[call.Path] {
+			lacking[call.Path] = true
+		}
+	}
+	return len(lacking)
 }
 
 // showProgress has the row under the view's map say that maps which the view calls for are on their way, while any is,
-// failing that how many of the overviews that it calls for are left to cut, while one is being cut, and nothing
-// otherwise. It leaves the row alone while that has the map of the world to tell of.
+// failing that how many of the regions that it calls for an overview or a coarse map of are left, while one is being
+// cut or read, and nothing otherwise. It leaves the row alone while that has the map of the world to tell of.
 func (v *worldView) showProgress() {
-	if !v.world.current {
+	d := v.world
+	if !d.current {
 		return
 	}
 	if fraction, ok := v.progress(); ok {
 		v.status.showFiner(fraction)
-	} else if left := v.left(); left != 0 && v.world.cutter.current != nil {
-		v.status.showOverviews(left, len(v.wants))
+	} else if left := v.left(); left != 0 && (d.cutter.current != nil || d.reader.current != nil) {
+		v.status.showOverviews(left, max(len(v.wants), left))
 	} else {
 		v.status.clear()
 	}

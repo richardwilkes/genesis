@@ -10,6 +10,9 @@
 package ux
 
 import (
+	"maps"
+	"slices"
+
 	"github.com/richardwilkes/genesis/model/gen"
 	"github.com/richardwilkes/genesis/model/render"
 	"github.com/richardwilkes/genesis/model/spec"
@@ -92,6 +95,22 @@ func (d *WorldDockable) OverviewCalls() []spec.Path {
 // Cutting returns true while the world is having an overview cut.
 func (d *WorldDockable) Cutting() bool {
 	return d.cutter.current != nil
+}
+
+// CoarseMaps returns the regions that the world has a coarse map of, in the order of their paths.
+func (d *WorldDockable) CoarseMaps() []spec.Path {
+	return slices.Sorted(maps.Keys(d.coarse))
+}
+
+// CoarseAtHand reports whether the world can have the coarse map of a region at a mesh level without generating the
+// region's map.
+func (d *WorldDockable) CoarseAtHand(path spec.Path, meshLevel int) bool {
+	return d.atlas.CoarseAtHand(path, meshLevel)
+}
+
+// StopCutting abandons what the world is having cut.
+func (d *WorldDockable) StopCutting() {
+	d.stopCutting()
 }
 
 // NodeMap returns the map that the world keeps for one of its nodes, or nil if it keeps none.

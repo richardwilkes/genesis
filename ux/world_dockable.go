@@ -18,6 +18,7 @@ import (
 	"github.com/richardwilkes/genesis/model/enums/level"
 	"github.com/richardwilkes/genesis/model/gen"
 	"github.com/richardwilkes/genesis/model/jio"
+	"github.com/richardwilkes/genesis/model/render"
 	"github.com/richardwilkes/genesis/model/seed"
 	"github.com/richardwilkes/genesis/model/settings"
 	"github.com/richardwilkes/genesis/model/spec"
@@ -56,11 +57,19 @@ type WorldDockable struct {
 	// overviews holds the overviews that the world has of its regions, by which its views draw the maps of their
 	// continents.
 	overviews map[spec.Path]*gen.Overview
-	// cutter cuts the overview of the region at cutting, and uncut holds the regions whose overviews could not be cut
-	// from the world as the spec describes it now.
-	cutter  generator[*gen.Overview]
-	cutting spec.Path
-	uncut   map[spec.Path]bool
+	// coarse holds the coarse maps that the world has of its regions, from which its views draw a region that they
+	// have no map of. limitRegions lets go of those that no view keeps.
+	coarse map[spec.Path]*coarseMap
+	// cutter cuts the overview of the region at cutting, along with a coarse map of it at the mesh level coarsening if
+	// that is not 0, and uncut holds the regions that an overview or a coarse map could not be had of from the world
+	// as the spec describes it now.
+	cutter     generator[*gen.Overview]
+	cutting    spec.Path
+	coarsening int
+	uncut      map[spec.Path]bool
+	// reader reads the coarse maps of reading, which are at hand, a few at a time.
+	reader  generator[[]*gen.Map]
+	reading []render.CoarseCall
 	// below is how much memory the maps of the world's continents are taken to need.
 	below     sized
 	highlight highlighting // What the world's views draw attention to
@@ -92,6 +101,7 @@ func newWorldDockable(s *spec.Spec, filePath string) *WorldDockable {
 		spec:      s,
 		path:      filePath,
 		overviews: make(map[spec.Path]*gen.Overview),
+		coarse:    make(map[spec.Path]*coarseMap),
 		uncut:     make(map[spec.Path]bool),
 	}
 	d.Self = d
@@ -149,6 +159,11 @@ func (d *WorldDockable) addContent() {
 		progress: func(string, float64) {},
 		done:     d.overviewCut,
 	}
+	d.reader = generator[[]*gen.Map]{
+		post:     unison.InvokeTask,
+		progress: func(string, float64) {},
+		done:     d.coarseRead,
+	}
 	d.AddChild(newReadoutRow(d.mapView, d.status, d.status.height()))
 }
 
@@ -185,7 +200,8 @@ func (d *WorldDockable) updateTitles() {
 // cancel abandons the generation of the world's map, and of those of its nodes, which cannot be generated without it.
 func (d *WorldDockable) cancel() {
 	d.generator.cancel()
-	d.cutter.cancel()
+	d.stopCutting()
+	d.stopReading()
 	d.tell(func(status *generationPanel) { status.showStopped(i18n.Text("Generation was canceled")) })
 	// A map that was on its way is asked for again once the world's is.
 	for _, node := range d.nodes {
@@ -317,8 +333,9 @@ func (d *WorldDockable) Regenerate() {
 	} else {
 		d.atlas = d.atlas.Revise(d.spec)
 	}
-	// An overview that is being cut is of the world as the spec described it, and is asked for again if it is wanted.
-	d.cutter.cancel()
+	// What is being cut or read is of the world as the spec described it, and is asked for again if it is wanted.
+	d.stopCutting()
+	d.stopReading()
 	clear(d.uncut)
 	atlas := d.atlas
 	if m := atlas.Ready(spec.WorldPath); m != nil {
@@ -417,7 +434,8 @@ func (d *WorldDockable) wantNode(path spec.Path) {
 }
 
 // dropNode has the world let go of the map of one of its nodes and no longer keep it generated, along with the maps
-// of the nodes below it, which the atlas forgets with it, and the overviews of a continent's regions.
+// of the nodes below it, which the atlas forgets with it, and the overviews and the coarse maps of a continent's
+// regions.
 func (d *WorldDockable) dropNode(path spec.Path) {
 	node := d.nodes[path]
 	if node == nil {
@@ -434,6 +452,7 @@ func (d *WorldDockable) dropNode(path spec.Path) {
 	d.atlas.Forget(path)
 	if path.Level() == level.Continent {
 		d.dropOverviews(path)
+		d.dropCoarseBelow(path)
 	}
 	d.showFiner()
 	d.showFinerProgress()
@@ -469,6 +488,7 @@ func (d *WorldDockable) nodeGenerated(path spec.Path, m *gen.Map, err error) {
 	node.size = d.atlas.Size(path)
 	if path.Level() == level.Continent {
 		d.refreshOverviews(path)
+		d.refreshCoarse(path)
 	}
 	d.showFiner()
 	documentsChanged()

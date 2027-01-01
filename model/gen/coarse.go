@@ -174,6 +174,10 @@ func (a *Atlas) coarse(ctx context.Context, node *atlasNode, meshLevel int, prog
 			return nil, errs.New(i18n.Text("unable to cut down the map of %q", string(node.path)))
 		}
 	}
+	// A call that has been given up is not to leave the atlas with a coarse map that the caller never hears of.
+	if err = ctx.Err(); err != nil {
+		return nil, err
+	}
 	a.lock.Lock()
 	a.coarser[node.path] = &coarse{m: m, key: key, told: list}
 	a.lock.Unlock()

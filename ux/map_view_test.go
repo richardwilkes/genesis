@@ -112,3 +112,24 @@ func TestMapViewNamesAndOffersWhatItMarks(t *testing.T) {
 	}
 	c.Equal(left(1), left(2))
 }
+
+// TestPictureServesSceneWithOtherCoarseMaps pins that the picture of a scene may be shown for a scene that differs
+// from it only in its coarse maps, which come faster than pictures are drawn, and not for one that has the map of
+// another node.
+func TestPictureServesSceneWithOtherCoarseMaps(t *testing.T) {
+	c := check.New(t)
+	s := spec.New("serves", gen.Version)
+	s.World.MeshLevel.World = new(spec.MinWorldMeshLevel)
+	atlas := gen.NewAtlas(s)
+	continent, err := atlas.Node(t.Context(), "c1", nil)
+	c.NoError(err)
+	path := continent.Path.Child(continent.Regions[len(continent.Regions)-1].ID)
+	region, err := atlas.Node(t.Context(), path, nil)
+	c.NoError(err)
+	coarse, err := atlas.Coarse(t.Context(), path, gen.CoarseLevels(&continent.Params)[0], nil)
+	c.NoError(err)
+	world := continent.Parent
+	picture := picturing{scene: render.NewScene(world, continent)}
+	c.True(picture.serves(&picturing{scene: render.NewScene(world, continent, coarse)}))
+	c.False(picture.serves(&picturing{scene: render.NewScene(world, continent, region)}))
+}

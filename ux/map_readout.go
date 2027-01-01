@@ -167,8 +167,13 @@ func (r *mapReadout) text(p sphere.Vec3, reach float64) string {
 	case cell >= 0:
 		land = cells[cell]
 		kind = r.scene.Biome(m, land)
-		if river, exists := r.river(m, land); exists && !sea {
-			if name := riverName(m, &m.Rivers[river]); name != "" {
+		// A coarse map has none of its region's rivers, and those of its continent's map are drawn across it.
+		from, at := m, land
+		if m.Coarse() {
+			from, at = r.owner(p, m, land)
+		}
+		if river, exists := r.river(from, at); exists && !sea {
+			if name := riverName(from, &from.Rivers[river]); name != "" {
 				names = append(names, riverText(name))
 			}
 		}
@@ -528,12 +533,12 @@ func (r *mapReadout) regionAt(p sphere.Vec3) (path spec.Path, ok bool) {
 
 // addable returns the path of the region whose land the point of the unit sphere is on, as regionAt does, and the
 // kinds of settlement that the view marks there, which are those that may be added from it: every kind that it marks
-// if the scene has the region's map, and otherwise only a city.
+// if the scene has the region's own map, and otherwise only a city.
 func (r *mapReadout) addable(p sphere.Vec3) (region spec.Path, kinds []settlement.Kind, ok bool) {
 	if region, ok = r.regionAt(p); !ok {
 		return "", nil, false
 	}
-	if slices.ContainsFunc(r.beside, func(m *gen.Map) bool { return m.Path == region }) {
+	if slices.ContainsFunc(r.beside, func(m *gen.Map) bool { return m.Path == region && !m.Coarse() }) {
 		for _, kind := range settlement.Kinds {
 			if kind >= r.least {
 				kinds = append(kinds, kind)

@@ -287,8 +287,8 @@ func (s *session) arrive(tab viewTab) {
 const limitSlack = 2 << 20
 
 // showContinents has the tab of a world show the maps of the continents in view, and then leaves room for no other
-// map, so that none of a region is generated and no overview is cut until the test makes room. The test has
-// ux.RegionLimit put back.
+// map and abandons what the world began to cut while there was room, so that none of a region is generated and
+// neither an overview nor a coarse map is cut until the test makes room. The test has ux.RegionLimit put back.
 func (s *session) showContinents(world *ux.WorldDockable) {
 	s.t.Helper()
 	s.True(s.Do(func() {
@@ -305,6 +305,7 @@ func (s *session) showContinents(world *ux.WorldDockable) {
 			return false
 		}
 		*ux.RegionLimit = world.HeldSize() + limitSlack
+		world.StopCutting()
 		ux.LimitRegions()
 		return true
 	})
@@ -1032,9 +1033,9 @@ func TestMapsOfViewsBehindAreLetGoFirst(t *testing.T) {
 }
 
 // TestWorldTabDrawsFinerMapsWithinTheLimit pins that the tab of a world shows the maps of the continents in view and
-// of no region while all of the world is in view, that zoomed in on a region it calls for that region's map and asks
-// for none while there is no room for one, that once there is room it says that maps are on their way until they are
-// there, with no button to cancel, shows the region's map and, zoomed in on a village of it, names that under the
+// that of no region while all of the world is in view, that zoomed in on a region it calls for that region's map and
+// asks for none while there is no room for one, that once there is room it says that maps are on their way until they
+// are there, with no button to cancel, shows the region's map and, zoomed in on a village of it, names that under the
 // mouse, and that zoomed back out it lets the maps of the regions go.
 func TestWorldTabDrawsFinerMapsWithinTheLimit(t *testing.T) {
 	// The limit and whether finer maps are shown are changed on the UI thread, and put back once the session has ended.
@@ -1043,12 +1044,15 @@ func TestWorldTabDrawsFinerMapsWithinTheLimit(t *testing.T) {
 	d, m := s.waitForMap()
 	world := d.World()
 	view := d.MapView()
-	// shown returns the paths of the maps that the tab shows along with the world's, in order.
+	// shown returns the paths of the maps that the tab shows along with the world's, in order, less the coarse maps of
+	// regions, which it calls for from further out.
 	shown := func() []spec.Path {
 		return onUI(s, func() []spec.Path {
 			paths := make([]spec.Path, 0, len(view.Beside()))
 			for _, one := range view.Beside() {
-				paths = append(paths, one.Path)
+				if !one.Coarse() {
+					paths = append(paths, one.Path)
+				}
 			}
 			return paths
 		})
@@ -1283,6 +1287,105 @@ func TestWorldTabDrawsByOverviews(t *testing.T) {
 	s.waitForMap()
 	drawnBy, _ = view.PicturedOverviews()
 	s.Equal(len(all), drawnBy)
+}
+
+// TestWorldTabDrawsByCoarseMaps pins that the tab of a world whose view is in on a region, though not as far as it
+// calls for the region's map at, has a coarse map of the region cut and shows it, that the coarse maps count toward
+// the limit and are let go before the map of their continent, that the world lets go of them once the view is back
+// out, that in again it shows the coarse map which is then read, and that further in it shows the region's own map in
+// place of that, which the world then lets go.
+func TestWorldTabDrawsByCoarseMaps(t *testing.T) {
+	uxtest.Swap(t, ux.RegionLimit, *ux.RegionLimit)
+	// A coarse map that has been let go is read from where the maps that are generated are kept.
+	uxtest.Swap(t, &ux.MapCacheDir, t.TempDir())
+	// The world has one small continent, whose cells a view of all of it shows too near each other to keep a coarse
+	// map for, and its regions have a coarse map at one level.
+	small := spec.New("world", gen.Version)
+	small.World.MeshLevel.World = new(spec.MinWorldMeshLevel)
+	small.World.MeshLevel.Continent = new(8)
+	small.World.MeshLevel.Region = new(10)
+	small.World.OceanFraction = new(0.97)
+	file := filepath.Join(t.TempDir(), "world"+spec.Extension)
+	check.New(t).NoError(small.Save(file))
+	s := start(t, file)
+	d, _ := s.waitForMap()
+	world := d.World()
+	view := d.MapView()
+	s.True(s.Do(func() {
+		ux.FinerMaps = true
+		ux.LimitRegions()
+	}))
+	s.arrive(world)
+	continentPath := onUI(s, world.Calls)[0]
+	continent := onUI(s, func() *gen.Map { return world.NodeMap(continentPath) })
+	region := &continent.Regions[len(continent.Regions)-1]
+	regionPath := continentPath.Child(region.ID)
+	levels := gen.CoarseLevels(&continent.Params)
+	s.Equal(1, len(levels))
+	// zoomIn turns the wheel over the middle of the region until the view shows the cells of the continent's map at
+	// least the given number of points apart, which a turn no more than doubles.
+	zoomIn := func(points float64) {
+		for onUI(s, func() bool {
+			shown := view.View()
+			apart, ok := shown.Apart(sphere.Spacing(continent.Mesh.Level))
+			return ok && apart < points
+		}) {
+			s.Wheel(s.spot(view, region.Center), geom.NewPoint(0, 1000), mod.None)
+		}
+	}
+	// coarse returns the coarse map of the region that the view shows, or nil if it shows none. It is for the UI
+	// thread.
+	coarse := func() *gen.Map {
+		for _, m := range view.Beside() {
+			if m.Path == regionPath && m.Coarse() {
+				return m
+			}
+		}
+		return nil
+	}
+
+	// A view that calls for the region's map once it shows those cells 3 points apart calls for the coarse map at half
+	// that.
+	zoomIn(1.5)
+	uxtest.WaitFor(t, s.HeadlessScreen, "the coarse map of the region to be cut and drawn", func() bool {
+		return coarse() != nil && view.Drawn()
+	})
+	s.Equal(levels[0], onUI(s, coarse).Mesh.Level)
+	s.False(onUI(s, func() bool { return world.Wants(regionPath) }), "the map of the region is kept for a coarse map of it")
+
+	// With room for the map of the continent alone, the coarse maps go and it stays.
+	var left int
+	var kept bool
+	s.True(s.Do(func() {
+		*ux.RegionLimit = world.HeldSize()
+		ux.LimitRegions()
+		left = len(world.CoarseMaps())
+		kept = world.NodeMap(continentPath) != nil
+		*ux.RegionLimit = math.MaxInt64
+		ux.LimitRegions()
+	}))
+	s.Equal(0, left)
+	s.True(kept, "the map of the continent was let go before the coarse maps of its regions")
+	uxtest.WaitFor(t, s.HeadlessScreen, "the coarse map of the region to be shown again", func() bool {
+		return coarse() != nil && view.Drawn()
+	})
+
+	s.True(s.Do(view.ZoomToFit))
+	uxtest.WaitFor(t, s.HeadlessScreen, "the coarse maps to be let go", func() bool { return len(world.CoarseMaps()) == 0 })
+
+	uxtest.WaitFor(t, s.HeadlessScreen, "the coarse map of the region to be kept with the maps that are generated",
+		func() bool { return world.CoarseAtHand(regionPath, levels[0]) })
+	zoomIn(1.5)
+	uxtest.WaitFor(t, s.HeadlessScreen, "the coarse map of the region to be read and drawn", func() bool {
+		return coarse() != nil && view.Drawn()
+	})
+
+	zoomIn(3)
+	s.arrive(world)
+	own := onUI(s, func() *gen.Map { return world.NodeMap(regionPath) })
+	s.True(own != nil && slices.Contains(onUI(s, view.Beside), own), "the map of the region is not shown")
+	s.Nil(onUI(s, coarse), "the coarse map of the region is shown along with the region's own")
+	s.False(slices.Contains(onUI(s, world.CoarseMaps), regionPath), "the world keeps a coarse map of a region that it has the map of")
 }
 
 // TestSettingsLimitTheMapCache pins that the maps a world generates are kept in the directory for them, and that the

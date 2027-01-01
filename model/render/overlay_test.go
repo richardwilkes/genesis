@@ -18,6 +18,7 @@ import (
 
 	"github.com/richardwilkes/genesis/model/enums/overlay"
 	"github.com/richardwilkes/genesis/model/enums/road"
+	"github.com/richardwilkes/genesis/model/enums/settlement"
 	"github.com/richardwilkes/genesis/model/enums/style"
 	"github.com/richardwilkes/genesis/model/gen"
 	"github.com/richardwilkes/genesis/model/render"
@@ -569,8 +570,13 @@ func TestLinesAreDrawnWhole(t *testing.T) {
 	longest := slices.MaxFunc(m.Rivers, func(a, b gen.River) int { return len(a.Cells) - len(b.Cells) })
 	// The flow is enough for the river to be drawn at any scale.
 	wet, course := river(longest.Cells, 2000)
+	// Every road is a highway, which is drawn at any scale.
 	own := *m
 	own.Parent = &above
+	own.Roads = slices.Clone(m.Roads)
+	for i := range own.Roads {
+		own.Roads[i].Kind = road.Highway
+	}
 	var roads []sphere.Vec3
 	for _, line := range render.RoadLines(&own) {
 		if len(line) > 1 {
@@ -968,6 +974,10 @@ func TestRegionOverlays(t *testing.T) {
 	if len(m.Settlements) < 5 || len(m.Roads) < 5 {
 		t.Fatalf("the region has %d settlements and %d roads", len(m.Settlements), len(m.Roads))
 	}
+	// The world is taken to be so small that a view of the whole region is near enough to mark all that its map has.
+	small := *m
+	small.Params.RadiusKM = spec.MinRadiusKM
+	m = &small
 	view := render.Frame(region.Center, region.Radius, 512)
 	// spot returns where the view shows a point of the sphere.
 	spot := func(p sphere.Vec3) [2]float64 {
@@ -1085,6 +1095,39 @@ func TestRegionOverlays(t *testing.T) {
 	other.Roads = []gen.Road{{Cells: []int32{cell}, Kind: road.Highway}}
 	c.True(slices.Equal(picture(t, m, &view, 0).Pix, picture(t, &other, &view, render.NewOverlays(overlay.Roads)).Pix),
 		"a road of one cell is drawn")
+
+	// What is marked goes by how many kilometers there are to a point of the view, which here the size of the world
+	// sets. A kind of place or of road that the view marks makes a difference to the picture, and no other does.
+	points, ok := view.Apart(1)
+	c.True(ok)
+	both := render.NewOverlays(overlay.Cities, overlay.Roads)
+	for _, one := range []struct {
+		km     float64
+		places settlement.Kind
+		roads  road.Kind
+	}{
+		{km: 2 * render.TownScale, places: settlement.City, roads: road.Highway},
+		{km: math.Sqrt(render.TownScale * render.VillageScale), places: settlement.Town, roads: road.Road},
+		{km: render.VillageScale / 2, places: settlement.Village, roads: road.Track},
+	} {
+		sized := *m
+		sized.Params.RadiusKM = one.km * points
+		all := picture(t, &sized, &view, both).Pix
+		for _, kind := range settlement.Kinds {
+			less := sized
+			less.Settlements = slices.DeleteFunc(slices.Clone(m.Settlements), func(place gen.Settlement) bool {
+				return place.Kind == kind
+			})
+			c.Equal(kind >= one.places, !slices.Equal(all, picture(t, &less, &view, both).Pix),
+				"at %v km to a point, the picture shows each %v", one.km, kind)
+		}
+		for _, kind := range road.Kinds {
+			less := sized
+			less.Roads = slices.DeleteFunc(slices.Clone(m.Roads), func(way gen.Road) bool { return way.Kind == kind })
+			c.Equal(kind >= one.roads, !slices.Equal(all, picture(t, &less, &view, both).Pix),
+				"at %v km to a point, the picture shows each %v", one.km, kind)
+		}
+	}
 }
 
 // TestOutline pins that the line around a region crosses every edge of the mesh that leaves the region, does so where

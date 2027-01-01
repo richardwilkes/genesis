@@ -138,3 +138,12 @@ func StageTimes(reports [][2]string) map[string]time.Duration {
 // RegionsApart is how many points apart a view shows the cells of a continent's map when it calls for the maps of the
 // continent's regions.
 const RegionsApart = regionsApart
+
+// TownScale and VillageScale are the most kilometers to a point that a view may have and still mark towns and draw
+// roads, and mark villages and draw tracks. AllApart is how many points apart a view shows the cells of a region's map
+// when it marks all of them whatever its scale.
+const (
+	TownScale    = townScale
+	VillageScale = villageScale
+	AllApart     = allApart
+)

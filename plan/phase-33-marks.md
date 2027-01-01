@@ -1,6 +1,6 @@
 # Phase 33: cities, then towns, then villages as a map is zoomed in
 
-Status: not started
+Status: in progress
 
 Goal: what a map marks goes by how far it is zoomed in: cities from far out, then towns, then villages, and
 highways, then roads, then tracks, on every tab and whichever maps it has.
@@ -47,7 +47,7 @@ Asked through the question dialog, with pictures of one stretch of "demo" at a l
 
 ## Tasks
 
-- [ ] `model/render`: places and roads are left out by kind beyond the scale for each.
+- [x] `model/render`: places and roads are left out by kind beyond the scale for each.
 - [ ] `ux`: the readout and the menu go by what is marked.
 - [ ] Pictures at a ladder of zooms, and Rich's choices recorded here.
 - [ ] `plan/design.md`: "Rendering" and "App".
@@ -62,4 +62,13 @@ Asked through the question dialog, with pictures of one stretch of "demo" at a l
 
 ## Notes and deviations
 
-None yet.
+- `render.Marked` gives the least kind of place and of road that a view marks, which is what a picture goes by.
+- A view that shows the cells of a region's map 4 points apart or more marks all that the map has, whatever its
+  scale. A view goes no further in than 8 points apart, and a world with large cells, such as one of a coarse mesh
+  or of a large planet, has more kilometers to a point there than the scale for villages: 2.9 for a world of the
+  least mesh and a radius of 20,000 km. Without this its villages would never be marked.
+- Nothing but cities and highways is marked until a continent's cells are 3 points apart, which is when phase 32
+  asks for the maps of regions. Towns are thus never marked from further out than that, as the approach has it, on
+  a world of any size. On "demo" that is 2.5 km to a point.
+- The tab of a region marks by its scale as every tab does, so one that frames a large region has no villages
+  until it is zoomed in. The pictures of `-render` go by the same rule.

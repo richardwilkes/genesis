@@ -295,15 +295,16 @@ func (s *spotter) trace(path *unison.Path, points []sphere.Vec3, reach float32) 
 // each is, with the lesser ones beneath. Each part of the world has the roads of the finest map that covers it, among
 // those that have any: a region's own, and beyond them the highways of the rest of its continent. Where the maps of
 // several regions lie side by side, each has all of the roads between its own places, and of a highway what kept
-// gives it.
+// gives it. The kinds of road that Marked leaves out of the view are not drawn.
 func startRoads(s *Scene, view *View) func(canvas *unison.Canvas) {
 	size, _ := placeSize(view)
 	// What is drawn of a road reaches no further from its middle than this.
 	reach := float32(roadHighway*float64(size)/2 + 1)
+	_, least := Marked(s, view)
 	var jobs []func() []*unison.Path
 	for i, m := range s.maps {
 		if hasRoads(m) {
-			jobs = append(jobs, func() []*unison.Path { return s.roadPaths(i, view, reach) })
+			jobs = append(jobs, func() []*unison.Path { return s.roadPaths(i, view, reach, least) })
 		}
 	}
 	lines := apart(jobs)
@@ -322,8 +323,9 @@ func hasRoads(m *gen.Map) bool {
 }
 
 // roadPaths returns the roads of one of a scene's maps as a view shows them, those of each kind in the path at its
-// index, given how far from its middle what is drawn of a road may reach, in pixels.
-func (s *Scene) roadPaths(i int, view *View, reach float32) []*unison.Path {
+// index, given how far from its middle what is drawn of a road may reach, in pixels, and the least kind of road to
+// draw.
+func (s *Scene) roadPaths(i int, view *View, reach float32, least road.Kind) []*unison.Path {
 	m := s.maps[i]
 	lines := newRoadTracer(view, reach)
 	several := s.several(i)
@@ -339,6 +341,7 @@ func (s *Scene) roadPaths(i int, view *View, reach float32) []*unison.Path {
 	for k := range m.Roads {
 		one := &m.Roads[k]
 		switch {
+		case one.Kind < least:
 		case several && one.Parent != gen.None:
 			highway, found := highways[one.Parent]
 			if !found {
@@ -524,12 +527,14 @@ func Places(s *Scene) []Place {
 }
 
 // drawCities marks the places where people live, larger the more of them there are, and names them, the largest
-// first. A place whose mark there is no room for is left out, as is a name that there is no room for.
+// first. A place whose mark there is no room for is left out, as is a name that there is no room for, and so are the
+// kinds of place that Marked leaves out of the view.
 func drawCities(canvas *unison.Canvas, s *Scene, view *View) {
 	places := Places(s)
 	if len(places) == 0 {
 		return
 	}
+	least, _ := Marked(s, view)
 	_, size := placeSize(view)
 	spots := newSpotter(view)
 	fonts := [...]unison.Font{
@@ -549,6 +554,9 @@ func drawCities(canvas *unison.Canvas, s *Scene, view *View) {
 	apart := spaced{taken: taken, space: citySpace * size}
 	for i := range places {
 		one := &places[i]
+		if one.Kind < least {
+			continue
+		}
 		at := spots.spot(one.At)
 		if !at.shown || at.at.X < 0 || at.at.Y < 0 || at.at.X > float32(view.Width) || at.at.Y > float32(view.Height) {
 			continue

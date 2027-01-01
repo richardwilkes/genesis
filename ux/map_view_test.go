@@ -11,10 +11,14 @@ package ux
 
 import (
 	"math"
+	"slices"
 	"testing"
 
+	"github.com/richardwilkes/genesis/model/enums/settlement"
 	"github.com/richardwilkes/genesis/model/enums/style"
+	"github.com/richardwilkes/genesis/model/gen"
 	"github.com/richardwilkes/genesis/model/render"
+	"github.com/richardwilkes/genesis/model/spec"
 	"github.com/richardwilkes/genesis/model/sphere"
 	"github.com/richardwilkes/toolbox/v3/check"
 )
@@ -46,4 +50,64 @@ func TestTurningGlobeIsPicturedWithFewerPixels(t *testing.T) {
 	v.SetGlobe(false)
 	v.port.resize(4000, 3000, 2)
 	c.Equal(4000, v.shown().view.Width)
+}
+
+// TestMapViewNamesAndOffersWhatItMarks pins that a map view names a place, and offers to add one of a kind, only where
+// its view marks that kind: a village from as far in as the view goes, and of what a region's map has only its cities
+// from a view of the whole continent. What it marks goes by the points of the view, whatever the display's density.
+func TestMapViewNamesAndOffersWhatItMarks(t *testing.T) {
+	c := check.New(t)
+	s := spec.New("marks", gen.Version)
+	s.World.MeshLevel.World = new(spec.MinWorldMeshLevel)
+	atlas := gen.NewAtlas(s)
+	continent, err := atlas.Node(t.Context(), "c1", nil)
+	c.NoError(err)
+	at := slices.IndexFunc(continent.Regions, func(region gen.Region) bool { return len(region.Cities) != 0 })
+	if at < 0 {
+		t.Fatal("no region has a city")
+	}
+	m, err := atlas.Node(t.Context(), continent.Path.Child(continent.Regions[at].ID), nil)
+	c.NoError(err)
+	village := &m.Settlements[len(m.Settlements)-1]
+	c.Equal(settlement.Village, village.Kind)
+	city := &m.Settlements[0]
+	c.Equal(settlement.City, city.Kind)
+	// The view is of the continent, with the village in the middle, where zooming keeps it.
+	where := m.Mesh.Pos[village.Cell]
+	whole := continent.Parent.Continents[0].Radius
+	v := NewMapView(&MapFrames{
+		Flat:  render.Frame(where, whole, 1024),
+		Globe: render.Globe(where, whole, 1024),
+		Cells: sphere.Spacing(m.Mesh.Level),
+	}, false, style.Biome, 0)
+	v.SetMap(m)
+	v.port.resize(1024, 1024, 1)
+	for _, one := range []struct {
+		name  string
+		kinds []settlement.Kind
+		zoom  float64
+	}{
+		{name: "the whole continent", kinds: []settlement.Kind{settlement.City}, zoom: 1},
+		{name: "as far in as the view goes", kinds: settlement.Kinds, zoom: math.MaxFloat32},
+	} {
+		v.Zoom(one.zoom)
+		r := v.described()
+		_, kinds, ok := r.addable(where)
+		c.True(ok, one.name)
+		c.Equal(one.kinds, kinds, one.name)
+		c.Equal(len(one.kinds) > 1, r.placeNear(where, v.reach()) != nil, "the village, from %s", one.name)
+		c.NotNil(r.placeNear(m.Mesh.Pos[city.Cell], v.reach()), "the city, from %s", one.name)
+	}
+
+	// left returns the scale, in points, of the first view to leave villages out as the map is zoomed out on a display
+	// of the given density.
+	left := func(density float64) float64 {
+		v.port.resize(int(1024*density), int(1024*density), density)
+		v.Zoom(math.MaxFloat32)
+		for v.described().least == settlement.Village {
+			v.Zoom(0.9)
+		}
+		return v.port.view.Scale / density
+	}
+	c.Equal(left(1), left(2))
 }

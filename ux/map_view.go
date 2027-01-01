@@ -169,7 +169,7 @@ func NewMapView(frames *MapFrames, globe bool, look style.Style, overlays render
 	v.MouseWheelCallback = v.mouseWheel
 	v.ContextMenuCallback = func(where geom.Point) unison.Menu {
 		if p, ok := v.pointAt(where); ok && v.menuCallback != nil && v.readout != nil {
-			return v.menuCallback(v.readout, p, v.reach())
+			return v.menuCallback(v.described(), p, v.reach())
 		}
 		return nil
 	}
@@ -477,6 +477,14 @@ func (v *MapView) reach() float64 {
 	return hoverReach * v.port.density / v.port.view.Scale
 }
 
+// described returns what describes the map, which must have one, told which kinds of place the view marks.
+func (v *MapView) described() *mapReadout {
+	view := v.port.view
+	view.Density = v.port.density
+	v.readout.least, _ = render.Marked(v.wanted.scene, &view)
+	return v.readout
+}
+
 func (v *MapView) updateHover() {
 	if v.HoverCallback == nil {
 		return
@@ -484,7 +492,7 @@ func (v *MapView) updateHover() {
 	var text string
 	if v.hovering && v.readout != nil {
 		if p, ok := v.pointAt(v.mouse); ok {
-			text = v.readout.text(p, v.reach())
+			text = v.described().text(p, v.reach())
 		}
 	}
 	v.HoverCallback(text)

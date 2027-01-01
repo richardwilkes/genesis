@@ -48,7 +48,7 @@ Asked through the question dialog, with pictures of one stretch of "demo" at a l
 ## Tasks
 
 - [x] `model/render`: places and roads are left out by kind beyond the scale for each.
-- [ ] `ux`: the readout and the menu go by what is marked.
+- [x] `ux`: the readout and the menu go by what is marked.
 - [ ] Pictures at a ladder of zooms, and Rich's choices recorded here.
 - [ ] `plan/design.md`: "Rendering" and "App".
 
@@ -63,6 +63,8 @@ Asked through the question dialog, with pictures of one stretch of "demo" at a l
 ## Notes and deviations
 
 - `render.Marked` gives the least kind of place and of road that a view marks, which is what a picture goes by.
+  A map view asks it for the view that it shows each time it describes a point, so the readout and the menu go by
+  it too.
 - A view that shows the cells of a region's map 4 points apart or more marks all that the map has, whatever its
   scale. A view goes no further in than 8 points apart, and a world with large cells, such as one of a coarse mesh
   or of a large planet, has more kilometers to a point there than the scale for villages: 2.9 for a world of the

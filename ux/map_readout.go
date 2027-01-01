@@ -40,8 +40,10 @@ type mapReadout struct {
 	// above finds the points of a region's map in the maps above it, which say whose land they are on, for each
 	// continent's map that such a point has been looked for in.
 	above map[*gen.Map]*render.Finder
-	// places holds the places that a city may be found among.
+	// places holds the places that a city may be found among, and least is the least kind of them that the view
+	// marks, which is the least that is named or offered.
 	places []render.Place
+	least  settlement.Kind
 	// rivers holds, for each map that a point has been found in, the index in its Rivers of the largest river that
 	// runs through each cell that has one.
 	rivers map[*gen.Map]map[int32]int
@@ -192,10 +194,14 @@ func (r *mapReadout) text(p sphere.Vec3, reach float64) string {
 	}, names...), readoutSeparator)
 }
 
-// placeNear returns the nearest of the map's places that are within reach of the point, in radians, or nil.
+// placeNear returns the nearest of the map's places that the view marks and that are within reach of the point, in
+// radians, or nil.
 func (r *mapReadout) placeNear(p sphere.Vec3, reach float64) *render.Place {
 	var nearest *render.Place
 	for i := range r.places {
+		if r.places[i].Kind < r.least {
+			continue
+		}
 		if angle := p.AngleTo(r.places[i].At); angle <= reach {
 			reach = angle
 			nearest = &r.places[i]
@@ -468,14 +474,19 @@ func (r *mapReadout) regionAt(p sphere.Vec3) (path spec.Path, ok bool) {
 }
 
 // addable returns the path of the region whose land the point of the unit sphere is on, as regionAt does, and the
-// kinds of settlement that the scene shows there, which are those that may be added from it: every kind if the scene
-// has the region's map, and otherwise only a city.
+// kinds of settlement that the view marks there, which are those that may be added from it: every kind that it marks
+// if the scene has the region's map, and otherwise only a city.
 func (r *mapReadout) addable(p sphere.Vec3) (region spec.Path, kinds []settlement.Kind, ok bool) {
 	if region, ok = r.regionAt(p); !ok {
 		return "", nil, false
 	}
 	if slices.ContainsFunc(r.beside, func(m *gen.Map) bool { return m.Path == region }) {
-		return region, settlement.Kinds, true
+		for _, kind := range settlement.Kinds {
+			if kind >= r.least {
+				kinds = append(kinds, kind)
+			}
+		}
+		return region, kinds, true
 	}
 	return region, []settlement.Kind{settlement.City}, true
 }

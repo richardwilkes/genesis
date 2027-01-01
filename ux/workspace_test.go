@@ -448,9 +448,9 @@ func TestNavigatorOpensContinents(t *testing.T) {
 
 // TestDoubleClickingTheMapOpensWhatIsThere pins that double-clicking a world's map opens the continent under the
 // mouse, if any, and that double-clicking a continent's opens the region, in a tab that shows the region's own map
-// framed on the region, which names its villages under the mouse, and that the navigator and the inspector follow,
-// where the region can be renamed and generated afresh. The world keeps the region's map up to date for as long as the
-// tab is open, and no longer.
+// framed on the region, which zoomed in on a village names it under the mouse, and that the navigator and the
+// inspector follow, where the region can be renamed and generated afresh. The world keeps the region's map up to date
+// for as long as the tab is open, and no longer.
 func TestDoubleClickingTheMapOpensWhatIsThere(t *testing.T) {
 	s := start(t, writeWorld(t, "world"))
 	d, m := s.waitForMap()
@@ -489,6 +489,11 @@ func TestDoubleClickingTheMapOpensWhatIsThere(t *testing.T) {
 	if village == nil {
 		t.Fatal("the tab shows none of the region's settlements")
 	}
+	// A village is marked, and so named, from as far in as the view goes.
+	for range 3 {
+		s.Wheel(s.cellPoint(part.MapView(), int(village.Cell)), geom.NewPoint(0, 1000), mod.None)
+	}
+	s.waitForMap()
 	s.MouseMove(s.cellPoint(part.MapView(), int(village.Cell)), mod.None)
 	panel(s, part, func(l *unison.Label) bool { return containsAll(l.String(), village.Name, region.Name, own.Name) })
 	uxtest.Capture(t, s.HeadlessScreen, "region")
@@ -670,10 +675,17 @@ func TestSettlementsAreAddedRemovedAndRenamed(t *testing.T) {
 	button := func(name string) *unison.Button {
 		return panel(s, inspector, func(b *unison.Button) bool { return b.Accessibility.Name == name })
 	}
-	// The menu has an item for each kind of settlement to add, then a separator, then the one to remove what is there.
+	// The menu has an item for each kind of settlement to add, then a separator, then the one to remove what is there,
+	// once the tab is zoomed in on the cell as far as it goes, where its view marks every kind.
 	const village, removal = 0, 4
 	choose := func(cell int32, item int) {
-		uxtest.ChooseContextItem(t, s.HeadlessScreen, ux.Workspace.Window, s.cellPoint(tab.MapView(), int(cell)), item)
+		view := tab.MapView()
+		s.True(s.Do(view.ZoomToFit))
+		for range 3 {
+			s.Wheel(s.cellPoint(view, int(cell)), geom.NewPoint(0, 1000), mod.None)
+		}
+		s.waitForMap()
+		uxtest.ChooseContextItem(t, s.HeadlessScreen, ux.Workspace.Window, s.cellPoint(view, int(cell)), item)
 		_, shown = s.waitForMap()
 	}
 
@@ -956,8 +968,8 @@ func TestNeighborsAreShownWithinTheLimit(t *testing.T) {
 // TestWorldTabDrawsFinerMapsWithinTheLimit pins that the tab of a world shows the maps of the continents in view and
 // of no region while all of the world is in view, that zoomed in on a region it calls for that region's map and asks
 // for none while there is no room for one, that once there is room it says that maps are on their way until they are
-// there, with no button to cancel, shows the region's map and names a settlement of it under the mouse, and that
-// zoomed back out it lets the maps of the regions go.
+// there, with no button to cancel, shows the region's map and, zoomed in on a village of it, names that under the
+// mouse, and that zoomed back out it lets the maps of the regions go.
 func TestWorldTabDrawsFinerMapsWithinTheLimit(t *testing.T) {
 	// The limit and whether finer maps are shown are changed on the UI thread, and put back once the session has ended.
 	uxtest.Swap(t, ux.RegionLimit, *ux.RegionLimit)
@@ -1067,6 +1079,10 @@ func TestWorldTabDrawsFinerMapsWithinTheLimit(t *testing.T) {
 		t.Fatal("the region has no settlements")
 	}
 	place := &own.Settlements[len(own.Settlements)-1]
+	for range 4 {
+		s.Wheel(at(own.Mesh.Pos[place.Cell]), geom.NewPoint(0, 1000), mod.None)
+	}
+	arrive()
 	s.MouseMove(at(own.Mesh.Pos[place.Cell]), mod.None)
 	panel(s, d, func(l *unison.Label) bool { return containsAll(l.String(), "°", place.Name) })
 	uxtest.Capture(t, s.HeadlessScreen, "finer")

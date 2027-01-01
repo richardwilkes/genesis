@@ -23,19 +23,19 @@ import (
 const minRegionLimit = 2 << 30
 
 // regionLimit is the most memory, in bytes, that the maps of the continents and the regions of the open worlds may take
-// between them before those that no tab in front calls for are let go: half of what the machine has.
+// between them before those that no view in front calls for are let go: half of what the machine has.
 var regionLimit = max(int64(memory.Physical()/2), minRegionLimit)
 
-// limitRegions has each tab of a world that is in front of the others it is stacked with work out which maps its view
-// calls for and which it is to keep. A map that its world's tab is not to keep is let go, going by what the tab was
-// to keep when it was last in front, unless that is yet to be known of it. For as long as the maps that are left then take more memory than regionLimit
-// between them, more are let go: first those that no tab in front calls for, the one that was called for the longest
-// ago first, and then the furthest from the middle of the view that calls for it. A continent's goes after those of
-// its regions. While there is room, it then has one more generated for each tab in front whose view calls for a map
-// that is not there, letting go first of those that no tab in front calls for if that makes the room. Failing any
-// such map, the tab has one of the overviews that its view calls for cut, if there is room for the map of that region
-// for as long as it takes. Each tab in front then shows whether any such map is on its way, and is called by what its
-// view shows. Returns true if any map was let go.
+// limitRegions has each view of a world whose tab is in front of the others it is stacked with work out which maps it
+// calls for and which it is to keep. A map that no view of its world is to keep is let go, going by what each was to
+// keep when it was last in front, unless that is yet to be known of the map. For as long as the maps that are left
+// then take more memory than regionLimit between them, more are let go: first those that no view in front calls for,
+// the one that was called for the longest ago first, and then the furthest from the middle of the view that calls for
+// it. A continent's goes after those of its regions. While there is room, it then has one more generated for each view
+// in front that calls for a map which is not there, letting go first of those that no view in front calls for if that
+// makes the room. Failing any such map, the view has one of the overviews that it calls for cut, if there is room for
+// the map of that region for as long as it takes. Each view in front then shows whether any such map is on its way,
+// and its tab is called by what it shows. Returns true if any map was let go.
 func limitRegions() bool {
 	if Workspace.limiting {
 		return false
@@ -43,21 +43,33 @@ func limitRegions() bool {
 	Workspace.limiting = true
 	defer func() { Workspace.limiting = false }()
 	Workspace.shown++
-	var worlds []*WorldDockable
+	var front []*worldView
 	Workspace.DocumentDock.RootDockLayout().ForEachDockContainer(func(dc *unison.DockContainer) bool {
-		if world, ok := dc.CurrentDockable().(*WorldDockable); ok && !world.closed {
-			worlds = append(worlds, world)
+		var view *worldView
+		switch tab := dc.CurrentDockable().(type) {
+		case *WorldDockable:
+			view = &tab.worldView
+		case *ViewDockable:
+			view = &tab.worldView
+		default:
+			return false
+		}
+		if !view.closed {
+			front = append(front, view)
 		}
 		return false
 	})
-	// rank holds how many maps the view of a tab in front calls for ahead of that of a node.
+	// rank holds how many maps a view in front calls for ahead of that of a node, going by the view that has the
+	// fewest.
 	rank := make(map[*nodeMap]int)
-	for _, world := range worlds {
-		world.look()
-		for i, path := range world.calls {
-			if node := world.nodes[path]; node != nil {
+	for _, view := range front {
+		view.look()
+		for i, path := range view.calls {
+			if node := view.world.nodes[path]; node != nil {
 				node.shown = Workspace.shown
-				rank[node] = i
+				if ahead, ok := rank[node]; !ok || i < ahead {
+					rank[node] = i
+				}
 			}
 		}
 	}
@@ -78,7 +90,7 @@ func limitRegions() bool {
 		}
 		// Letting go of one map may let go of others, so all of that is done before any is counted.
 		for _, path := range slices.Collect(maps.Keys(world.nodes)) {
-			if world.nodes[path] != nil && !world.keeps[path] && !world.awaited(path) {
+			if world.nodes[path] != nil && !world.kept(path) && !world.awaited(path) {
 				world.dropNode(path)
 				let = true
 			}
@@ -122,7 +134,7 @@ func limitRegions() bool {
 		letGo()
 	}
 	// room reports whether there is room for a map that takes the given number of bytes, which it then counts, having
-	// let go of maps that no tab in front calls for if that is what it takes.
+	// let go of maps that no view in front calls for if that is what it takes.
 	room := func(need int64) bool {
 		for total+need > regionLimit && next < len(held) && held[next].shown != Workspace.shown {
 			letGo()
@@ -133,16 +145,16 @@ func limitRegions() bool {
 		total += need
 		return true
 	}
-	for _, world := range worlds {
-		world.askFiner(room)
+	for _, view := range front {
+		view.ask(room)
 		// An overview is not worth the map of another node.
-		world.askOverview(func(need int64) bool { return total+need <= regionLimit })
-		world.showFiner()
+		view.askCut(func(need int64) bool { return total+need <= regionLimit })
+		view.show()
 	}
-	// What a tab waits for may depend on what a later one asked for.
-	for _, world := range worlds {
-		world.showFinerProgress()
-		world.retitle()
+	// What a view waits for may depend on what a later one asked for.
+	for _, view := range front {
+		view.showProgress()
+		view.retitle()
 	}
 	return let
 }

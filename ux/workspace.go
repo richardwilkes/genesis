@@ -53,7 +53,7 @@ type KeyedDockable interface {
 	DockKey() string
 }
 
-// MapDockable is a document that shows the map of a world.
+// MapDockable is a document that shows a view of a world.
 type MapDockable interface {
 	unison.Dockable
 	// World returns the document of the world, which may be this one.
@@ -247,7 +247,7 @@ func isWorkspaceAllowedToClose() bool {
 			return false
 		}
 	}
-	// The tabs for the nodes of a world are not restored, so the world stands in for them.
+	// The other views of a world are not restored, so the world stands in for them.
 	active := ActiveDocument()
 	if world := activeWorld(); world != nil {
 		active = world

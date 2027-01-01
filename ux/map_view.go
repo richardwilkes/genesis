@@ -337,6 +337,14 @@ func (v *MapView) Holder() spec.Path {
 	return v.readout.holder(&v.port.view)
 }
 
+// showAs has the view show the part of the map that another view does.
+func (v *MapView) showAs(other *MapView) {
+	v.settle()
+	v.port = other.port
+	v.compass.describe()
+	v.MarkForRedraw()
+}
+
 // settle drops whatever view is on its way, for something else that is about to change the one shown.
 func (v *MapView) settle() {
 	if v.revealing != nil || v.awaited != nil {

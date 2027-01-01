@@ -25,6 +25,21 @@ func newWorldAction() *unison.Action {
 	}
 }
 
+// newViewAction returns the action that opens another view of the active world.
+func newViewAction() *unison.Action {
+	return &unison.Action{
+		ID:              NewViewItemID,
+		Title:           i18n.Text("New View"),
+		KeyBinding:      unison.KeyBinding{KeyCode: unison.KeyN, Modifiers: mod.Shift | mod.OSMenuCommand()},
+		EnabledCallback: func(_ *unison.Action, _ any) bool { return activeWorld() != nil },
+		ExecuteCallback: func(_ *unison.Action, _ any) {
+			if world := activeWorld(); world != nil {
+				world.NewView()
+			}
+		},
+	}
+}
+
 func openAction() *unison.Action {
 	return &unison.Action{
 		ID:              OpenItemID,

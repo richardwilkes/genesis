@@ -18,11 +18,13 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
+	"weak"
 
 	"github.com/richardwilkes/genesis/model/enums/level"
 	"github.com/richardwilkes/genesis/model/enums/overlay"
@@ -257,17 +259,24 @@ func (s *session) selected() []spec.Path {
 	})
 }
 
-// arrive waits for a world to have an up-to-date map of every node that the view of its tab calls for, and for the tab
+// viewTab is a tab that shows a view of a world: the world's own, or another.
+type viewTab interface {
+	ux.MapDockable
+	Calls() []spec.Path
+}
+
+// arrive waits for a world to have an up-to-date map of every node that the view of a tab calls for, and for the tab
 // to show them.
-func (s *session) arrive(world *ux.WorldDockable) {
+func (s *session) arrive(tab viewTab) {
 	s.t.Helper()
+	world := tab.World()
 	uxtest.WaitFor(s.t, s.HeadlessScreen, "the maps that the view calls for to be generated and drawn", func() bool {
-		for _, path := range world.Calls() {
+		for _, path := range tab.Calls() {
 			if world.NodeMap(path) == nil {
 				return false
 			}
 		}
-		return len(world.Calls()) != 0 && !world.Pending() && world.MapView().Drawn()
+		return len(tab.Calls()) != 0 && !world.Pending() && tab.MapView().Drawn()
 	})
 }
 
@@ -301,17 +310,18 @@ func (s *session) showContinents(world *ux.WorldDockable) {
 	s.arrive(world)
 }
 
-// showRegion has the tab of a world zoom in on a point of a region as far as it goes, waits for the maps that its view
-// then calls for, which that of the region is one of, and returns that one, having left room for no other map. The
-// tab must show the map of the region's continent.
-func (s *session) showRegion(world *ux.WorldDockable, region spec.Path, at sphere.Vec3) *gen.Map {
+// showRegion has a tab that is in front zoom in on a point of a region as far as it goes, waits for the maps that its
+// view then calls for, which that of the region is one of, and returns that one, having left room for no other map.
+// The world must have the map of the region's continent.
+func (s *session) showRegion(tab viewTab, region spec.Path, at sphere.Vec3) *gen.Map {
 	s.t.Helper()
+	world := tab.World()
 	s.True(s.Do(func() {
 		*ux.RegionLimit = math.MaxInt64
-		world.MapView().Fit(at, 0)
+		tab.MapView().Fit(at, 0)
 	}))
 	uxtest.WaitFor(s.t, s.HeadlessScreen, "the map of the region", func() bool {
-		for _, path := range world.Calls() {
+		for _, path := range tab.Calls() {
 			if world.NodeMap(path) == nil {
 				return false
 			}
@@ -323,14 +333,15 @@ func (s *session) showRegion(world *ux.WorldDockable, region spec.Path, at spher
 		ux.LimitRegions()
 		return true
 	})
-	return s.settled(world, region)
+	return s.settled(tab, region)
 }
 
-// settled waits for a world to have an up-to-date map of a node, and for its tab to show it, and returns the map.
-func (s *session) settled(world *ux.WorldDockable, path spec.Path) *gen.Map {
+// settled waits for a world to have an up-to-date map of a node, and for a tab to show it, and returns the map.
+func (s *session) settled(tab ux.MapDockable, path spec.Path) *gen.Map {
 	s.t.Helper()
+	world := tab.World()
 	uxtest.WaitFor(s.t, s.HeadlessScreen, "the map of the node to be generated and drawn", func() bool {
-		return world.NodeMap(path) != nil && !world.Pending() && world.MapView().Drawn()
+		return world.NodeMap(path) != nil && !world.Pending() && tab.MapView().Drawn()
 	})
 	return onUI(s, func() *gen.Map { return world.NodeMap(path) })
 }
@@ -852,6 +863,171 @@ func TestSettlementsAreAddedRemovedAndRenamed(t *testing.T) {
 	s.press(unison.KeyZ)
 	wait()
 	s.Nil(find("p1"))
+}
+
+// TestViewsOfAWorld pins that New View opens another view of the active world in a tab of its own, which starts out
+// showing what the view in front does, that each view then has a place and a look of its own, that both show the world
+// as a change makes it and draw attention to what is selected in the navigator, and that closing the other view leaves
+// the world open, while closing the world closes both.
+func TestViewsOfAWorld(t *testing.T) {
+	s := start(t, writeWorld(t, "world"))
+	first, before := s.waitForMap()
+	s.True(s.Do(func() { first.MapView().Zoom(4) }))
+	s.waitForMap()
+	place := onUI(s, first.MapView().View)
+	newView := func() *ux.ViewDockable {
+		t.Helper()
+		uxtest.ChooseMenuItem(t, s.HeadlessScreen, ux.Workspace.Window, ux.NewViewItemID)
+		d, _ := s.waitForMap()
+		view, ok := d.(*ux.ViewDockable)
+		if !ok {
+			t.Fatal("the active document is not another view of the world")
+		}
+		return view
+	}
+	second := newView()
+	s.Equal(2, len(s.titles()))
+	s.True(second.World() == first.World())
+	s.Equal(place, onUI(s, second.MapView().View))
+	s.True(onUI(s, second.MapView().Map) == before, "the view does not show the map of the world")
+
+	// The first is moved and the second given another look, and neither changes the other.
+	s.True(s.Do(first.MapView().ZoomToFit))
+	s.NotEqual(place, onUI(s, first.MapView().View))
+	s.Equal(place, onUI(s, second.MapView().View))
+	popup := panel(s, second, func(*unison.PopupMenu[style.Style]) bool { return true })
+	uxtest.ChoosePopupItem(t, s.HeadlessScreen, popup, slices.Index(style.Styles, style.Elevation))
+	s.Equal(style.Elevation, onUI(s, second.MapView().Style))
+	s.Equal(style.DefaultStyle, onUI(s, first.MapView().Style))
+
+	s.enter(oceanField, "65")
+	_, after := s.waitForMap()
+	s.True(after != before)
+	s.True(onUI(s, first.MapView().Map) == after, "the world's own view does not show the world as it is now")
+	s.press(unison.KeyZ)
+	s.waitForMap()
+	s.Nil(onUI(s, second.MapView().Highlight))
+	s.True(s.Do(func() {
+		ux.Workspace.Navigator.SelectNode(first.World(), spec.WorldPath.Child(before.Continents[0].ID))
+	}))
+	s.NotNil(onUI(s, second.MapView().Highlight))
+
+	// The view closes without a word, and the world stays. Another view closes along with the world.
+	s.press(unison.KeyW)
+	s.Nil(uxtest.Dialog(s.HeadlessScreen))
+	s.Equal([]string{"world"}, s.titles())
+	newView()
+	s.activate(first)
+	s.press(unison.KeyW)
+	s.Equal(0, len(s.titles()))
+}
+
+// TestViewOfAWorldWithoutAMap pins that a view which is opened while its world has no map says why, as the world's own
+// tab does, and that its buttons have the world generated and stop that.
+func TestViewOfAWorldWithoutAMap(t *testing.T) {
+	s := start(t)
+	s.press(unison.KeyN) // At the default level of detail, so that there is ample time to cancel it
+	world := s.active().World()
+	button := func(tab unison.Paneler, title string) *unison.Button {
+		return panel(s, tab, func(b *unison.Button) bool { return b.Text.String() == title })
+	}
+	s.click(button(world, "Cancel"))
+	uxtest.ChooseMenuItem(t, s.HeadlessScreen, ux.Workspace.Window, ux.NewViewItemID)
+	view, ok := s.active().(*ux.ViewDockable)
+	if !ok {
+		t.Fatal("the active document is not another view of the world")
+	}
+	s.click(button(view, "Generate"))
+	s.True(onUI(s, world.Generating))
+	s.click(button(view, "Cancel"))
+	s.False(onUI(s, world.Generating))
+}
+
+// TestMapsOfViewsBehindAreLetGoFirst pins that a map which a view of a world keeps is kept while that view is behind
+// another, that over the limit it is let go before any that the view in front calls for, though it is the newer, after
+// which nothing keeps it from being freed, that it is generated again at the cost of the others once its view is the
+// one in front, and that a map which only a view that has been closed kept is let go.
+func TestMapsOfViewsBehindAreLetGoFirst(t *testing.T) {
+	uxtest.Swap(t, ux.RegionLimit, *ux.RegionLimit)
+	s := start(t, writeWorld(t, "world"))
+	d, m := s.waitForMap()
+	world := d.World()
+	s.showContinents(world)
+	// Each view is zoomed in on a city of a continent of its own, so neither calls for a map that the other does.
+	var regions [2]spec.Path
+	var cities [2]sphere.Vec3
+	for i := range regions {
+		path := spec.WorldPath.Child(m.Continents[i].ID)
+		own := onUI(s, func() *gen.Map { return world.NodeMap(path) })
+		regions[i] = path.Child(own.Regions[own.Cities[0].Region].ID)
+		cities[i] = own.Mesh.Pos[own.Cities[0].Cell]
+	}
+	s.showRegion(world, regions[0], cities[0])
+	first := onUI(s, world.Calls)
+	uxtest.ChooseMenuItem(t, s.HeadlessScreen, ux.Workspace.Window, ux.NewViewItemID)
+	other, ok := s.active().(*ux.ViewDockable)
+	if !ok {
+		t.Fatal("the active document is not another view of the world")
+	}
+	s.showRegion(other, regions[1], cities[1])
+	second := onUI(s, other.Calls)
+	// kept returns how many of the maps that a view called for the world still has.
+	kept := func(paths []spec.Path) int {
+		return onUI(s, func() int {
+			count := 0
+			for _, path := range paths {
+				if world.Wants(path) {
+					count++
+				}
+			}
+			return count
+		})
+	}
+	s.False(slices.ContainsFunc(first, func(path spec.Path) bool { return slices.Contains(second, path) }),
+		"the views call for the same map")
+	s.Equal(len(first), kept(first), "a map that the view behind keeps was let go with room for it")
+
+	// With the world's own view in front and over the limit by a byte, one map goes, which is one that only the other
+	// view calls for.
+	s.activate(world)
+	s.waitForMap()
+	behind := onUI(s, func() []weak.Pointer[gen.Map] {
+		maps := make([]weak.Pointer[gen.Map], len(second))
+		for i, path := range second {
+			maps[i] = weak.Make(world.NodeMap(path))
+		}
+		return maps
+	})
+	s.True(s.Do(func() {
+		*ux.RegionLimit = world.HeldSize() - 1
+		ux.LimitRegions()
+	}))
+	s.Equal(len(second)-1, kept(second), "the maps that only the view behind calls for were all kept, or more than one went")
+	s.Equal(len(first), kept(first), "a map that the view in front calls for was let go")
+	runtime.GC()
+	runtime.GC()
+	for i, path := range second {
+		if !onUI(s, func() bool { return world.Wants(path) }) {
+			s.True(behind[i].Value() == nil, "something still holds the map of %s, which was let go", path)
+		}
+	}
+
+	// In front again with room for no more, the other view has its map once more, which one that it does not call for
+	// makes room for.
+	s.True(s.Do(func() { *ux.RegionLimit = world.HeldSize() }))
+	s.activate(other)
+	s.arrive(other)
+	s.Equal(len(second), kept(second))
+	s.True(kept(first) < len(first), "the maps that only the view behind calls for were all kept")
+
+	// With room for every map, those that the other view alone kept go when it is closed.
+	s.True(s.Do(func() {
+		*ux.RegionLimit = math.MaxInt64
+		ux.LimitRegions()
+	}))
+	s.press(unison.KeyW)
+	s.Equal(1, len(s.titles()))
+	s.False(onUI(s, func() bool { return world.Wants(regions[1]) }), "the map that the closed view kept is still kept")
 }
 
 // TestWorldTabDrawsFinerMapsWithinTheLimit pins that the tab of a world shows the maps of the continents in view and

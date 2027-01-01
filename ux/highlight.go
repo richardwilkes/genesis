@@ -36,11 +36,11 @@ func syncHighlights() {
 	}
 }
 
-// syncHighlight has the world's map draw attention to the node of the world that is selected in the navigator: a
+// syncHighlight has the world's views draw attention to the node of the world that is selected in the navigator: a
 // continent or a region by the line around it, and a settlement by a ring.
 func (d *WorldDockable) syncHighlight() {
 	d.highlight = d.highlightOf(Workspace.Navigator.selectedNode(d))
-	d.mapView.SetHighlight(d.highlight.shown)
+	d.eachView(func(v *worldView) { v.mapView.SetHighlight(d.highlight.shown) })
 }
 
 // highlightOf returns what draws attention to the node at path, which is nothing if the maps generated so far do not

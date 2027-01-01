@@ -99,10 +99,9 @@ func (d *WorldDockable) Wants(path spec.Path) bool {
 	return d.nodes[path] != nil
 }
 
-// Calls returns the nodes whose maps the view of the world's tab called for when the tab was last found to be in
-// front.
-func (d *WorldDockable) Calls() []spec.Path {
-	return d.calls
+// Calls returns the nodes whose maps the view called for when its tab was last found to be in front.
+func (v *worldView) Calls() []spec.Path {
+	return v.calls
 }
 
 // Pending returns true while the world is generating the map of one of its nodes, or has one that is to be generated

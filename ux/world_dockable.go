@@ -12,14 +12,12 @@ package ux
 import (
 	"bytes"
 	"context"
-	"math"
 	"path/filepath"
 	"slices"
 
 	"github.com/richardwilkes/genesis/model/enums/level"
 	"github.com/richardwilkes/genesis/model/gen"
 	"github.com/richardwilkes/genesis/model/jio"
-	"github.com/richardwilkes/genesis/model/render"
 	"github.com/richardwilkes/genesis/model/seed"
 	"github.com/richardwilkes/genesis/model/settings"
 	"github.com/richardwilkes/genesis/model/spec"
@@ -41,31 +39,23 @@ var (
 	_ MapDockable        = &WorldDockable{}
 )
 
-// WorldDockable is the document for a world. It owns the world's spec. Its tab shows the map of the world and, drawn in
-// place of that where they reach, the maps of the continents and the regions that its view calls for, if limitRegions
-// has room for them. A continent's map is drawn by the overviews of its regions, which are cut one at a time once
-// those maps are there. The row under the map says while any of them is on its way. The tab is called by the world and
-// by the smallest of its nodes that has all of the land that the view shows.
+// WorldDockable is the document for a world. It owns the world's spec and the maps that are generated from it. Its tab
+// shows a view of the world, and NewView opens others, each in a tab of its own that closes along with this one. A tab
+// is called by the world and by the smallest of its nodes that has all of the land that its view shows.
 type WorldDockable struct {
 	unison.Panel
+	worldView // The view that the world's own tab shows
 	spec      *spec.Spec
-	editor    specEditor // What changes the spec
-	mapView   *MapView
+	editor    specEditor      // What changes the spec
+	views     []*ViewDockable // The other views of the world that are open, in the order they were opened
 	generator generator[*gen.Map]
 	atlas     *gen.Atlas // Holds the maps of the world as the spec describes it now
 	// nodes holds the continents and regions whose maps are wanted, which are those that a view of the world called
 	// for and that limitRegions has not let go. They are brought up to date when the spec changes.
 	nodes map[spec.Path]*nodeMap
-	// calls holds the nodes whose maps the view of the world's tab called for when the tab was last found to be in
-	// front, the one to ask for first first, and keeps those whose maps it was then to keep, which the ones it called
-	// for are among.
-	calls []spec.Path
-	keeps map[spec.Path]bool
-	// overviews holds the overviews that the world has of its regions, by which its tabs draw the maps of their
-	// continents, and wants the regions whose overviews the view of the world's tab called for when the tab was last
-	// found to be in front, the one to cut first first.
+	// overviews holds the overviews that the world has of its regions, by which its views draw the maps of their
+	// continents.
 	overviews map[spec.Path]*gen.Overview
-	wants     []spec.Path
 	// cutter cuts the overview of the region at cutting, and uncut holds the regions whose overviews could not be cut
 	// from the world as the spec describes it now.
 	cutter  generator[*gen.Overview]
@@ -73,15 +63,12 @@ type WorldDockable struct {
 	uncut   map[spec.Path]bool
 	// below is how much memory the maps of the world's continents are taken to need.
 	below     sized
-	highlight highlighting // What the world's maps draw attention to
-	status    *generationPanel
-	notice    *unison.Panel // Shown while the file was saved by another version of the generator, until dismissed
-	path      string        // Empty until the world has been saved
-	// held is the smallest node that had all of the land that the tab's view showed when the tab was last found to be
-	// in front, which its title names.
-	held    spec.Path
-	current bool // True once the map shown is of the world as the spec describes it now
-	closed  bool // True once the tab is being closed
+	highlight highlighting // What the world's views draw attention to
+	// told has the row under the map of a view show how the generation of the world's own map stands.
+	told    func(status *generationPanel)
+	notice  *unison.Panel // Shown while the file was saved by another version of the generator, until dismissed
+	path    string        // Empty until the world has been saved
+	current bool          // True once the map shown is of the world as the spec describes it now
 	// savedData is the spec as it was when created, loaded or last saved, in the form it is saved in.
 	savedData []byte
 }
@@ -112,7 +99,7 @@ func newWorldDockable(s *spec.Spec, filePath string) *WorldDockable {
 		spec: s,
 		undo: unison.NewUndoManager(maxUndoEdits, func(err error) { errs.Log(err) }),
 		changed: func() {
-			UpdateTitleForDockable(d)
+			d.updateTitles()
 			d.Regenerate()
 			documentsChanged()
 		},
@@ -143,45 +130,19 @@ func (d *WorldDockable) needsSave() bool {
 // addContent adds the toolbar, the map and the status row. The map can take the keyboard focus, which is needed for
 // commands such as Save, since they are routed through the focus.
 func (d *WorldDockable) addContent() {
-	global := settings.Global()
-	d.mapView = NewMapView(&MapFrames{
-		Flat: render.Flat(0, 0, 2048/(2*math.Pi), 2048, 1024),
-		// The globe faces where the equator crosses longitude 0, which is in the middle of the flat map.
-		Globe: render.Globe(sphere.Vec3{X: 1}, math.Pi/2, 1024),
-		Cells: d.finestCells(),
-	}, global.MapGlobe, global.MapStyle, render.NewOverlays(global.MapOverlays...))
-	d.mapView.OpenCallback = func(path spec.Path) { d.openIn(d.mapView, path) }
-	d.mapView.menuCallback = d.placeMenu
-	// The view may now call for other maps.
-	d.mapView.ViewCallback = func() {
-		if limitRegions() {
-			documentsChanged()
-		}
-	}
+	d.make(d, d, nil)
 	d.AddChild(newMapToolbar(d.mapView))
 	if d.spec.GenVersion != gen.Version {
 		d.notice = d.newVersionNotice()
 		d.AddChild(d.notice)
 	}
 	d.AddChild(d.mapView)
-	d.status = newGenerationPanel(func() {
-		// The maps of the world's nodes cannot be generated without the world's.
-		reason := i18n.Text("Generation was canceled")
-		d.generator.cancel()
-		d.cutter.cancel()
-		d.status.showStopped(reason)
-		// A map that was on its way is asked for again once the world's is.
-		for _, node := range d.nodes {
-			if node.generator.current != nil {
-				node.generator.cancel()
-				node.stale = true
-			}
-		}
-	}, d.Regenerate, d.mapView)
 	d.generator = generator[*gen.Map]{
-		post:     unison.InvokeTask,
-		progress: d.status.showProgress,
-		done:     d.generated,
+		post: unison.InvokeTask,
+		progress: func(stage string, fraction float64) {
+			d.tell(func(status *generationPanel) { status.showProgress(stage, fraction) })
+		},
+		done: d.generated,
 	}
 	d.cutter = generator[*gen.Overview]{
 		post:     unison.InvokeTask,
@@ -191,8 +152,61 @@ func (d *WorldDockable) addContent() {
 	d.AddChild(newReadoutRow(d.mapView, d.status, d.status.height()))
 }
 
+// eachView calls f with each of the world's views: that of its own tab, and then the others in the order they were
+// opened.
+func (d *WorldDockable) eachView(f func(v *worldView)) {
+	f(&d.worldView)
+	for _, one := range d.views {
+		f(&one.worldView)
+	}
+}
+
+// kept reports whether any of the world's views is to keep the map of the node at path, going by what each was to keep
+// when its tab was last in front.
+func (d *WorldDockable) kept(path spec.Path) bool {
+	found := false
+	d.eachView(func(v *worldView) { found = found || v.keeps[path] })
+	return found
+}
+
+// tell has the row under the map of each of the world's views show how the generation of the world's own map stands,
+// as it has that of a view that is opened later.
+func (d *WorldDockable) tell(show func(status *generationPanel)) {
+	d.told = show
+	d.eachView(func(v *worldView) { show(v.status) })
+}
+
+// updateTitles updates the tabs of the world's views after a change to what the world is called or to whether it is
+// modified.
+func (d *WorldDockable) updateTitles() {
+	d.eachView(func(v *worldView) { UpdateTitleForDockable(v.tab) })
+}
+
+// cancel abandons the generation of the world's map, and of those of its nodes, which cannot be generated without it.
+func (d *WorldDockable) cancel() {
+	d.generator.cancel()
+	d.cutter.cancel()
+	d.tell(func(status *generationPanel) { status.showStopped(i18n.Text("Generation was canceled")) })
+	// A map that was on its way is asked for again once the world's is.
+	for _, node := range d.nodes {
+		if node.generator.current != nil {
+			node.generator.cancel()
+			node.stale = true
+		}
+	}
+}
+
+// NewView opens another view of the world in a tab of its own, which starts out showing what the view of the world
+// that is in front does.
+func (d *WorldDockable) NewView() *ViewDockable {
+	view := newViewDockable(d, d.frontView())
+	d.views = append(d.views, view)
+	DisplayNewDockable(view)
+	return view
+}
+
 // finestCells returns the angle, in radians, between the middles of the cells of the maps of the world's regions, which
-// are the finest that its tab has to show.
+// are the finest that a view of it has to show.
 func (d *WorldDockable) finestCells() float64 {
 	return sphere.Spacing(d.spec.Params().RegionMeshLevel)
 }
@@ -295,7 +309,7 @@ func newWrappingLabel(minHeight float32) *unison.Label {
 // generated again. What is being generated goes on if the changes do not bear on it, and is abandoned if they do. The
 // map of a node that the changes bear on stays until askFiner has it generated again, which it does one at a time.
 func (d *WorldDockable) Regenerate() {
-	d.mapView.SetCells(d.finestCells())
+	d.eachView(func(v *worldView) { v.mapView.SetCells(d.finestCells()) })
 	// The atlas is revised before any generation is canceled, so that it keeps going what is running that still serves.
 	if d.atlas == nil {
 		d.atlas = gen.NewAtlas(d.spec)
@@ -319,7 +333,7 @@ func (d *WorldDockable) Regenerate() {
 			return atlas.Node(ctx, spec.WorldPath, progress)
 		})
 		if !running {
-			d.status.showProgress("", 0)
+			d.tell(func(status *generationPanel) { status.showProgress("", 0) })
 		}
 	}
 	// Every node is marked before anything is told of one, which may have another asked for.
@@ -342,14 +356,16 @@ func (d *WorldDockable) Regenerate() {
 func (d *WorldDockable) generated(m *gen.Map, err error) {
 	if err != nil {
 		errs.Log(errs.NewWithCause("unable to generate the world", err))
-		d.status.showStopped(i18n.Text("The world could not be generated"))
+		d.tell(func(status *generationPanel) { status.showStopped(i18n.Text("The world could not be generated")) })
 		return
 	}
-	d.status.clear()
+	d.tell((*generationPanel).clear)
 	d.current = true
-	if m != d.mapView.Map() {
-		d.mapView.SetMap(m)
-	}
+	d.eachView(func(v *worldView) {
+		if m != v.mapView.Map() {
+			v.mapView.SetMap(m)
+		}
+	})
 	for path := range d.nodes {
 		if findContinent(m, continentPath(path)) == nil {
 			d.dropNode(path)
@@ -590,14 +606,6 @@ func (d *WorldDockable) frontView() *MapView {
 	return d.mapView
 }
 
-// retitle has the title of the world's tab name the smallest node that has all of the land that its view shows.
-func (d *WorldDockable) retitle() {
-	if held := d.mapView.Holder(); held != d.held {
-		d.held = held
-		UpdateTitleForDockable(d)
-	}
-}
-
 // closing implements closeObserver.
 func (d *WorldDockable) closing() {
 	d.closed = true
@@ -608,6 +616,9 @@ func (d *WorldDockable) closing() {
 	}
 	// The atlas keeps nothing going that is not being waited for.
 	d.atlas.Forget(spec.WorldPath)
+	for _, view := range slices.Clone(d.views) {
+		closeDockable(view)
+	}
 }
 
 // DockKey implements KeyedDockable.
@@ -626,13 +637,9 @@ func (d *WorldDockable) TitleIcon(suggestedSize geom.Size) unison.Drawable {
 	}
 }
 
-// Title implements unison.Dockable. The tab is called by the world and, unless its view shows the land of more than
-// one continent or of none, by the smallest node that has all of the land that the view shows.
+// Title implements unison.Dockable.
 func (d *WorldDockable) Title() string {
-	if place, ok := d.place(d.held); ok && d.held != spec.WorldPath {
-		return i18n.Text("%s: %s", d.Name(), place.name)
-	}
-	return d.Name()
+	return d.title()
 }
 
 // Name implements FileBackedDockable. A world that has never been saved goes by its seed.
@@ -717,7 +724,7 @@ func (d *WorldDockable) Save(saveAs bool) bool {
 	d.dismissNotice()
 	settings.Global().AddRecentFile(filePath)
 	saveSettings()
-	UpdateTitleForDockable(d)
+	d.updateTitles()
 	documentsChanged()
 	return true
 }

@@ -20,6 +20,7 @@ import (
 // Menu and menu item IDs
 const (
 	NewWorldItemID = unison.UserBaseID + iota
+	NewViewItemID
 	OpenItemID
 	RecentFilesMenuID
 	CloseTabItemID
@@ -44,8 +45,9 @@ func SetupMenuBar(wnd *unison.Window) {
 func setupFileMenu(m unison.Menu) {
 	f := m.Factory()
 	m.InsertItem(0, newWorldAction().NewMenuItem(f))
-	m.InsertItem(1, openAction().NewMenuItem(f))
-	m.InsertMenu(2, f.NewMenu(RecentFilesMenuID, i18n.Text("Open Recent"), updateRecentFilesMenu))
+	m.InsertItem(1, newViewAction().NewMenuItem(f))
+	m.InsertItem(2, openAction().NewMenuItem(f))
+	m.InsertMenu(3, f.NewMenu(RecentFilesMenuID, i18n.Text("Open Recent"), updateRecentFilesMenu))
 	i := m.Item(unison.CloseItemID).Index()
 	m.RemoveItem(i)
 	m.InsertItem(i, closeAction().NewMenuItem(f))

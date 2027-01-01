@@ -44,7 +44,7 @@ Asked through the question dialog on 2026-12-31, when Rich said that the tabs of
 ## Tasks
 
 - [x] `ux`: opening a node frames it in the tab in front, from the map and from the navigator.
-- [ ] `ux`: another view of a world, if Rich wants it.
+- [x] `ux`: another view of a world, if Rich wants it.
 - [x] `ux`, `model/settings`: `NodeDockable`, the Neighbors box and its setting are removed, and the limit goes by
       the views in front.
 - [x] The tests whose subject is gone are deleted.
@@ -84,5 +84,13 @@ Asked through the question dialog on 2026-12-31, when Rich said that the tabs of
   the limit was.
 - `MapView.SetFrames` went with the tabs, which alone used it. `mapReadout` still describes a scene whose first map
   is not the world's, which only its tests make now.
+- New View is in the File menu, under New World, with Shift and the command key and N. The view that it opens
+  starts out showing what the view in front does, as that does, and is stacked with it, to be dragged to wherever it
+  is wanted. Starting at all of the world would lose the place that the view is most often opened to hold.
+- The other views of a world are not put back when the workspace is restored, as the tabs of nodes were not.
+- `worldView` is what the tab of a world and that of another view have in common: the map view, the row under it,
+  and what the view calls for and keeps. The spec, the atlas, the maps and the overviews stay with `WorldDockable`.
+- Where two views in front call for the same map, the map counts as being as near to the middle as the nearer of
+  the two has it. No test pins that.
 - The headless tests that need the maps of continents or of a region set the limit to what those maps take, so that
   no other is generated and no overview is cut behind the test.

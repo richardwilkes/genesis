@@ -36,52 +36,16 @@ func (d *WorldDockable) heldOverviews() []*gen.Overview {
 	return held
 }
 
-// overviewsLeft returns how many of the overviews that look last gave the tab's view are yet to be cut.
-func (d *WorldDockable) overviewsLeft() int {
-	left := 0
-	for _, path := range d.wants {
-		if !d.hasOverview(path) && !d.uncut[path] {
-			left++
-		}
-	}
-	return left
+// cut has the world cut the overview of the region at path.
+func (d *WorldDockable) cut(path spec.Path) {
+	atlas := d.atlas
+	d.cutting = path
+	d.cutter.start(func(ctx context.Context, progress gen.Progress) (*gen.Overview, error) {
+		return atlas.Overview(ctx, path, progress)
+	})
 }
 
-// askOverview has the world cut the first of the overviews that look last gave the tab's view that it has yet to cut,
-// if it is generating the map of no node. An overview is cut from the map of its region, which is generated for as
-// long as that takes unless the world keeps it, so room must report that there is room for what that map is taken to
-// need. The one that is wanted first is not passed over for one that there is room for.
-func (d *WorldDockable) askOverview(room func(need int64) bool) {
-	if d.generatingNode() {
-		return
-	}
-	for _, path := range d.wants {
-		if d.hasOverview(path) || d.uncut[path] {
-			continue
-		}
-		// An overview is of the map of its continent, so it waits for one that is on its way.
-		if continent := d.nodes[path.Parent()]; continent == nil || continent.generator.current != nil {
-			continue
-		}
-		if d.nodes[path] == nil {
-			need := d.need(path)
-			if need == 0 {
-				continue
-			}
-			if !room(need) {
-				return
-			}
-		}
-		atlas := d.atlas
-		d.cutting = path
-		d.cutter.start(func(ctx context.Context, progress gen.Progress) (*gen.Overview, error) {
-			return atlas.Overview(ctx, path, progress)
-		})
-		return
-	}
-}
-
-// overviewCut takes the overview that the world asked for last, has the tabs in front draw by it, and asks for the
+// overviewCut takes the overview that the world asked for last, has the views in front draw by it, and asks for the
 // next.
 func (d *WorldDockable) overviewCut(o *gen.Overview, err error) {
 	path := d.cutting

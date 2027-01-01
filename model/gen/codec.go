@@ -87,6 +87,13 @@ func (w *mapWriter) fields(m, base *Map) {
 	}
 }
 
+// overview writes what an overview holds, less its path and the map of its continent.
+func (w *mapWriter) overview(o *Overview) {
+	w.value(reflect.ValueOf(o.Cities))
+	w.value(reflect.ValueOf(o.Rivers))
+	w.value(reflect.ValueOf(o.Highways))
+}
+
 // shared writes a field of a map, or only that it is what the map of the tier before has, if that is so of a slice
 // or a mesh.
 func (w *mapWriter) shared(v, was reflect.Value) {
@@ -262,6 +269,13 @@ func (r *mapReader) fields(ctx context.Context, m, base *Map) {
 			r.shared(field, was)
 		}
 	}
+}
+
+// overview reads what an overview holds, less its path and the map of its continent.
+func (r *mapReader) overview(o *Overview) {
+	r.value(reflect.ValueOf(&o.Cities).Elem())
+	r.value(reflect.ValueOf(&o.Rivers).Elem())
+	r.value(reflect.ValueOf(&o.Highways).Elem())
 }
 
 func (r *mapReader) shared(v, was reflect.Value) {

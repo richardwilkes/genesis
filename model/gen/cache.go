@@ -35,8 +35,10 @@ import (
 )
 
 const (
-	// cacheMagic starts each file of a cache. It changes whenever the form of the files does.
-	cacheMagic = "genesis map 1\n"
+	// cacheMagic starts each file of a cache that holds a map, and overviewMagic each that holds an overview. They
+	// change whenever the form of the files does.
+	cacheMagic    = "genesis map 1\n"
+	overviewMagic = "genesis overview 1\n"
 	// cacheTemp starts the name of a file that is still being written.
 	cacheTemp = "new-"
 	// cacheTempAge is how old a file that was being written has to be for it to be taken as abandoned.
@@ -197,6 +199,18 @@ func (c *Cache) load(ctx context.Context, s *spec.Spec, key string, m, base *Map
 // that made it were told. The error is errOther if that is not what the spec says, and errDamaged if the file does not
 // hold what was written to it.
 func readMap(ctx context.Context, s *spec.Spec, key, file string, m, base *Map) (list []told, err error) {
+	// What is read goes into a copy, so that a file that turns out to be damaged leaves the map as it was.
+	read := *m
+	if list, err = readKept(ctx, s, key, file, cacheMagic, func(r *mapReader) { r.fields(ctx, &read, base) }); err == nil {
+		*m = read
+	}
+	return list, err
+}
+
+// readKept reads a file that was kept under a key and starts with magic, by having fields read what follows what the
+// stages were told, which it returns. The error is errOther if that is not what the spec says, in which case fields is
+// not called, and errDamaged if the file does not hold what was written to it.
+func readKept(ctx context.Context, s *spec.Spec, key, file, magic string, fields func(r *mapReader)) ([]told, error) {
 	f, err := os.Open(file)
 	if err != nil {
 		return nil, err
@@ -210,12 +224,12 @@ func readMap(ctx context.Context, s *spec.Spec, key, file string, m, base *Map) 
 	buffered := bufio.NewReader(f)
 	var trailer [4]byte
 	r := mapReader{in: io.TeeReader(buffered, sum), left: info.Size() - int64(len(trailer))}
-	magic := make([]byte, len(cacheMagic))
-	r.read(magic)
-	if r.err == nil && string(magic) != cacheMagic {
+	start := make([]byte, len(magic))
+	r.read(start)
+	if r.err == nil && string(start) != magic {
 		r.err = errDamaged
 	}
-	list = r.told()
+	list := r.told()
 	// The file is named for what its stages were told.
 	if r.err == nil && identify(key, list) != filepath.Base(file) {
 		r.err = errDamaged
@@ -223,14 +237,10 @@ func readMap(ctx context.Context, s *spec.Spec, key, file string, m, base *Map) 
 	if r.err != nil {
 		return nil, damaged(r.err)
 	}
-	for i := range list {
-		if !list[i].holds(s) {
-			return nil, errOther
-		}
+	if !agrees(list, s) {
+		return nil, errOther
 	}
-	// What is read goes into a copy, so that a file that turns out to be damaged leaves the map as it was.
-	read := *m
-	r.fields(ctx, &read, base)
+	fields(&r)
 	if r.err == nil && r.left != 0 {
 		r.err = errDamaged
 	}
@@ -246,7 +256,6 @@ func readMap(ctx context.Context, s *spec.Spec, key, file string, m, base *Map) 
 	case r.err != nil:
 		return nil, damaged(r.err)
 	}
-	*m = read
 	return list, nil
 }
 
@@ -269,24 +278,17 @@ func (c *Cache) store(key, id string, list []told, m, base *Map) {
 	if _, err := os.Stat(file); err == nil {
 		return
 	}
-	size, err := writeMap(folder, file, list, m, base)
-	if err != nil {
-		if c.warned.CompareAndSwap(false, true) {
-			errs.Log(errs.NewWithCause("unable to keep a generated map on disk", err), "file", file)
-		}
-		return
-	}
-	// Counted while nothing is being deleted, so that the count made then does not take the place of this one.
-	c.trimming.Lock()
-	over := c.used.Add(size) > c.limit.Load()
-	c.trimming.Unlock()
-	if over {
-		c.trim()
-	}
+	c.kept(file, func() (int64, error) { return writeMap(folder, file, list, m, base) })
 }
 
 // writeMap writes a map to a file in a folder, as store keeps it, and returns how many bytes the file takes.
 func writeMap(folder, file string, list []told, m, base *Map) (size int64, err error) {
+	return writeKept(folder, file, cacheMagic, list, func(w *mapWriter) { w.fields(m, base) })
+}
+
+// writeKept writes a file in a folder that starts with magic and what the stages were told, by having fields write
+// what follows, and returns how many bytes the file takes.
+func writeKept(folder, file, magic string, list []told, fields func(w *mapWriter)) (size int64, err error) {
 	// The folder may be deleted, as one that holds nothing, between its being made and the file's.
 	var f *os.File
 	for range 2 {
@@ -303,9 +305,9 @@ func writeMap(folder, file string, list []told, m, base *Map) (size int64, err e
 	sum := crc32.New(castagnoli)
 	buffered := bufio.NewWriter(f)
 	w := mapWriter{out: io.MultiWriter(buffered, sum)}
-	w.write([]byte(cacheMagic))
+	w.write([]byte(magic))
 	w.told(list)
-	w.fields(m, base)
+	fields(&w)
 	err = w.err
 	if err == nil {
 		_, err = buffered.Write(binary.LittleEndian.AppendUint32(nil, sum.Sum32()))
@@ -324,6 +326,73 @@ func writeMap(folder, file string, list []told, m, base *Map) (size int64, err e
 		_ = os.Remove(f.Name()) //nolint:errcheck // It is deleted later, as one that was abandoned
 	}
 	return size, err
+}
+
+// loadOverview returns the overview that was kept under a key for a spec that says of the world all that the stages
+// which made the region's map were told, and what they were told. ok is false if no such overview is kept. The
+// overview comes without its path and the map of its continent, which the key stands for.
+func (c *Cache) loadOverview(ctx context.Context, s *spec.Spec, key string) (o *Overview, list []told, ok bool) {
+	folder := c.folder(key)
+	if folder == "" {
+		return nil, nil, false
+	}
+	entries, err := os.ReadDir(folder)
+	if err != nil {
+		return nil, nil, false
+	}
+	for _, entry := range entries {
+		if !cacheName(entry.Name()) {
+			continue
+		}
+		file := filepath.Join(folder, entry.Name())
+		o = &Overview{}
+		switch list, err = readKept(ctx, s, key, file, overviewMagic, func(r *mapReader) { r.overview(o) }); {
+		case err == nil:
+			now := time.Now()
+			_ = os.Chtimes(file, now, now) //nolint:errcheck // The file is then only deleted sooner than it might be
+			return o, list, true
+		case ctx.Err() != nil:
+			return nil, nil, false
+		case errors.Is(err, errDamaged):
+			slog.Warn("deleted an overview that could not be read", "file", file, "error", err)
+			_ = os.Remove(file) //nolint:errcheck // It is tried again the next time
+		}
+	}
+	return nil, nil, false
+}
+
+// storeOverview keeps an overview under a key, along with what the stages that made the region's map were told.
+func (c *Cache) storeOverview(key string, list []told, o *Overview) {
+	folder := c.folder(key)
+	if folder == "" {
+		return
+	}
+	file := filepath.Join(folder, identify(key, list))
+	if _, err := os.Stat(file); err == nil {
+		return
+	}
+	c.kept(file, func() (int64, error) {
+		return writeKept(folder, file, overviewMagic, list, func(w *mapWriter) { w.overview(o) })
+	})
+}
+
+// kept counts the file that write has written, and has the files that were used the longest ago deleted if all of
+// them now take more room than they may.
+func (c *Cache) kept(file string, write func() (int64, error)) {
+	size, err := write()
+	if err != nil {
+		if c.warned.CompareAndSwap(false, true) {
+			errs.Log(errs.NewWithCause("unable to keep what was generated on disk", err), "file", file)
+		}
+		return
+	}
+	// Counted while nothing is being deleted, so that the count made then does not take the place of this one.
+	c.trimming.Lock()
+	over := c.used.Add(size) > c.limit.Load()
+	c.trimming.Unlock()
+	if over {
+		c.trim()
+	}
 }
 
 // trim deletes the files of the cache that were used the longest ago for as long as all of them take more room than

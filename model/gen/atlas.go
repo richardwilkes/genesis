@@ -39,6 +39,8 @@ type Atlas struct {
 	spec      *spec.Spec
 	pipelines map[level.Level][]Stage
 	nodes     map[spec.Path]*atlasNode
+	// overviews holds the overviews that the atlas has of its regions, which it keeps whatever becomes of their maps.
+	overviews map[spec.Path]*overview
 	// cache keeps on disk what the atlas generates, and is where it looks before it generates anything. It may be nil.
 	cache *Cache
 	// lock guards the nodes, and what changes of a making other than its progress. The atlases that were revised from
@@ -63,8 +65,10 @@ type atlasNode struct {
 	earlier []tiers
 	// held holds the makings that the atlas keeps going for the node.
 	held []*making
-	// callers is how many calls to Node are at work on the node or on one below it.
+	// callers is how many calls to Node or to Overview are at work on the node or on one below it.
 	callers int
+	// asked is true once the node's map has been asked for through Node, and so is to be kept.
+	asked bool
 }
 
 // making is one tier of a node's map, which a goroutine of its own makes by running the stages of the tier. It goes
@@ -114,12 +118,7 @@ func (m *making) finished() bool {
 
 // agrees returns whether the spec says everything that the stages have been told so far. The caller holds the lock.
 func (m *making) agrees(s *spec.Spec) bool {
-	for i := range m.told {
-		if !m.told[i].holds(s) {
-			return false
-		}
-	}
-	return true
+	return agrees(m.told, s)
 }
 
 // stands returns whether the making is what the stages of its tier make of the spec, the making of the tier before
@@ -251,6 +250,7 @@ func newAtlas(s *spec.Spec, stages map[level.Level][]Stage) *Atlas {
 		spec:      s.Clone(),
 		pipelines: stages,
 		nodes:     make(map[spec.Path]*atlasNode),
+		overviews: make(map[spec.Path]*overview),
 		lock:      &sync.Mutex{},
 	}
 }
@@ -261,7 +261,7 @@ func newAtlas(s *spec.Spec, stages map[level.Level][]Stage) *Atlas {
 // were. A stage that this atlas is running goes on for the other one if the changes bear neither on what it has been
 // told so far nor on what its map is made from, and this atlas no longer keeps it going unless a call to Node is
 // waiting for it. The other atlas also keeps what this one started from, so that it generates nothing for the spec
-// that this atlas was revised from.
+// that this atlas was revised from, and the overviews that the changes do not bear on.
 func (a *Atlas) Revise(s *spec.Spec) *Atlas {
 	revised := newAtlas(s, a.pipelines)
 	revised.lock = a.lock
@@ -300,6 +300,11 @@ func (a *Atlas) Revise(s *spec.Spec) *Atlas {
 			node.releaseAll()
 		}
 	}
+	for path, one := range a.overviews {
+		if agrees(one.told, revised.spec) {
+			revised.overviews[path] = one
+		}
+	}
 	return revised
 }
 
@@ -319,6 +324,7 @@ func (a *Atlas) Node(ctx context.Context, path spec.Path, progress Progress) (*M
 	// what the call is about to wait for.
 	a.lock.Lock()
 	node := a.at(path)
+	node.asked = true
 	for one := node; one != nil; one = one.above {
 		one.callers++
 	}
@@ -644,7 +650,8 @@ func (a *Atlas) generate(ctx context.Context, one *making, stages []Stage, at ti
 }
 
 // Forget lets go of the map of the node at path and of those of the nodes below it, so that each is generated afresh
-// the next time it is asked for. Whoever is waiting for one that is being generated still gets it.
+// the next time it is asked for. Whoever is waiting for one that is being generated still gets it. The overviews of
+// regions are kept.
 func (a *Atlas) Forget(path spec.Path) {
 	a.lock.Lock()
 	defer a.lock.Unlock()

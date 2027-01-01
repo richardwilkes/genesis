@@ -1,6 +1,6 @@
 # Phase 35: a far view cut from the regions' maps
 
-Status: not started
+Status: in progress
 
 Goal: once the map of a region has been generated, what a view shows of that region from far out is cut from that
 map, so that zooming in adds to the picture and moves nothing in it.
@@ -64,7 +64,7 @@ Asked through the question dialog once there are times to show.
 
 ## Tasks
 
-- [ ] `model/gen`: the overview, cut from a region's map, with `Atlas.Overview`, its file in the cache, and when it
+- [x] `model/gen`: the overview, cut from a region's map, with `Atlas.Overview`, its file in the cache, and when it
       stands.
 - [ ] `model/render`: a scene draws the overviews that it is given, and takes the cities, the rivers and the
       highways of a region from its overview.
@@ -78,9 +78,10 @@ Asked through the question dialog once there are times to show.
 ## Done when
 
 - `./build.sh -a` passes.
-- Tests in `model/gen` pin that an overview has at each of the continent's cells what the region's map has there,
-  and its cities where that map has them; that one read from the cache is the one that was cut; and that a revised
-  atlas keeps an overview that the change does not bear on and lets go one that it does.
+- Tests in `model/gen` pin that an overview has its cities where the region's map has them, and a way for each step
+  of a river or of a highway of the continent's that leaves one of the region's cells, by way of the cells that the
+  region's map has the line in; that one read from the cache is the one that was cut; and that a revised atlas
+  keeps an overview that the change does not bear on and lets go one that it does.
 - Tests in `model/render` pin that a scene with the overview of a region and a scene with its map mark the region's
   cities at the same points, and that each river of the overview lies along the river of the map.
 - Pictures of one stretch of "demo" at a ladder of zooms across the handover, with and without overviews, show
@@ -90,4 +91,27 @@ Asked through the question dialog once there are times to show.
 
 ## Notes and deviations
 
-None yet.
+- An overview holds no layers. The approach took a region's map to differ from its continent's at the continent's
+  cells, in its water and its biomes. It does not: at those cells a region's map has the continent's heights,
+  temperatures, rain, flow and lakes to the last bit, since its water is pinned to the continent's, and its biomes
+  differ at none to 0.2% of them. That was counted over the cells of three regions of "demo", the largest, the
+  smallest and one between. What shifts when a region's map takes over is then only what lies between those cells:
+  where a city stands, and the way that a river or a highway takes from one cell to the next. So an overview is the
+  sites of the region's cities and those ways, and a picture has them drawn over the continent's own map. It is not
+  a patch of the continent's mesh, and a scene has no more maps for it.
+- A way is the points of the cells that the region's map has the line in, less those that the line through the
+  rest passes within a sixteenth of the distance between the continent's cells of. A river's way runs on from one
+  of the continent's cells to the next, since a region's map keeps the way on from every such cell. A highway's
+  runs between two of the continent's cells that the region's stretch passes through, which need not be neighbors.
+  An overview has the ways that start at the region's own cells, so that those of two regions share out a line
+  between them with none of it twice.
+- An overview is cut from a region's map as the stages that put people on the land leave it, and holds no names:
+  a city has the name that the continent's map gives it. So it stands through a change of any name, and is then
+  handed out as one of the continent's map by its new names.
+- What says whether an overview stands is what its region's map was made from, which is the continent's map of
+  each of those tiers, and what the stages that made it were told of the spec. Its file in the cache is kept under
+  the first and named for the second, as a map's is.
+- `Atlas.ReadyOverview` gives the overview that an atlas has without generating anything, as `Atlas.Ready` does a
+  map.
+- The region's map that an atlas generates for an overview alone is let go as soon as the overview is cut. One
+  that was asked for through `Atlas.Node` is kept until it is forgotten.

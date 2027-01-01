@@ -239,7 +239,13 @@ func thinned(points []sphere.Vec3, slack float64) []sphere.Vec3 {
 			spans = append(spans, [2]int{span[0], farthest}, [2]int{farthest, span[1]})
 		}
 	}
-	thin := make([]sphere.Vec3, 0, len(points))
+	count := 0
+	for _, keep := range kept {
+		if keep {
+			count++
+		}
+	}
+	thin := make([]sphere.Vec3, 0, count)
 	for i, keep := range kept {
 		if keep {
 			thin = append(thin, points[i])

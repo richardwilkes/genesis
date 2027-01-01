@@ -95,6 +95,16 @@ func (w *mapWriter) overview(o *Overview) {
 	w.value(reflect.ValueOf(o.Biomes))
 }
 
+// land writes what landOf gives of a map.
+func (w *mapWriter) land(m *Map) {
+	w.value(reflect.ValueOf(m.Elevation))
+	w.value(reflect.ValueOf(m.MeanTemperature))
+	w.value(reflect.ValueOf(m.AnnualPrecipitation))
+	w.value(reflect.ValueOf(m.Biome))
+	w.value(reflect.ValueOf(m.Lake))
+	w.value(reflect.ValueOf(m.Lakes))
+}
+
 // shared writes a field of a map, or only that it is what the map of the tier before has, if that is so of a slice
 // or a mesh.
 func (w *mapWriter) shared(v, was reflect.Value) {
@@ -278,6 +288,16 @@ func (r *mapReader) overview(o *Overview) {
 	r.value(reflect.ValueOf(&o.Rivers).Elem())
 	r.value(reflect.ValueOf(&o.Highways).Elem())
 	r.value(reflect.ValueOf(&o.Biomes).Elem())
+}
+
+// land reads what landOf gave of a map into m.
+func (r *mapReader) land(m *Map) {
+	r.value(reflect.ValueOf(&m.Elevation).Elem())
+	r.value(reflect.ValueOf(&m.MeanTemperature).Elem())
+	r.value(reflect.ValueOf(&m.AnnualPrecipitation).Elem())
+	r.value(reflect.ValueOf(&m.Biome).Elem())
+	r.value(reflect.ValueOf(&m.Lake).Elem())
+	r.value(reflect.ValueOf(&m.Lakes).Elem())
 }
 
 func (r *mapReader) shared(v, was reflect.Value) {

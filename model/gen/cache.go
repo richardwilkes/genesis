@@ -35,10 +35,11 @@ import (
 )
 
 const (
-	// cacheMagic starts each file of a cache that holds a map, and overviewMagic each that holds an overview. They
-	// change whenever the form of the files does.
+	// cacheMagic starts each file of a cache that holds a map, overviewMagic each that holds an overview and
+	// coarseMagic each that holds the land of a coarse map. They change whenever the form of the files does.
 	cacheMagic    = "genesis map 1\n"
 	overviewMagic = "genesis overview 1\n"
+	coarseMagic   = "genesis coarse 1\n"
 	// cacheTemp starts the name of a file that is still being written.
 	cacheTemp = "new-"
 	// cacheTempAge is how old a file that was being written has to be for it to be taken as abandoned.
@@ -332,37 +333,80 @@ func writeKept(folder, file, magic string, list []told, fields func(w *mapWriter
 // which made the region's map were told, and what they were told. ok is false if no such overview is kept. The
 // overview comes without its path and the map of its continent, which the key stands for.
 func (c *Cache) loadOverview(ctx context.Context, s *spec.Spec, key string) (o *Overview, list []told, ok bool) {
+	list, ok = c.loadCut(ctx, s, key, overviewMagic, func(r *mapReader) {
+		o = &Overview{}
+		r.overview(o)
+	})
+	return o, list, ok
+}
+
+// storeOverview keeps an overview under a key, along with what the stages that made the region's map were told.
+func (c *Cache) storeOverview(key string, list []told, o *Overview) {
+	c.storeCut(key, list, overviewMagic, func(w *mapWriter) { w.overview(o) })
+}
+
+// loadCoarse returns what landOf gave of the map of a region, as it was kept under a key for a spec that says of the
+// world all that the stages which made that map were told, and what they were told. ok is false if none is kept.
+func (c *Cache) loadCoarse(ctx context.Context, s *spec.Spec, key string) (land *Map, list []told, ok bool) {
+	list, ok = c.loadCut(ctx, s, key, coarseMagic, func(r *mapReader) {
+		land = &Map{}
+		r.land(land)
+	})
+	return land, list, ok
+}
+
+// storeCoarse keeps what landOf gives of the map of a region under a key, along with what the stages that made the
+// map were told. It asks for the land only if it has none under the key.
+func (c *Cache) storeCoarse(key string, list []told, land func() *Map) {
+	c.storeCut(key, list, coarseMagic, func(w *mapWriter) { w.land(land()) })
+}
+
+// has reports whether anything is kept under a key.
+func (c *Cache) has(key string) bool {
 	folder := c.folder(key)
 	if folder == "" {
-		return nil, nil, false
+		return false
+	}
+	entries, err := os.ReadDir(folder)
+	return err == nil && slices.ContainsFunc(entries, func(entry os.DirEntry) bool { return cacheName(entry.Name()) })
+}
+
+// loadCut has fields read what was cut from the map of a region and kept under a key in a file that starts with
+// magic, for a spec that says of the world all that the stages which made the map were told, and returns what they
+// were told. ok is false if nothing of the kind is kept. fields may be called for more than one file, and what it
+// read stands only for the last.
+func (c *Cache) loadCut(ctx context.Context, s *spec.Spec, key, magic string, fields func(r *mapReader)) (list []told, ok bool) {
+	folder := c.folder(key)
+	if folder == "" {
+		return nil, false
 	}
 	entries, err := os.ReadDir(folder)
 	if err != nil {
-		return nil, nil, false
+		return nil, false
 	}
 	for _, entry := range entries {
 		if !cacheName(entry.Name()) {
 			continue
 		}
 		file := filepath.Join(folder, entry.Name())
-		o = &Overview{}
-		switch list, err = readKept(ctx, s, key, file, overviewMagic, func(r *mapReader) { r.overview(o) }); {
+		switch list, err = readKept(ctx, s, key, file, magic, fields); {
 		case err == nil:
 			now := time.Now()
 			_ = os.Chtimes(file, now, now) //nolint:errcheck // The file is then only deleted sooner than it might be
-			return o, list, true
+			return list, true
 		case ctx.Err() != nil:
-			return nil, nil, false
+			return nil, false
 		case errors.Is(err, errDamaged):
-			slog.Warn("deleted an overview that could not be read", "file", file, "error", err)
+			slog.Warn("deleted what was cut from a generated map and could not be read", "file", file, "error", err)
 			_ = os.Remove(file) //nolint:errcheck // It is tried again the next time
 		}
 	}
-	return nil, nil, false
+	return nil, false
 }
 
-// storeOverview keeps an overview under a key, along with what the stages that made the region's map were told.
-func (c *Cache) storeOverview(key string, list []told, o *Overview) {
+// storeCut keeps what was cut from the map of a region under a key, in a file that starts with magic and what the
+// stages that made the map were told, by having fields write what follows. It does nothing if such a file is there.
+func (c *Cache) storeCut(key string, list []told, magic string, fields func(w *mapWriter)) {
 	folder := c.folder(key)
 	if folder == "" {
 		return
@@ -371,9 +415,7 @@ func (c *Cache) storeOverview(key string, list []told, o *Overview) {
 	if _, err := os.Stat(file); err == nil {
 		return
 	}
-	c.kept(file, func() (int64, error) {
-		return writeKept(folder, file, overviewMagic, list, func(w *mapWriter) { w.overview(o) })
-	})
+	c.kept(file, func() (int64, error) { return writeKept(folder, file, magic, list, fields) })
 }
 
 // kept counts the file that write has written, and has the files that were used the longest ago deleted if all of

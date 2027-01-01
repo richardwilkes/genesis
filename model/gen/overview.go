@@ -295,25 +295,37 @@ func (a *Atlas) Overview(ctx context.Context, path spec.Path, progress Progress)
 	if path.Level() != level.Region {
 		return nil, errs.New(i18n.Text("only a region has an overview"))
 	}
+	node := a.working(path)
+	o, err := a.overview(ctx, node, progress)
+	a.worked(node)
+	return o, err
+}
+
+// working counts a call as at work on the node at path and on those above it, so that none of them lets go in the
+// meantime of what the call is about to wait for, and returns what the atlas has of the node.
+func (a *Atlas) working(path spec.Path) *atlasNode {
 	a.lock.Lock()
+	defer a.lock.Unlock()
 	node := a.at(path)
 	for one := node; one != nil; one = one.above {
 		one.callers++
 	}
-	a.lock.Unlock()
-	o, err := a.overview(ctx, node, progress)
+	return node
+}
+
+// worked ends what working began for a node, and lets go of the node's map unless it has been asked for through Node.
+func (a *Atlas) worked(node *atlasNode) {
 	a.lock.Lock()
+	defer a.lock.Unlock()
 	for one := node; one != nil; one = one.above {
 		one.callers--
 		if one.callers == 0 {
 			one.releaseAll()
 		}
 	}
-	if node.callers == 0 && !node.asked && a.nodes[path] == node {
-		delete(a.nodes, path)
+	if node.callers == 0 && !node.asked && a.nodes[node.path] == node {
+		delete(a.nodes, node.path)
 	}
-	a.lock.Unlock()
-	return o, err
 }
 
 func (a *Atlas) overview(ctx context.Context, node *atlasNode, progress Progress) (*Overview, error) {
@@ -335,11 +347,8 @@ func (a *Atlas) overview(ctx context.Context, node *atlasNode, progress Progress
 		if got, err = a.resolve(ctx, node, progress); err != nil {
 			return nil, err
 		}
-		o = cut(got[placesTier].m)
-		a.lock.Lock()
-		list = slices.Concat(got[terrainTier].told, got[placesTier].told)
-		a.lock.Unlock()
-		a.cache.storeOverview(key, list, o)
+		o, _ = a.reap(node, &above, &got)
+		return o, nil
 	}
 	o.Parent = parent
 	o.Path = node.path
@@ -352,7 +361,14 @@ func (a *Atlas) overview(ctx context.Context, node *atlasNode, progress Progress
 // overviewKey returns what stands for all that the overview of the region at path is made from, other than what the
 // stages that make the region's map are told of the spec, given the makings of its continent's map.
 func (a *Atlas) overviewKey(path spec.Path, above *tiers) string {
-	made := []string{"overview", string(path), above[terrainTier].id, above[placesTier].id}
+	return a.cutKey("overview", path, above)
+}
+
+// cutKey returns what stands for all that something of the given kind that is cut from the map of the region at path
+// is made from, other than what the stages that make that map are told of the spec, given the makings of its
+// continent's map.
+func (a *Atlas) cutKey(kind string, path spec.Path, above *tiers) string {
+	made := []string{kind, string(path), above[terrainTier].id, above[placesTier].id}
 	for _, stage := range a.pipelines[level.Region] {
 		if stage.tier <= placesTier {
 			made = append(made, stage.Name)

@@ -1,0 +1,104 @@
+# Phase 38: the levels between a continent's map and a region's
+
+Status: in progress
+
+Goal: as a view is zoomed in, what it shows of a region sharpens a level of the mesh at a time, and not by the three
+levels that lie between the map of a continent and that of a region all at once.
+
+Taken from the [backlog](backlog.md) on 2027-01-01. See [phase 35](phase-35-overviews.md), which cut from a region's
+map what moves when that map takes over and left what sharpens, and [phase 32](phase-32-zoom.md), which has a view
+call for the maps of regions.
+
+## Why
+
+- A continent's map has cells 7.5 km apart and a region's has them 0.9 km apart, three levels finer. A view calls for
+  the region's map once the continent's cells are 3 points apart, which is 6 pixels on a display of two pixels to a
+  point. All that lies within one of those cells comes at once: the shape of the coast, the relief, the lesser lakes
+  and the patches of each biome.
+- A region's map can take most of a gigabyte. A view that shows more regions than the limit on memory has room for
+  shows the rest by the continent's cells, however far in it is.
+
+## Approach
+
+- A coarse map of a region is its finished map cut down to a level between its continent's and its own: the cells of
+  that level, with the height, the climate of the year, the lake and the biome that the region's map has at each.
+  It has none of the region's rivers, places or roads. The mesh of a region's map starts with the cells of each
+  coarser level in turn, so a coarse map is the start of each layer, on the mesh that the same cells and halo of the
+  continent's give when divided fewer times. The maps of regions that meet agree at such a cell as they do at any.
+- The levels are the two below a region's own that are finer than its continent's: 12 and 11 as the levels are unless
+  a spec changes them, with cells 1.9 km and 3.75 km apart and a quarter and a sixteenth as many of them.
+- `Atlas.Coarse` gives the coarse map of a region at a level: the one that the atlas has, or the one in the cache,
+  or one cut from the region's map, which is generated if need be and let go again as it is for an overview. The
+  cache has a file for each level, which holds the layers and not the mesh. Whenever a region's map is generated for
+  an overview or for a coarse map, the overview and both coarse maps are cut from it and kept in the cache, so the
+  pass that cuts the overviews of a world leaves every coarse map on disk. An atlas keeps one coarse map of a
+  region, the last that it was asked for, until it is told to let go of it. A coarse map stands for as long as the
+  region's overview does.
+- A scene draws a coarse map as it draws any map of a region: the maps below a continent's share out its triangles
+  by the same rule. It has the overview of a region that it has a coarse map of, as it does of one that it has no
+  map of, so the region's cities, and the continent's rivers and highways across it, are where phase 35 put them.
+- A view calls for a coarse map of each region that it shows any of, one level at a time, each when the cells of the
+  level before are 0.75 points apart: the coarser from 10 km to a point, the finer from 5 km, and the region's own
+  map from 2.5 km as now. What sharpens at each step is then within a cell that is a pixel and a half across. The
+  region's own map takes the place of its coarse map when it arrives, and the finer coarse map that of the coarser.
+- The coarse maps count toward the limit on memory with the maps of regions, and are let go before those are. A view
+  keeps one a little way out of view and a step further out than it calls for it at, as it keeps a region's map.
+- The readout reads a coarse map for the land, and the continent's map for the river and for what may be added.
+- `-render -refined` draws by the coarse maps that its view calls for.
+
+## Decided by Rich
+
+Asked through the question dialog on 2026-12-31, with the figures under "What was measured", and answered on
+2027-01-01.
+
+- The levels take over from further out: 10 and 5 km to a point, with the region's own map from 2.5 km as now. The
+  other choice was to put each off, with the region's own map from 0.6 km to a point, which takes far less memory
+  but sharpens by three pixels a step and needs the towns and the roads cut into the coarse maps.
+- One commit for each task.
+
+## Tasks
+
+- [x] `model/gen`: the coarse map of a region, with `Atlas.Coarse`, its files in the cache, when it stands and how
+      much it takes.
+- [ ] `model/render`: a scene draws a coarse map with the overview of its region, a view says which coarse maps it
+      calls for and keeps, and a scene of many maps is no slower to make ready than its maps are to draw.
+- [ ] `ux`: the coarse maps that a view calls for are asked for, kept within the limit and shown, and the readout
+      and the menu go by the continent's map for what a coarse map lacks.
+- [ ] `model/render`: `-render -refined` draws by coarse maps.
+- [ ] Figures for "demo": what the coarse maps take on disk and in memory, how long one takes to read, and the time
+      of a picture at each step.
+- [ ] `plan/design.md`: "Sphere mesh and refinement", "Pipeline and atlas", "Rendering", "App" and "Command line".
+
+## Done when
+
+- `./build.sh -a` passes.
+- Tests in `model/gen` pin that a coarse map has at each of its cells what the region's map has there, on the mesh
+  of its level; that one read from the cache is the one that was cut; that cutting an overview leaves the coarse
+  maps in the cache; and that a revised atlas keeps a coarse map that the change does not bear on and lets go one
+  that it does.
+- Tests in `model/render` pin that a scene with a coarse map of a region draws the region's land from it and marks
+  the region's cities where its overview has them, and which coarse maps a view calls for and keeps at each step.
+- Tests in `ux` pin that a view is given the coarse map that it calls for, that the region's own map takes its
+  place, and that a coarse map is let go once no view keeps it.
+- Pictures of one stretch of "demo" at a ladder of zooms, with and without the levels between, show the coast
+  sharpen a step at a time.
+
+## What was measured
+
+All of the world "demo", on Rich's machine, by tests that were not kept. It has 4 continents and 189 regions, which
+have 3,177,067 of their continents' cells between them, and 3,845,599 with the halo of each.
+
+What a view calls for at each step, with its middle at the middle of each continent in turn:
+
+| View, in points | Step             | Regions, mean and most | Cells, mean and most |
+| --------------- | ---------------- | ---------------------- | -------------------- |
+| 1,400 by 900    | 10 km to a point | 54 and 77              | 4.5 M and 6.4 M      |
+| 1,400 by 900    | 5 km to a point  | 29 and 40              | 10.3 M and 15.0 M    |
+| 1,400 by 900    | 2.5 km, as now   | 12 and 14              | 20.1 M and 25.9 M    |
+| 2,200 by 1,300  | 10 km to a point | 91 and 113             | 7.4 M and 9.1 M      |
+| 2,200 by 1,300  | 5 km to a point  | 44 and 59              | 15.2 M and 21.1 M    |
+| 2,200 by 1,300  | 2.5 km, as now   | 22 and 28              | 32.0 M and 44.7 M    |
+
+## Notes and deviations
+
+## Verification

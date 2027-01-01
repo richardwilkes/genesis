@@ -41,6 +41,8 @@ type Atlas struct {
 	nodes     map[spec.Path]*atlasNode
 	// overviews holds the overviews that the atlas has of its regions, which it keeps whatever becomes of their maps.
 	overviews map[spec.Path]*overview
+	// coarser holds the coarse map that the atlas has of each region that it was last asked for one of.
+	coarser map[spec.Path]*coarse
 	// cache keeps on disk what the atlas generates, and is where it looks before it generates anything. It may be nil.
 	cache *Cache
 	// lock guards the nodes, and what changes of a making other than its progress. The atlases that were revised from
@@ -251,6 +253,7 @@ func newAtlas(s *spec.Spec, stages map[level.Level][]Stage) *Atlas {
 		pipelines: stages,
 		nodes:     make(map[spec.Path]*atlasNode),
 		overviews: make(map[spec.Path]*overview),
+		coarser:   make(map[spec.Path]*coarse),
 		lock:      &sync.Mutex{},
 	}
 }
@@ -261,7 +264,7 @@ func newAtlas(s *spec.Spec, stages map[level.Level][]Stage) *Atlas {
 // were. A stage that this atlas is running goes on for the other one if the changes bear neither on what it has been
 // told so far nor on what its map is made from, and this atlas no longer keeps it going unless a call to Node is
 // waiting for it. The other atlas also keeps what this one started from, so that it generates nothing for the spec
-// that this atlas was revised from, and the overviews that the changes do not bear on.
+// that this atlas was revised from, and the overviews and the coarse maps that the changes do not bear on.
 func (a *Atlas) Revise(s *spec.Spec) *Atlas {
 	revised := newAtlas(s, a.pipelines)
 	revised.lock = a.lock
@@ -307,6 +310,14 @@ func (a *Atlas) Revise(s *spec.Spec) *Atlas {
 				one = one.bare()
 			}
 			revised.overviews[path] = one
+		}
+	}
+	for path, one := range a.coarser {
+		if agrees(one.told, revised.spec) {
+			if !serving[one.m.Parent] {
+				one = one.bare()
+			}
+			revised.coarser[path] = one
 		}
 	}
 	return revised
@@ -655,7 +666,8 @@ func (a *Atlas) generate(ctx context.Context, one *making, stages []Stage, at ti
 
 // Forget lets go of the map of the node at path and of those of the nodes below it, so that each is generated afresh
 // the next time it is asked for. Whoever is waiting for one that is being generated still gets it. The overviews of
-// regions are kept, less any hold on the map of a continent that is let go.
+// regions are kept, less any hold on the map of a continent that is let go, and so is the coarse map of a region
+// whose own map is let go, but not those of the regions of a continent that is.
 func (a *Atlas) Forget(path spec.Path) {
 	a.lock.Lock()
 	defer a.lock.Unlock()
@@ -672,6 +684,11 @@ func (a *Atlas) Forget(path spec.Path) {
 	for one, held := range a.overviews {
 		if path == spec.WorldPath || one.Parent() == path {
 			a.overviews[one] = held.bare()
+		}
+	}
+	for one := range a.coarser {
+		if path == spec.WorldPath || one.Parent() == path {
+			delete(a.coarser, one)
 		}
 	}
 }

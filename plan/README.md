@@ -50,6 +50,7 @@ checklist, and [backlog.md](backlog.md) holds ideas that are not yet scheduled.
 | [35](phase-35-overviews.md) | A far view cut from the regions' maps, so that nothing shifts   | done        |
 | [36](phase-36-units.md)     | A setting that shows measures in US customary units             | done        |
 | [37](phase-37-legend.md)    | A legend of distance on a view, turned on from its toolbar      | done        |
+| [38](phase-38-between.md)   | Two levels of detail between a continent's map and a region's   | in progress |
 
 Phases 0–3 were built first, and Rich reviewed the world-level output on 2026-12-29. Phases 4 and 5 followed, and Rich
 has yet to review their continents and regions. The phases from 6 to 29 are items that Rich took from the

@@ -49,6 +49,7 @@ func TestSaveThenLoad(t *testing.T) {
 	s.MapOverlays = []overlay.Overlay{overlay.Graticule}
 	s.MapStyle = style.Plates
 	s.MapGlobe = true
+	s.MapLegend = true
 	s.MapCacheGB = 0
 	s.Units = units.USCustomary
 	c.NoError(s.Save(path))

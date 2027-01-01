@@ -95,6 +95,7 @@ func unitsChanged() {
 	for _, one := range AllDockables() {
 		if d, ok := one.(MapDockable); ok {
 			d.MapView().updateHover()
+			d.MapView().MarkForRedraw() // For its legend
 		}
 	}
 }

@@ -1326,8 +1326,8 @@ func TestSettingsLimitTheMapCache(t *testing.T) {
 	s.Equal(16, settings.Load(settings.Path).MapCacheGB)
 }
 
-// TestSettingsChooseTheUnits pins that the units chosen in the settings window are saved, and are what the inspector and
-// the line below a map then show their measures in.
+// TestSettingsChooseTheUnits pins that the units chosen in the settings window are saved, and are what the inspector,
+// the line below a map and the legend of a map then show their measures in.
 func TestSettingsChooseTheUnits(t *testing.T) {
 	s := start(t, writeWorld(t, "world"))
 	d, m := s.waitForMap()
@@ -1337,6 +1337,13 @@ func TestSettingsChooseTheUnits(t *testing.T) {
 		return onUI(s, field.Text)
 	}
 	s.Equal("6371", shown("Radius (km)"))
+	s.click(scaleBox(s, d))
+	legendIn := func(unit string) {
+		t.Helper()
+		uxtest.WaitFor(t, s.HeadlessScreen, "the legend to be in"+unit,
+			func() bool { return strings.HasSuffix(d.MapView().LegendShown(), unit) })
+	}
+	legendIn(" km")
 	uxtest.ChooseMenuItem(t, s.HeadlessScreen, ux.Workspace.Window, unison.PreferencesItemID)
 	wnd := onUI(s, ux.SettingsWindow)
 	if wnd == nil {
@@ -1347,6 +1354,7 @@ func TestSettingsChooseTheUnits(t *testing.T) {
 	uxtest.Capture(t, s.HeadlessScreen, "settings-units")
 	s.Equal(units.USCustomary, settings.Load(settings.Path).Units)
 	s.Equal("3958.756", shown("Radius (mi)"))
+	legendIn(" mi")
 	s.True(onUI(s, wnd.AttemptClose), "the settings window refused to close")
 
 	s.MouseMove(s.cellPoint(d.MapView(), highest(m, 0)), mod.None)
@@ -1400,6 +1408,8 @@ func TestToolbarLooksCarryOver(t *testing.T) {
 	s.waitForMap()
 	s.False(bytes.Equal(restyled.Pix, s.pixels(view).Pix), "the overlay is not drawn")
 	s.click(globeBox(s, d))
+	s.click(scaleBox(s, d))
+	uxtest.WaitFor(t, s.HeadlessScreen, "the legend to be drawn", func() bool { return view.LegendShown() != "" })
 	uxtest.Capture(t, s.HeadlessScreen, "toolbar")
 
 	later := writeWorld(t, "later")
@@ -1407,13 +1417,13 @@ func TestToolbarLooksCarryOver(t *testing.T) {
 	s.True(onUI(s, func() bool {
 		next := s.active().MapView()
 		return next.Style() == style.Elevation && next.Overlays() == view.Overlays() &&
-			next.Overlays().Has(overlay.Graticule) && next.Globe()
+			next.Overlays().Has(overlay.Graticule) && next.Globe() && next.Legend()
 	}))
 	other, ok := s.document("other").(ux.MapDockable)
 	s.True(ok)
 	s.True(onUI(s, func() bool {
 		return other.MapView().Style() == style.DefaultStyle && !other.MapView().Overlays().Has(overlay.Graticule) &&
-			!other.MapView().Globe()
+			!other.MapView().Globe() && !other.MapView().Legend()
 	}))
 }
 
@@ -1421,6 +1431,42 @@ func TestToolbarLooksCarryOver(t *testing.T) {
 func globeBox(s *session, d unison.Paneler) *unison.CheckBox {
 	s.t.Helper()
 	return panel(s, d, func(b *unison.CheckBox) bool { return b.Text.String() == "Globe" })
+}
+
+// scaleBox returns the check box of a document's toolbar that gives its map a legend of distance.
+func scaleBox(s *session, d unison.Paneler) *unison.CheckBox {
+	s.t.Helper()
+	return panel(s, d, func(b *unison.CheckBox) bool { return b.Text.String() == "Scale" })
+}
+
+// TestLegendFollowsTheZoomAtOnce pins that a map view has no legend until its toolbar gives it one, and that the
+// legend is of the view as it is and not of the picture that it shows: zooming in has it give a shorter distance
+// before there is a picture of the new view.
+func TestLegendFollowsTheZoomAtOnce(t *testing.T) {
+	s := start(t, writeWorld(t, "world"))
+	d, _ := s.waitForMap()
+	view := d.MapView()
+	s.Equal("", onUI(s, view.LegendShown))
+	s.click(scaleBox(s, d))
+	uxtest.WaitFor(t, s.HeadlessScreen, "the legend to be drawn", func() bool { return view.LegendShown() != "" })
+	before := onUI(s, view.LegendShown)
+	s.True(strings.HasSuffix(before, " km"), before)
+	uxtest.Capture(t, s.HeadlessScreen, "legend")
+
+	release := s.holdPictures()
+	// Three presses zoom in by more than any two round distances that follow one another differ by.
+	zoomIn := panel(s, d, func(b *unison.Button) bool { return b.Text.String() == "+" })
+	for range 3 {
+		s.click(zoomIn)
+	}
+	uxtest.WaitFor(t, s.HeadlessScreen, "the legend to change", func() bool { return view.LegendShown() != before })
+	s.False(onUI(s, view.Drawn), "there is a picture of the new view")
+	after := onUI(s, view.LegendShown)
+	s.True(strings.HasSuffix(after, " km"), after)
+	release()
+	s.waitForMap()
+	s.Equal(after, onUI(s, view.LegendShown))
+	uxtest.Capture(t, s.HeadlessScreen, "legend-zoomed")
 }
 
 // TestGlobeTurnsAndTurnsBack pins that a globe follows the mouse that drags it, that its compass then shows north as

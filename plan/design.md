@@ -422,9 +422,9 @@ One workspace window, as in `../gcs/ux/workspace.go`: a navigator, a document do
   holds all of the land in view, going by a grid of points across the view: "demo", "demo: Aldmere", "demo: Vibosu
   Reach". The name changes as the view is moved.
 - New View, in the File menu, opens another view of the active world in a tab of its own, which starts out showing what
-  the view in front does and can be dragged beside it. Each view has its own place, zoom, style, overlays and choice of
-  flat map or globe. They share the world's document: its spec, its maps, undo and saving. Closing the world's own tab
-  closes its other views, which are not put back when the workspace is restored.
+  the view in front does and can be dragged beside it. Each view has its own place, zoom, style, overlays, legend and
+  choice of flat map or globe. They share the world's document: its spec, its maps, undo and saving. Closing the
+  world's own tab closes its other views, which are not put back when the workspace is restored.
 - A view: drag to pan, wheel to zoom, hover readout (lat/long, elevation, temperature, rainfall, biome, river or lake,
   city, town or village, region, continent), and a menu that adds a settlement where the mouse is or removes the one
   there. It offers a village, a town or a city on the land of a region whose map the view shows, and only a city
@@ -437,12 +437,18 @@ One workspace window, as in `../gcs/ux/workspace.go`: a navigator, a document do
   so. North stays straight up at the middle: a drag toward a pole ends with the pole in the middle of the panel, and a
   drag to the side then turns the map about it. Until there is a picture of the new view, the last one is shown moved,
   turned and scaled to match.
-- Toolbar on each view: style popup, a toggle between the flat map and a globe that dragging turns, overlay toggles and
-  zoom.
+- Toolbar on each view: style popup, a toggle between the flat map and a globe that dragging turns, a toggle for the
+  legend, overlay toggles and zoom.
 - Compass at the top right of the map: a needle that points the way north lies at the middle of the view, or an N or an
   S in place of the needle when a pole is there. Every globe has one. The flat map has one once it is zoomed in far
   enough to be drawn about its middle, and none before that, when north is straight up all over it. A click on a globe's
   compass turns the globe about its middle until north is up.
+- Legend at the bottom left of the map, if the view's toolbar has it on: a line of no more than 120 points and the
+  round distance that it stands for, which is 1, 2 or 5 times a power of ten kilometers or miles, by the units of the
+  settings, or meters or feet for less than one of those. `View.Legend` takes the scale from how far apart the points
+  are that the view shows side by side at its middle, so the legend is true there. It is drawn from the view as it
+  is, and so follows a zoom without waiting for a picture. Like the compass it is not part of the picture, so neither
+  an exported image nor `-render` has it.
 - Inspector dockable: seed with a randomize button, world parameters, the selected node's overrides. A region can have a
   settlement added, a settlement that was generated can be removed, and one that was added can be given a type, a
   population and a place. Edits go through undo, as GCS settings dockables do.
@@ -453,9 +459,9 @@ One workspace window, as in `../gcs/ux/workspace.go`: a navigator, a document do
   user's cache directory, or in the one that the `-cache` flag names.
 - Units: metric, or US customary if the settings say so. A world is generated, held and saved in metric units, and
   `model/enums/units` has what turns them into the others where they are shown: the planet's radius in miles and the
-  warming in degrees Fahrenheit in the inspector, which turns what is typed back, and the elevation in feet, the
-  temperature in degrees Fahrenheit and the rainfall in inches in the line below a map. The statistics of the
-  command line stay metric.
+  warming in degrees Fahrenheit in the inspector, which turns what is typed back, the elevation in feet, the
+  temperature in degrees Fahrenheit and the rainfall in inches in the line below a map, and miles or feet in a
+  view's legend. The statistics of the command line stay metric.
 - Generation runs on a goroutine with progress and cancel; results return through `unison.InvokeTask`. A change to the
   spec revises the world's atlas, so only what the change bears on is generated again, and a map that it leaves alone is
   taken as it is, with no generation started for it. What is being generated when the change is made goes on if the

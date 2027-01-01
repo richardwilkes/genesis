@@ -66,8 +66,10 @@ func (v *worldView) make(world *WorldDockable, tab unison.Dockable, from *MapVie
 	if from == nil {
 		global := settings.Global()
 		v.mapView = NewMapView(frames, global.MapGlobe, global.MapStyle, render.NewOverlays(global.MapOverlays...))
+		v.mapView.SetLegend(global.MapLegend)
 	} else {
 		v.mapView = NewMapView(frames, from.Globe(), from.Style(), from.Overlays())
+		v.mapView.SetLegend(from.Legend())
 		v.mapView.showAs(from)
 	}
 	v.mapView.OpenCallback = func(path spec.Path) { world.openIn(v.mapView, path) }

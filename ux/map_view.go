@@ -57,7 +57,8 @@ type MapFrames struct {
 
 // MapView is a panel that shows a map, either flat or on a globe. Dragging a flat map moves it and dragging a globe
 // turns it, and the mouse wheel zooms either. A compass at its top right shows which way north lies, unless the map is
-// one that always has north straight up.
+// one that always has north straight up, and a legend at its bottom left how far it is across the map, if it is to
+// have one.
 type MapView struct {
 	unison.Panel
 	// HoverCallback is called with a line that describes the point of the map under the mouse, each time that may have
@@ -87,6 +88,8 @@ type MapView struct {
 	port            viewport
 	told            render.View // The view that ViewCallback was last called for
 	mouse           geom.Point
+	legendShown     string // What the legend said when the panel was last drawn, or nothing if it had none
+	legend          bool
 	globe           bool
 	hovering        bool
 	dragging        bool
@@ -267,6 +270,19 @@ func (v *MapView) showFrame() {
 	v.compass.describe()
 	v.updateHover()
 	v.MarkForRedraw()
+}
+
+// Legend returns true if the map has a legend of distance.
+func (v *MapView) Legend() bool {
+	return v.legend
+}
+
+// SetLegend sets whether the map has a legend of distance.
+func (v *MapView) SetLegend(legend bool) {
+	if v.legend != legend {
+		v.legend = legend
+		v.MarkForRedraw()
+	}
 }
 
 // View returns the part of the map being shown, sized in the pixels of the display.
@@ -523,8 +539,9 @@ func (v *MapView) updateHover() {
 
 func (v *MapView) draw(gc *unison.Canvas, dirty geom.Rect) {
 	gc.DrawRect(dirty, unison.ThemeSurface.Paint(gc, dirty, paintstyle.Fill))
-	// The compass is of the picture, so there is none until that is drawn.
+	// The compass is of the picture and the legend goes over it, so there is neither until that is drawn.
 	v.compass.Hidden = true
+	v.legendShown = ""
 	v.syncSize()
 	if v.revealing != nil {
 		v.awaited = nil
@@ -588,6 +605,10 @@ func (v *MapView) draw(gc *unison.Canvas, dirty geom.Rect) {
 		render.DrawHighlight(gc, &view, v.highlight)
 	}
 	v.compass.show(&view)
+	if v.legend {
+		gc.Scale(geom.NewPoint(1/scale, 1/scale))
+		v.drawLegend(gc, &view)
+	}
 }
 
 // drawMoved draws the last picture of the flat map of a world that has since been moved or zoomed. The map is drawn

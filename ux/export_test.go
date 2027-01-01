@@ -38,6 +38,11 @@ func (v *MapView) CompassNorth() render.North {
 	return v.compass.north
 }
 
+// LegendShown returns what the legend said when the panel was last drawn, or nothing if it had none.
+func (v *MapView) LegendShown() string {
+	return v.legendShown
+}
+
 // Path returns the path of the node the row is for.
 func (r *navigatorRow) Path() spec.Path {
 	return r.path

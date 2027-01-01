@@ -24,7 +24,7 @@ import (
 const zoomStep = 1.5
 
 // newMapToolbar returns a toolbar that controls the style, overlays and zoom of the map view, and whether it shows a
-// globe. All but the zoom become what the next map view starts with.
+// globe and has a legend of distance. All but the zoom become what the next map view starts with.
 func newMapToolbar(view *MapView) *unison.Panel {
 	toolbar := unison.NewPanel()
 	toolbar.SetBorder(unison.NewCompoundBorder(unison.NewLineBorder(unison.ThemeSurfaceEdge, geom.Size{},
@@ -53,6 +53,19 @@ func newMapToolbar(view *MapView) *unison.Panel {
 		saveSettings()
 	}
 	toolbar.AddChild(globe)
+
+	legend := unison.NewCheckBox()
+	legend.SetTitle(i18n.Text("Scale"))
+	legend.Tooltip = unison.NewTooltipWithText(
+		i18n.Text("Show how far it is across a length of the map, which is true at the middle of the map"),
+	)
+	legend.State = check.FromBool(view.Legend())
+	legend.ClickCallback = func() {
+		view.SetLegend(legend.State == check.On)
+		settings.Global().MapLegend = view.Legend()
+		saveSettings()
+	}
+	toolbar.AddChild(legend)
 
 	for _, kind := range overlay.Overlays {
 		box := unison.NewCheckBox()

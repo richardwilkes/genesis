@@ -74,6 +74,8 @@ type Settings struct {
 	MapStyle style.Style `json:"map_style"`
 	// MapGlobe is true if a new view of a map starts out as a globe.
 	MapGlobe bool `json:"map_globe,omitempty"`
+	// MapLegend is true if a new view of a map starts out with a legend of distance.
+	MapLegend bool `json:"map_legend,omitempty"`
 	// MapCacheGB is how many gigabytes of disk the generated maps that are kept may take. None are kept if it is 0.
 	MapCacheGB int `json:"map_cache_gb"`
 	// Units is the units that measures are shown in.

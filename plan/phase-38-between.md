@@ -65,7 +65,7 @@ Asked through the question dialog on 2026-12-31, with the figures under "What wa
 - [x] `ux`: the coarse maps that a view calls for are asked for, kept within the limit and shown, and the readout
       and the menu go by the continent's map for what a coarse map lacks.
 - [x] `model/render`: `-render -refined` draws by coarse maps.
-- [ ] Figures for "demo": what the coarse maps take on disk and in memory, how long one takes to read, and the time
+- [x] Figures for "demo": what the coarse maps take on disk and in memory, how long one takes to read, and the time
       of a picture at each step.
 - [ ] `plan/design.md`: "Sphere mesh and refinement", "Pipeline and atlas", "Rendering", "App" and "Command line".
 
@@ -98,6 +98,35 @@ What a view calls for at each step, with its middle at the middle of each contin
 | 2,200 by 1,300  | 10 km to a point | 91 and 113             | 7.4 M and 9.1 M      |
 | 2,200 by 1,300  | 5 km to a point  | 44 and 59              | 15.2 M and 21.1 M    |
 | 2,200 by 1,300  | 2.5 km, as now   | 22 and 28              | 32.0 M and 44.7 M    |
+
+What the coarse maps of all 189 regions take, and how long one takes to read from the cache, which includes making
+its mesh from the continent's:
+
+| Level | Cells      | On disk  | In memory | Read, mean and most |
+| ----- | ---------- | -------- | --------- | ------------------- |
+| 11    | 15,226,123 | 421 MB   | 1,927 MB  | 13 ms and 31 ms     |
+| 12    | 60,592,558 | 1,677 MB | 7,643 MB  | 44 ms and 125 ms    |
+
+That is 29 bytes a cell on disk and 133 in memory, which is mostly the mesh. A view is asked to make room for 160.
+
+A picture of 1,100 by 700 points, at two pixels to a point, about the city of Vibosu, in the Biome style with the
+coastline, the rivers, the regions, the roads and the cities, as the best of six. "Without" is the same view drawn
+from the maps of the continents alone, as it was before this phase:
+
+| Km to a point | Coarse maps                  | Their memory | Picture | Without |
+| ------------- | ---------------------------- | ------------ | ------- | ------- |
+| 12            | none                         |              | 194 ms  | 185 ms  |
+| 9.9           | 57 of level 11               | 619 MB       | 168 ms  | 164 ms  |
+| 7             | 38 of level 11               | 458 MB       | 115 ms  | 85 ms   |
+| 4.9           | 25 of level 12               | 1,290 MB     | 104 ms  | 69 ms   |
+| 3.5           | 16 of level 12               | 810 MB       | 83 ms   | 59 ms   |
+| 2.6           | 11 of level 12               | 531 MB       | 69 ms   | 52 ms   |
+| 2.4           | none: the maps of 10 regions |              | 108 ms  | 106 ms  |
+
+The 57 were read in 0.8 s and the 25 in 1.4 s, on one goroutine. The first picture with maps that have not been drawn
+before takes longer, since each is shaded once: 564 ms with the 57 and 435 ms with the 25, against 429 ms with the maps
+of the 10 regions. Finding the map that draws a point took 285 ns with the 57 before a scene had its index of the maps
+that hold each cell, takes 194 ns with it, and 94 ns in the scene without them.
 
 ## Notes and deviations
 

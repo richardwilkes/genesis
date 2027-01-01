@@ -148,7 +148,7 @@ func (a *Atlas) Coarse(ctx context.Context, path spec.Path, meshLevel int, progr
 }
 
 func (a *Atlas) coarse(ctx context.Context, node *atlasNode, meshLevel int, progress Progress) (*Map, error) {
-	above, err := a.resolve(ctx, node.above, progress)
+	above, err := a.resolve(ctx, node.above, progress, false)
 	if err != nil {
 		return nil, err
 	}
@@ -166,7 +166,7 @@ func (a *Atlas) coarse(ctx context.Context, node *atlasNode, meshLevel int, prog
 	}
 	if m == nil {
 		var got tiers
-		if got, err = a.resolve(ctx, node, progress); err != nil {
+		if got, err = a.resolve(ctx, node, progress, true); err != nil {
 			return nil, err
 		}
 		_, list = a.reap(node, &above, &got)

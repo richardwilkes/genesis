@@ -51,6 +51,7 @@ checklist, and [backlog.md](backlog.md) holds ideas that are not yet scheduled.
 | [36](phase-36-units.md)     | A setting that shows measures in US customary units             | done        |
 | [37](phase-37-legend.md)    | A legend of distance on a view, turned on from its toolbar      | done        |
 | [38](phase-38-between.md)   | Two levels of detail between a continent's map and a region's   | done        |
+| [39](phase-39-room.md)      | A world that is opened again generates nothing over again       | done        |
 
 Phases 0–3 were built first, and Rich reviewed the world-level output on 2026-12-29. Phases 4 and 5 followed, and Rich
 has yet to review their continents and regions. The phases from 6 to 29 are items that Rich took from the
@@ -60,7 +61,8 @@ Phases 30 to 35 are what Rich asked for on 2026-12-31, having used the app: one 
 is zoomed in, in place of a tab for the world, for a continent and for a region. The background to all six is in
 [phase 30](phase-30-parents.md). Rich tries the world's tab after phase 33, before phase 34 takes the other tabs away.
 
-The phases from 36 on are again items that Rich took from the [backlog](backlog.md), one to a phase.
+The phases from 36 on are again items that Rich took from the [backlog](backlog.md), one to a phase, but for phase
+39, which mends what Rich found on 2027-01-01.
 
 ## Decisions
 

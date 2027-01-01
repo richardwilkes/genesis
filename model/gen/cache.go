@@ -29,6 +29,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/richardwilkes/genesis/model/enums/level"
 	"github.com/richardwilkes/genesis/model/spec"
 	"github.com/richardwilkes/toolbox/v3/errs"
 	"github.com/richardwilkes/toolbox/v3/xio"
@@ -44,8 +45,14 @@ const (
 	cacheTemp = "new-"
 	// cacheTempAge is how old a file that was being written has to be for it to be taken as abandoned.
 	cacheTempAge = time.Hour
-	// cacheNameLength is how long the names of a cache's folders and files are.
+	// cacheNameLength is how long the names of a cache's folders are, and the start of the name of each of its files,
+	// which stands for what the file holds. cacheMarkLength is how long what follows that is, which marks the program
+	// that wrote the file.
 	cacheNameLength = 32
+	cacheMarkLength = 8
+	// cacheSpare ends the name of a file that is spare.
+	cacheSpare = "-spare"
+	hexDigits  = "0123456789abcdef"
 )
 
 var (
@@ -58,9 +65,11 @@ var (
 
 // Cache keeps generated maps in files, so that an atlas need not generate again what any atlas has generated before.
 // A map is only ever read by the program that wrote it, since nothing else says that another build generates the
-// same. The files that were used the longest ago are deleted once all of them take more room than the cache is
-// allowed. A Cache is safe for concurrent use, and so are its files, by every program that keeps them in the same
-// directory. A nil Cache keeps nothing.
+// same. Files are deleted once all of them take more room than the cache is allowed: first those that another program
+// wrote, then the program's spare ones, which are the maps of regions and take much room for what they save, and
+// then the rest, which are the maps of the world and of continents and what was cut from the maps of regions. Of each
+// kind, those that were used the longest ago go first. A Cache is safe for concurrent use, and so are its files, by
+// every program that keeps them in the same directory. A nil Cache keeps nothing.
 type Cache struct {
 	// tag returns what identifies the program, or nothing if that cannot be told, in which case nothing is kept.
 	tag     func() string
@@ -122,9 +131,43 @@ func tagOf(path string, since time.Time) (string, error) {
 	return hex.EncodeToString(hash.Sum(nil)), nil
 }
 
-// cacheName returns whether a folder or a file has a name that the cache gives.
+// cacheName returns whether a name is one that the cache gives a folder, or starts the name of a file with.
 func cacheName(name string) bool {
-	return len(name) == cacheNameLength && strings.Trim(name, "0123456789abcdef") == ""
+	return len(name) == cacheNameLength && strings.Trim(name, hexDigits) == ""
+}
+
+// cacheFile returns what the name of a file of a cache says: what stands for what the file holds, what marks the
+// program that wrote it, and whether it is spare. ok is false for a name that the cache does not give.
+func cacheFile(name string) (id, mark string, spare, ok bool) {
+	rest, spare := strings.CutSuffix(name, cacheSpare)
+	id, mark, marked := strings.Cut(rest, "-")
+	if !cacheName(id) {
+		return "", "", false, false
+	}
+	if !marked {
+		// A build from before the names said which program wrote a file gave it this much of a name.
+		return id, "", false, !spare
+	}
+	return id, mark, spare, len(mark) == cacheMarkLength && strings.Trim(mark, hexDigits) == ""
+}
+
+// mark returns what the names of the files that the program writes say of it, or nothing if the program cannot be
+// told.
+func (c *Cache) mark() string {
+	tag := c.tag()
+	if tag == "" {
+		return ""
+	}
+	return digestOf("mark", tag)[:cacheMarkLength]
+}
+
+// fileName returns the name of the file that holds what an id stands for.
+func (c *Cache) fileName(id string, spare bool) string {
+	name := id + "-" + c.mark()
+	if spare {
+		name += cacheSpare
+	}
+	return name
 }
 
 // digestOf returns a name for the parts, which no other parts have.
@@ -139,8 +182,8 @@ func digestOf(parts ...string) string {
 	return hex.EncodeToString(hash.Sum(nil))[:cacheNameLength]
 }
 
-// SetLimit sets how many bytes the files of the cache may take between them, and has those that were used the
-// longest ago deleted if they take more. A limit of 0 has all of them deleted, and nothing kept from then on.
+// SetLimit sets how many bytes the files of the cache may take between them, and has files deleted if they take more.
+// A limit of 0 has all of them deleted, and nothing kept from then on.
 func (c *Cache) SetLimit(limit int64) {
 	c.limit.Store(max(limit, 0))
 	c.pending.Go(c.trim)
@@ -177,10 +220,11 @@ func (c *Cache) load(ctx context.Context, s *spec.Spec, key string, m, base *Map
 		return nil, "", false
 	}
 	for _, entry := range entries {
-		if id = entry.Name(); !cacheName(id) {
+		var named bool
+		if id, _, _, named = cacheFile(entry.Name()); !named {
 			continue
 		}
-		file := filepath.Join(folder, id)
+		file := filepath.Join(folder, entry.Name())
 		switch list, err = readMap(ctx, s, key, file, m, base); {
 		case err == nil:
 			now := time.Now()
@@ -232,7 +276,7 @@ func readKept(ctx context.Context, s *spec.Spec, key, file, magic string, fields
 	}
 	list := r.told()
 	// The file is named for what its stages were told.
-	if r.err == nil && identify(key, list) != filepath.Base(file) {
+	if id, _, _, _ := cacheFile(filepath.Base(file)); r.err == nil && identify(key, list) != id {
 		r.err = errDamaged
 	}
 	if r.err != nil {
@@ -269,13 +313,13 @@ func damaged(err error) error {
 }
 
 // store keeps a map under a key and what identifies it, along with what the stages that made it were told, given the
-// map of the tier before it, which is nil if there is none.
+// map of the tier before it, which is nil if there is none. The file of a map below a continent's is spare.
 func (c *Cache) store(key, id string, list []told, m, base *Map) {
 	folder := c.folder(key)
 	if folder == "" {
 		return
 	}
-	file := filepath.Join(folder, id)
+	file := filepath.Join(folder, c.fileName(id, m.Path.Level() > level.Continent))
 	if _, err := os.Stat(file); err == nil {
 		return
 	}
@@ -368,7 +412,10 @@ func (c *Cache) has(key string) bool {
 		return false
 	}
 	entries, err := os.ReadDir(folder)
-	return err == nil && slices.ContainsFunc(entries, func(entry os.DirEntry) bool { return cacheName(entry.Name()) })
+	return err == nil && slices.ContainsFunc(entries, func(entry os.DirEntry) bool {
+		_, _, _, named := cacheFile(entry.Name())
+		return named
+	})
 }
 
 // loadCut has fields read what was cut from the map of a region and kept under a key in a file that starts with
@@ -385,7 +432,7 @@ func (c *Cache) loadCut(ctx context.Context, s *spec.Spec, key, magic string, fi
 		return nil, false
 	}
 	for _, entry := range entries {
-		if !cacheName(entry.Name()) {
+		if _, _, _, named := cacheFile(entry.Name()); !named {
 			continue
 		}
 		file := filepath.Join(folder, entry.Name())
@@ -411,15 +458,15 @@ func (c *Cache) storeCut(key string, list []told, magic string, fields func(w *m
 	if folder == "" {
 		return
 	}
-	file := filepath.Join(folder, identify(key, list))
+	file := filepath.Join(folder, c.fileName(identify(key, list), false))
 	if _, err := os.Stat(file); err == nil {
 		return
 	}
 	c.kept(file, func() (int64, error) { return writeKept(folder, file, magic, list, fields) })
 }
 
-// kept counts the file that write has written, and has the files that were used the longest ago deleted if all of
-// them now take more room than they may.
+// kept counts the file that write has written, and has files deleted if all of them now take more room than they
+// may.
 func (c *Cache) kept(file string, write func() (int64, error)) {
 	size, err := write()
 	if err != nil {
@@ -437,16 +484,20 @@ func (c *Cache) kept(file string, write func() (int64, error)) {
 	}
 }
 
-// trim deletes the files of the cache that were used the longest ago for as long as all of them take more room than
-// they may, and those that were being written long ago. It leaves alone anything that is not a file of a cache.
+// trim deletes files of the cache for as long as all of them take more room than they may, and those that were being
+// written long ago. Those that another program wrote go first, then the program's spare ones, then the rest, and of
+// each kind those that were used the longest ago. It leaves alone anything that is not a file of a cache.
 func (c *Cache) trim() {
 	c.trimming.Lock()
 	defer c.trimming.Unlock()
+	// The rank of a file is 0 if another program wrote it, 1 if it is spare and 2 otherwise.
 	type kept struct {
 		used time.Time
 		path string
 		size int64
+		rank int
 	}
+	own := c.mark()
 	var all []kept
 	var total int64
 	folders, err := os.ReadDir(c.dir)
@@ -467,16 +518,26 @@ func (c *Cache) trim() {
 				continue
 			}
 			path := filepath.Join(c.dir, folder.Name(), file.Name())
+			_, mark, spare, named := cacheFile(file.Name())
 			switch {
-			case cacheName(file.Name()):
-				all = append(all, kept{path: path, size: info.Size(), used: info.ModTime()})
+			case named:
+				one := kept{path: path, size: info.Size(), used: info.ModTime()}
+				if own != "" && mark == own {
+					one.rank = 2
+					if spare {
+						one.rank = 1
+					}
+				}
+				all = append(all, one)
 				total += info.Size()
 			case strings.HasPrefix(file.Name(), cacheTemp) && time.Since(info.ModTime()) > cacheTempAge:
 				_ = os.Remove(path) //nolint:errcheck // It is tried again the next time
 			}
 		}
 	}
-	slices.SortFunc(all, func(a, b kept) int { return cmp.Or(a.used.Compare(b.used), cmp.Compare(a.path, b.path)) })
+	slices.SortFunc(all, func(a, b kept) int {
+		return cmp.Or(cmp.Compare(a.rank, b.rank), a.used.Compare(b.used), cmp.Compare(a.path, b.path))
+	})
 	limit := c.limit.Load()
 	for _, one := range all {
 		if total <= limit {

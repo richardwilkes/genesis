@@ -190,8 +190,13 @@ an `id` of `p` and a number, a `lat` and `lon`, and optionally a `name`, a `type
   that its stages were told. The file of a tier is named for its identity, in a folder named for its key and for a
   hash of the program's file, so only the build that wrote a map reads it. A file is taken if the spec gives the
   answers it records. It holds a layer as the bytes that hold it in memory, and only says so where a tier shares a
-  layer with the one before. The files that were used the longest ago are deleted once all of them take more than
-  the cache's limit.
+  layer with the one before. A file's name goes on to mark the program that wrote it and to say whether it is spare,
+  which the map of a region is: it takes much room for what it saves. Once the files take more than the cache's
+  limit, those that another program wrote are deleted first, then the program's spare ones, then the rest, and of
+  each kind those that were used the longest ago. So the maps of the world and of its continents, and what was cut
+  from the maps of its regions, outlast the maps of the regions themselves. A region's map that is generated only to
+  be cut from, for an overview or a coarse map, is not kept at all: the cache is given what was cut, and the map once
+  `Atlas.Node` is asked for it.
 - `Atlas.Overview(ctx, path)` gives the overview of a region: what the region's finished map has otherwise than its
   continent's map does of what a view from far out shows. That is where the continent's cities stand, the way that each
   of the continent's rivers and highways takes from one of the continent's cells to the next, less the points that the
@@ -594,7 +599,9 @@ Each test pins a stated guarantee:
   that the region's map has another biome for; an overview read from the cache is the one that was cut, and a revised
   atlas keeps one that the change does not bear on; a coarse map has at each of its cells what the region's map has
   there, on the mesh of its level, one read from the cache is the one that was cut, cutting an overview leaves the
-  coarse maps in the cache, and a revised atlas keeps a coarse map that the change does not bear on.
+  coarse maps in the cache, and a revised atlas keeps a coarse map that the change does not bear on; a cache is not
+  given the map of a region that is generated only to be cut from, is given one that is asked for meanwhile, and
+  deletes what another program kept and then the maps of regions before the rest.
 - `render`: projection forward then inverse returns the input; a view of the flat map shows each point of the sphere
   once, the right way round, wherever it may be moved and however far it is from the equirectangular to Lambert's, is
   the one or the other to the pixel at either end, and does not jump as it is zoomed; north at the middle of a globe

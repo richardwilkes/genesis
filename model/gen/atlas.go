@@ -99,6 +99,11 @@ type making struct {
 	// holds is how many nodes hold the making, and stopped is true once it was stopped for want of any.
 	holds   int
 	stopped bool
+	// wanted is true once the map has been asked for other than to have something cut from it, which is when the
+	// cache is to keep it. kept is true once the cache has been given it, or was where it came from, or there is
+	// nothing of it to keep.
+	wanted bool
+	kept   bool
 	// watch guards what follows, and is held while progress is passed on.
 	watch    sync.Mutex
 	watchers []*Progress
@@ -106,6 +111,14 @@ type making struct {
 	stage    string
 	fraction float64
 	reported bool
+}
+
+// base returns the map of the tier before, which is nil if there is none.
+func (m *making) base() *Map {
+	if m.from == nil {
+		return nil
+	}
+	return m.from.m
 }
 
 // finished returns whether the stages have run or one of them has failed.
@@ -242,7 +255,8 @@ func NewAtlas(s *spec.Spec) *Atlas {
 }
 
 // SetCache has the atlas keep what it generates in a cache, and look there before it generates anything. The atlases
-// that are revised from it do the same. Call it before the atlas is first asked for a node.
+// that are revised from it do the same. Of a map that is generated only for Overview or Coarse to cut from, the cache
+// is given what was cut and not the map. Call it before the atlas is first asked for a node.
 func (a *Atlas) SetCache(cache *Cache) {
 	a.cache = cache
 }
@@ -344,7 +358,7 @@ func (a *Atlas) Node(ctx context.Context, path spec.Path, progress Progress) (*M
 		one.callers++
 	}
 	a.lock.Unlock()
-	got, err := a.resolve(ctx, node, progress)
+	got, err := a.resolve(ctx, node, progress, false)
 	a.lock.Lock()
 	for one := node; one != nil; one = one.above {
 		one.callers--
@@ -374,11 +388,12 @@ func (a *Atlas) at(path spec.Path) *atlasNode {
 }
 
 // resolve settles on a making for each tier of a node's map in turn, once those of the nodes above are done, waits for
-// it to be done, and returns them all.
-func (a *Atlas) resolve(ctx context.Context, node *atlasNode, progress Progress) (tiers, error) {
+// it to be done, and returns them all. If lent is true, the map is wanted only for what is cut from it, and the cache
+// is not given it unless a call that wants the map itself has come for it. The maps above it are wanted either way.
+func (a *Atlas) resolve(ctx context.Context, node *atlasNode, progress Progress, lent bool) (tiers, error) {
 	var above *tiers
 	if node.above != nil {
-		parent, err := a.resolve(ctx, node.above, progress)
+		parent, err := a.resolve(ctx, node.above, progress, false)
 		if err != nil {
 			return tiers{}, err
 		}
@@ -396,6 +411,7 @@ func (a *Atlas) resolve(ctx context.Context, node *atlasNode, progress Progress)
 		}
 		a.lock.Lock()
 		one := a.settle(node, at, from, above, true)
+		one.wanted = one.wanted || !lent
 		begin := one.begin
 		one.begin = nil
 		a.lock.Unlock()
@@ -417,13 +433,21 @@ func (a *Atlas) resolve(ctx context.Context, node *atlasNode, progress Progress)
 		// that this atlas's does not say, whether it failed for that or not. Another is settled on in its place.
 		a.lock.Lock()
 		failed := one.err != nil && !one.stopped && one.agrees(a.spec)
+		keep := false
 		if !failed && a.settle(node, at, from, above, false) == one {
 			got[at] = one
 			at++
+			// One that was done before it was wanted has yet to be kept.
+			keep = a.cache != nil && one.wanted && !one.kept
+			one.kept = one.kept || keep
 		}
+		list := one.told
 		a.lock.Unlock()
 		if failed {
 			return tiers{}, one.err
+		}
+		if keep {
+			a.cache.pending.Go(func() { a.cache.store(one.key, one.id, list, one.m, one.base()) })
 		}
 	}
 	a.lock.Lock()
@@ -577,6 +601,7 @@ func (a *Atlas) make(path spec.Path, at tier, from, over *making) *making {
 	one.key = identify(digestOf(made...), one.told)
 	if !runs {
 		one.id = identify(one.key, one.told)
+		one.kept = true
 		close(one.done)
 		return one
 	}
@@ -598,12 +623,9 @@ func identify(key string, list []told) string {
 }
 
 // run has a making done, by taking its map from the cache, if it is there, and otherwise by having the stages of its
-// tier make it, after which it is kept in the cache.
+// tier make it, after which it is kept in the cache if it is wanted by then.
 func (a *Atlas) run(ctx context.Context, one *making, stages []Stage, at tier) {
-	var base *Map
-	if one.from != nil {
-		base = one.from.m
-	}
+	base := one.base()
 	list, id, found := a.cache.load(ctx, a.spec, one.key, one.m, base)
 	if !found {
 		a.generate(ctx, one, stages, at)
@@ -615,8 +637,9 @@ func (a *Atlas) run(ctx context.Context, one *making, stages []Stage, at tier) {
 		one.id = identify(one.key, one.told)
 	}
 	list = one.told
+	keep := !found && one.err == nil && a.cache != nil && one.wanted
+	one.kept = found || keep
 	a.lock.Unlock()
-	keep := !found && one.err == nil && a.cache != nil
 	if keep {
 		a.cache.pending.Add(1)
 		defer a.cache.pending.Done()

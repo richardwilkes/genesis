@@ -329,7 +329,7 @@ func (a *Atlas) worked(node *atlasNode) {
 }
 
 func (a *Atlas) overview(ctx context.Context, node *atlasNode, progress Progress) (*Overview, error) {
-	above, err := a.resolve(ctx, node.above, progress)
+	above, err := a.resolve(ctx, node.above, progress, false)
 	if err != nil {
 		return nil, err
 	}
@@ -344,7 +344,7 @@ func (a *Atlas) overview(ctx context.Context, node *atlasNode, progress Progress
 	o, list, found := a.cache.loadOverview(ctx, a.spec, key)
 	if !found {
 		var got tiers
-		if got, err = a.resolve(ctx, node, progress); err != nil {
+		if got, err = a.resolve(ctx, node, progress, true); err != nil {
 			return nil, err
 		}
 		o, _ = a.reap(node, &above, &got)

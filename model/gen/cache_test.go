@@ -15,9 +15,11 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/richardwilkes/genesis/model/enums/level"
 	"github.com/richardwilkes/genesis/model/spec"
 	"github.com/richardwilkes/toolbox/v3/check"
 )
@@ -183,6 +185,76 @@ func TestCache(t *testing.T) {
 	c.True(slices.Equal(short.Taken, back.Taken), "the short names are not those that were kept")
 }
 
+// TestCacheOfLentMaps pins that a cache is not given the map of a region that is generated only for an overview or a
+// coarse map to be cut from, though it is given the maps above it, and that it is given every tier of one that is
+// asked for while it is generated so.
+func TestCacheOfLentMaps(t *testing.T) {
+	c := check.New(t)
+	w := newCacheWorld(t)
+	path := w.paths[2]
+	params := w.spec.Params()
+	const room = 1 << 30
+	tag := func() string { return "one" }
+	for _, cut := range []struct {
+		from func(a *Atlas) error
+		what string
+	}{
+		{what: "an overview", from: func(a *Atlas) error {
+			_, err := a.Overview(t.Context(), path, nil)
+			return err
+		}},
+		{what: "a coarse map", from: func(a *Atlas) error {
+			_, err := a.Coarse(t.Context(), path, CoarseLevels(&params)[0], nil)
+			return err
+		}},
+	} {
+		cache := newCache(t.TempDir(), room, tag)
+		a := NewAtlas(w.spec)
+		a.SetCache(cache)
+		c.NoError(cut.from(a))
+		cache.wait()
+		w.generate(w.spec, cache, 3)
+		c.Equal(w.stages(2), w.ran, "with the cache of an atlas that cut %s", cut.what)
+	}
+
+	// The first tier of the region's map is done, and the cache was not given it, by the time that the map is asked
+	// for, which is while the first stage of the next tier is held up.
+	cache := newCache(t.TempDir(), room, tag)
+	stages := watched(&w.ran)
+	reached, seen, held := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	at := slices.IndexFunc(stages[level.Region], func(stage Stage) bool { return stage.tier == placesTier })
+	run := stages[level.Region][at].Run
+	stages[level.Region][at].Run = func(ctx *StageCtx) error {
+		close(reached)
+		<-held
+		return run(ctx)
+	}
+	a := newAtlas(w.spec, stages)
+	a.SetCache(cache)
+	failed := make(chan error, 2)
+	go func() {
+		_, err := a.Overview(t.Context(), path, nil)
+		failed <- err
+	}()
+	<-reached
+	go func() {
+		var once sync.Once
+		_, err := a.Node(t.Context(), path, func(of spec.Path, _ string, _ float64) {
+			if of == path {
+				once.Do(func() { close(seen) })
+			}
+		})
+		failed <- err
+	}()
+	<-seen
+	close(held)
+	c.NoError(<-failed)
+	c.NoError(<-failed)
+	cache.wait()
+	w.generate(w.spec, cache, 3)
+	c.Equal(0, len(w.ran), "%v ran though the map was asked for while an overview was cut from it", w.ran)
+}
+
 // TestTagOf checks that the tag of a program is that of what its file holds, and that there is none for a file that
 // has changed since the program was started.
 func TestTagOf(t *testing.T) {
@@ -208,7 +280,8 @@ func TestTagOf(t *testing.T) {
 }
 
 // TestCacheLimit checks that a cache deletes the maps that were used the longest ago once its maps take more room
-// than they may, that a map which is taken from it counts as used, that a limit of 0 has it keep nothing, and that it
+// than they may, that a map which is taken from it counts as used, that what another program kept and then the maps
+// of regions go before the rest however lately they were used, that a limit of 0 has it keep nothing, and that it
 // leaves alone what is not its own.
 func TestCacheLimit(t *testing.T) {
 	c := check.New(t)
@@ -254,4 +327,33 @@ func TestCacheLimit(t *testing.T) {
 	w.generate(w.spec, cache, 3)
 	c.Equal(w.stages(0), w.ran)
 	c.Equal(map[string]int64{other: int64(len("not a map"))}, files(t, dir))
+
+	// The maps of the world and of the continent are the ones used the longest ago, and the only ones left once there
+	// is room for no more than them: what another program kept, under either form of name, and the region's map go.
+	shared := t.TempDir()
+	cache = newCache(shared, 1<<30, func() string { return "one" })
+	w.generate(w.spec, cache, 3)
+	w.generate(w.spec, newCache(shared, 1<<30, func() string { return "two" }), 1)
+	unmarked := filepath.Join(shared, digestOf("a folder"), digestOf("a file"))
+	c.NoError(os.Mkdir(filepath.Dir(unmarked), 0o755))
+	c.NoError(os.WriteFile(unmarked, []byte("a map"), 0o600))
+	lasting := make(map[string]int64)
+	room = 0
+	all = files(t, shared)
+	for path, size := range all {
+		used := time.Now()
+		if _, mark, spare, _ := cacheFile(filepath.Base(path)); mark == cache.mark() {
+			used = long.Add(time.Minute)
+			if !spare {
+				used = long
+				lasting[path] = size
+				room += size
+			}
+		}
+		c.NoError(os.Chtimes(path, used, used))
+	}
+	c.True(len(lasting) != 0 && len(lasting) < len(all)-2, "%d of the %d files are to be left", len(lasting), len(all))
+	cache.SetLimit(room)
+	cache.wait()
+	c.Equal(lasting, files(t, shared))
 }

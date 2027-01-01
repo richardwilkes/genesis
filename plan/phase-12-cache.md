@@ -85,6 +85,9 @@ cache is built on.
 - Four lesser findings were fixed without tests, which cannot arrange them: a file that could not be opened was
   deleted as if it were damaged, a count of the bytes in use could be replaced by one made before it, a folder could
   be deleted as empty just before a file was made in it, and a name was taken to be the cache's by its length alone.
+- [Phase 39](phase-39-room.md) has since changed two things here. A region's map that is generated only to be cut
+  from is not written, and when room is needed the files of other builds go first, then the maps of regions, then
+  the rest, each kind by when it was last used.
 
 ## Verification
 

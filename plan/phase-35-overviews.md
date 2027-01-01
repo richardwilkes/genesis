@@ -207,6 +207,9 @@ cities, from the maps of the four continents:
   own, as the tab of a world does, since a picture of the world from the world's map alone has nothing that an
   overview bears on. It cuts the overviews of the regions that the picture shows any of, and no others. Its report
   counts all of that as generated, and lists the stages of the node's own map alone.
+- A world that was opened again did not in fact take nothing: the maps that its overviews were cut from took more
+  room than the cache had, which deleted the overviews that it was given first. [Phase 39](phase-39-room.md) mends
+  that.
 
 ## Verification
 

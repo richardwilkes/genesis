@@ -41,6 +41,10 @@ type Scene struct {
 	// turfs holds what each of those maps draws.
 	turfs []turf
 	ready sync.Once
+	// overviews holds the overviews that the scene was given, less those that were left out, in the order given, and
+	// fars what they have of the regions of each map, which is nil for a map with no such region.
+	overviews []*gen.Overview
+	fars      []*far
 }
 
 // turf is the part of one map of a scene that is drawn from it.
@@ -60,6 +64,14 @@ type turf struct {
 // the first does. Where two maps with the same parent are as near to a part of it as each other, the one that came
 // into the scene first draws it.
 func NewScene(first *gen.Map, rest ...*gen.Map) *Scene {
+	return NewSceneOver(nil, first, rest...)
+}
+
+// NewSceneOver returns the scene of the given maps, as NewScene does, which has the cities, the rivers and the
+// highways of each region that it has an overview of where the overview has them, and not where the map of the
+// region's continent does. An overview is left out unless it is of a continent's map that is in the scene and of a
+// region that the scene has no map of.
+func NewSceneOver(overviews []*gen.Overview, first *gen.Map, rest ...*gen.Map) *Scene {
 	// held is a map that has come into the scene, with the place among them of its parent and of the maps below it.
 	type held struct {
 		m     *gen.Map
@@ -138,7 +150,40 @@ func NewScene(first *gen.Map, rest ...*gen.Map) *Scene {
 		}
 	}
 	s.turfs = make([]turf, len(s.maps))
+	s.fars = make([]*far, len(s.maps))
+	for _, o := range overviews {
+		at := slices.Index(s.maps, o.Parent)
+		if at < 0 || slices.ContainsFunc(s.maps, func(m *gen.Map) bool { return m.Path == o.Path }) {
+			continue
+		}
+		region := slices.IndexFunc(o.Parent.Regions, func(one gen.Region) bool { return one.ID == o.Path.ID() })
+		if region < 0 {
+			continue
+		}
+		if s.fars[at] == nil {
+			s.fars[at] = newFar(o.Parent)
+		}
+		if s.fars[at].by[region] == nil {
+			s.fars[at].by[region] = o
+			s.overviews = append(s.overviews, o)
+		}
+	}
 	return s
+}
+
+// Overviews returns the overviews that the scene was made with, less those that were left out, in the order given.
+// Treat it as read-only.
+func (s *Scene) Overviews() []*gen.Overview {
+	return s.overviews
+}
+
+// farAbove returns what the scene's overviews have of the regions of the map that the one at an index was refined
+// from, which is nil if they have nothing of them.
+func (s *Scene) farAbove(i int) *far {
+	if above := s.above[i]; above >= 0 {
+		return s.fars[above]
+	}
+	return nil
 }
 
 // Maps returns the maps that the scene was made from, less those that were left out, in the order given, so the first
@@ -170,7 +215,7 @@ func (s *Scene) drawnFrom(look style.Style) *Scene {
 	case 0:
 		return NewScene(drawnFrom(s.given[0], look))
 	default:
-		return NewScene(held[0], held[1:]...)
+		return NewSceneOver(s.overviews, held[0], held[1:]...)
 	}
 }
 

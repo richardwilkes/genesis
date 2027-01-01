@@ -66,7 +66,7 @@ Asked through the question dialog once there are times to show.
 
 - [x] `model/gen`: the overview, cut from a region's map, with `Atlas.Overview`, its file in the cache, and when it
       stands.
-- [ ] `model/render`: a scene draws the overviews that it is given, and takes the cities, the rivers and the
+- [x] `model/render`: a scene draws the overviews that it is given, and takes the cities, the rivers and the
       highways of a region from its overview.
 - [ ] `ux`: the overviews of the regions in view are asked for, the row under the map tells of them, and the
       readout reads them.
@@ -83,7 +83,7 @@ Asked through the question dialog once there are times to show.
   region's map has the line in; that one read from the cache is the one that was cut; and that a revised atlas
   keeps an overview that the change does not bear on and lets go one that it does.
 - Tests in `model/render` pin that a scene with the overview of a region and a scene with its map mark the region's
-  cities at the same points, and that each river of the overview lies along the river of the map.
+  cities at the same points, and that a river or a highway drawn from the overview lies along the one of the map.
 - Pictures of one stretch of "demo" at a ladder of zooms across the handover, with and without overviews, show
   nothing that moves with them.
 - A picture of the whole world with every overview takes no more than twice what it takes without. If it takes
@@ -115,3 +115,11 @@ Asked through the question dialog once there are times to show.
   map.
 - The region's map that an atlas generates for an overview alone is let go as soon as the overview is cut. One
   that was asked for through `Atlas.Node` is kept until it is forgotten.
+- `render.NewSceneOver` makes a scene with overviews. One is left out unless it is of a continent's map that the
+  scene has and of a region that the scene has no map of.
+- A river needs no rule for who draws it. The maps of regions that meet have a river of the continent's take the
+  same way where they overlap, so a step of it is the same line whether it is drawn from the continent's map by
+  the overview's way or from the map of a region that reaches there.
+- A highway does, since each region's map has its own way for one between the cells where the maps agree. The
+  overview's way from a cell of its region is drawn whatever other map has that cell, and the map of a region
+  beside it gives the highway up at the first such cell, as it does to the map of a region that is nearer.

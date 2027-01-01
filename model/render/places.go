@@ -295,7 +295,8 @@ func (s *spotter) trace(path *unison.Path, points []sphere.Vec3, reach float32) 
 // each is, with the lesser ones beneath. Each part of the world has the roads of the finest map that covers it, among
 // those that have any: a region's own, and beyond them the highways of the rest of its continent. Where the maps of
 // several regions lie side by side, each has all of the roads between its own places, and of a highway what kept
-// gives it. The kinds of road that Marked leaves out of the view are not drawn.
+// gives it. A highway takes the way that an overview has for it from each cell of a region that the scene has an
+// overview of. The kinds of road that Marked leaves out of the view are not drawn.
 func startRoads(s *Scene, view *View) func(canvas *unison.Canvas) {
 	size, _ := placeSize(view)
 	// What is drawn of a road reaches no further from its middle than this.
@@ -334,6 +335,8 @@ func (s *Scene) roadPaths(i int, view *View, reach float32, least road.Kind) []*
 		s.reaches()
 	}
 	hidden := s.hides(i, hasRoads)
+	own := s.fars[i]
+	above := s.farAbove(i)
 	// highways holds the cells of each highway of the map above that a stretch has been drawn of, in the order of
 	// their indexes.
 	highways := make(map[int32][]int32)
@@ -342,7 +345,33 @@ func (s *Scene) roadPaths(i int, view *View, reach float32, least road.Kind) []*
 		one := &m.Roads[k]
 		switch {
 		case one.Kind < least:
-		case several && one.Parent != gen.None:
+		case own != nil:
+			// A way that an overview has is drawn as it is, and what lies between two of them a stretch at a time, as
+			// below. What leaves a cell of a region that has an overview is drawn whatever other map has the cell.
+			points = points[:0]
+			cells := one.Cells
+			for at := 0; at+1 < len(cells); at++ {
+				owned := own.owns(cells[at])
+				var way *gen.Stretch
+				if owned {
+					way = own.stretch(k, at)
+				}
+				if way != nil || (!owned && hidden != nil && hidden(cells[at], cells[at+1], sphere.NoVertex)) {
+					lines.part(one.Kind, points)
+					points = points[:0]
+					if way != nil {
+						lines.trace(one.Kind, way.Points)
+						at = int(way.To) - 1
+					}
+					continue
+				}
+				if len(points) == 0 {
+					points = append(points, m.Mesh.Pos[cells[at]])
+				}
+				points = append(points, m.Mesh.Pos[cells[at+1]])
+			}
+			lines.part(one.Kind, points)
+		case (several || above != nil) && one.Parent != gen.None:
 			highway, found := highways[one.Parent]
 			if !found {
 				highway = slices.Sorted(slices.Values(m.Parent.Roads[one.Parent].Cells))
@@ -420,10 +449,14 @@ func (t *roadTracer) trace(kind road.Kind, line []sphere.Vec3) {
 // runs through outside the regions of both or beside the border of either. So a stretch is drawn as far as the first
 // such cell that another map is nearer to, where that map's stretch takes the highway up, and again from the next
 // that this map is the nearest to. From one that no map has the whole of, it is drawn if this map is the nearest to
-// the one after it. highway holds the cells of the continent's that the highway runs through, in the order of their
-// indexes.
+// the one after it. A cell of a region that the scene has an overview of is the overview's, which has the highway from
+// there on. highway holds the cells of the continent's that the highway runs through, in the order of their indexes.
 func (s *Scene) kept(i int, stretch *gen.Road, highway []int32) [][]sphere.Vec3 {
 	mesh := s.maps[i].Mesh
+	above := s.farAbove(i)
+	several := s.several(i)
+	// overviewed stands for an overview among the maps that keep a cell.
+	const overviewed = -2
 	// held returns whether a cell of the stretch is one of the continent's that the highway runs through, and the
 	// map that keeps it if so.
 	held := func(cell int32) (nearest int, ok bool) {
@@ -433,7 +466,14 @@ func (s *Scene) kept(i int, stretch *gen.Road, highway []int32) [][]sphere.Vec3 
 		if _, found := slices.BinarySearch(highway, mesh.Source[cell]); !found {
 			return -1, false
 		}
-		return s.keeper(s.above[i], mesh.Source[cell]), true
+		switch {
+		case above.owns(mesh.Source[cell]):
+			return overviewed, true
+		case several:
+			return s.keeper(s.above[i], mesh.Source[cell]), true
+		default:
+			return i, true
+		}
 	}
 	var parts [][]sphere.Vec3
 	var part []sphere.Vec3
@@ -451,14 +491,14 @@ func (s *Scene) kept(i int, stretch *gen.Road, highway []int32) [][]sphere.Vec3 
 			part = nil
 		}
 		nearest, ok := held(cell)
-		if ok && nearest < 0 {
+		if ok && nearest == -1 {
 			for _, next := range stretch.Cells[k+1:] {
 				if nearest, ok = held(next); ok {
 					break
 				}
 			}
 		}
-		if nearest >= 0 {
+		if nearest != -1 {
 			by = nearest
 		}
 	}
@@ -484,7 +524,8 @@ type Place struct {
 
 // Places returns the places that the cities overlay marks on a scene, the largest first: the cities of each continent
 // that the scene has the map of, and the settlements of each region that it has the map of in place of those of the
-// continent's cities that are in the region.
+// continent's cities that are in the region. A city of a region that the scene has an overview of is where the
+// overview has it.
 func Places(s *Scene) []Place {
 	var places []Place
 	for _, m := range s.maps {
@@ -512,10 +553,14 @@ func Places(s *Scene) []Place {
 		}
 		for i := range continent.Cities {
 			if city := &continent.Cities[i]; !slices.Contains(within, int(city.Region)) {
+				where, found := s.fars[at].site(i)
+				if !found {
+					where = continent.Mesh.Pos[city.Cell]
+				}
 				places = append(places, Place{
 					Path:   continent.Path.Child(continent.Regions[city.Region].ID).Child(city.ID),
 					Name:   city.Name,
-					At:     continent.Mesh.Pos[city.Cell],
+					At:     where,
 					People: city.Population,
 					Kind:   settlement.City,
 				})

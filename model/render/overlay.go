@@ -590,7 +590,9 @@ func startCoastline(s *Scene, view *View) func(canvas *unison.Canvas) {
 // startRivers starts working out the rivers, and returns a function that draws them: each as a curve through the cells
 // it crosses, wider the more water it carries there. Rivers too small to see at the view's scale are left out, as is
 // what is sure to miss the image. Each part of the world has the rivers of the map that has it there, among those
-// whose rivers have been worked out.
+// whose rivers have been worked out. Where a river is drawn from a continent's map, it takes the way that an overview
+// has for it from each cell of a region that the scene has an overview of. That is the way that the map of any region
+// has it take from there, so the river is the same whichever of them draws a step of it.
 func startRivers(s *Scene, view *View) func(canvas *unison.Canvas) {
 	worked := func(m *gen.Map) bool { return m.Flow != nil }
 	var jobs []func() []*unison.Path
@@ -600,7 +602,10 @@ func startRivers(s *Scene, view *View) func(canvas *unison.Canvas) {
 				// Among maps with the same parent, a step is drawn from the one that draws the cell it leaves, which is
 				// the one the curve bends around.
 				shows := s.showsStep(i, worked)
-				return riverPaths(view, m, func(from, to int32) bool { return !shows(from, to) })
+				return riverPaths(view, m, func(river, step int) bool {
+					cells := m.Rivers[river].Cells
+					return !shows(cells[step], cells[step+1])
+				}, s.fars[i])
 			})
 		}
 	}
@@ -614,10 +619,11 @@ func startRivers(s *Scene, view *View) func(canvas *unison.Canvas) {
 	}
 }
 
-// riverPaths returns the rivers of a map as a view shows them, leaving out each step between two cells that skip
-// reports. Stretches of about the same width share a path, which is at the index of that width in steps of
-// riverWidthStep.
-func riverPaths(view *View, m *gen.Map, skip func(from, to int32) bool) []*unison.Path {
+// riverPaths returns the rivers of a map as a view shows them, leaving out each step from one cell to the next that
+// skip reports, given the river's index and that of the cell that the step leaves among the river's own. Stretches of
+// about the same width share a path, which is at the index of that width in steps of riverWidthStep. A river that
+// overviews, which may be nil, has a way for passes through the points of that way.
+func riverPaths(view *View, m *gen.Map, skip func(river, step int) bool, overviews *far) []*unison.Path {
 	spots := newSpotter(view)
 	zoom := math.Sqrt(view.Scale / referenceScale)
 	var paths []*unison.Path
@@ -637,7 +643,26 @@ func riverPaths(view *View, m *gen.Map, skip func(from, to int32) bool) []*uniso
 			break
 		}
 		cells := river.Cells
+		// The river passes through its cells, or through the points that the overviews have for it, each of which
+		// follows the cell at the index that steps holds for it.
+		runs := caps[i]
+		var points []sphere.Vec3
+		var steps []int32
+		if overviews != nil {
+			if way := overviews.river(i); way != nil {
+				runs, points, steps = way.caps, way.points, way.steps
+			}
+		}
+		at := func(k int) sphere.Vec3 {
+			if points != nil {
+				return points[k]
+			}
+			return pos[cells[k]]
+		}
 		last := len(cells) - 1
+		if points != nil {
+			last = len(points) - 1
+		}
 		line.lift()
 		// back, from and to are the spots of the cell before a step and of those at its ends, before is that of the
 		// middle of the step before it, and end is where the line has got to.
@@ -645,32 +670,36 @@ func riverPaths(view *View, m *gen.Map, skip func(from, to int32) bool) []*uniso
 		held := -2    // The step that back, from and to were last worked out for
 		middled := -2 // The step that before was last worked out for
 		for k := 0; k < last; k++ {
-			if k%capRun == 0 && misses(&caps[i][k/capRun], &sight) {
+			if k%capRun == 0 && misses(&runs[k/capRun], &sight) {
 				line.lift()
 				k += capRun - 1
 				continue
 			}
-			if m.Flow[cells[k]] < least || skip(cells[k], cells[k+1]) {
+			left := k
+			if steps != nil {
+				left = int(steps[k])
+			}
+			if m.Flow[cells[left]] < least || skip(i, left) {
 				line.lift()
 				continue
 			}
 			if held == k-1 {
 				back, from = from, to
 			} else {
-				from = spots.spot(pos[cells[k]])
+				from = spots.spot(at(k))
 				back = from
 				if k > 0 {
-					back = spots.spot(pos[cells[k-1]])
+					back = spots.spot(at(k - 1))
 				}
 			}
 			held = k
-			to = spots.spot(pos[cells[k+1]])
+			to = spots.spot(at(k + 1))
 			// What is drawn for a step lies between the cells at its ends and the one before them.
 			if spots.outside(back, from, to, far) {
 				line.lift()
 				continue
 			}
-			width := riverWidth * zoom * math.Pow(m.Flow[cells[k]]/riverWidthFlow, riverWidthPower)
+			width := riverWidth * zoom * math.Pow(m.Flow[cells[left]]/riverWidthFlow, riverWidthPower)
 			step := int(width/riverWidthStep + 0.5)
 			for len(paths) <= step {
 				paths = append(paths, nil)

@@ -16,6 +16,7 @@ import (
 	"github.com/richardwilkes/genesis/model/enums/style"
 	"github.com/richardwilkes/genesis/model/gen"
 	"github.com/richardwilkes/genesis/model/render"
+	"github.com/richardwilkes/genesis/model/settings"
 	"github.com/richardwilkes/genesis/model/spec"
 	"github.com/richardwilkes/genesis/model/sphere"
 	"github.com/richardwilkes/toolbox/v3/errs"
@@ -497,11 +498,13 @@ func (v *MapView) reach() float64 {
 	return hoverReach * v.port.density / v.port.view.Scale
 }
 
-// described returns what describes the map, which must have one, told which kinds of place the view marks.
+// described returns what describes the map, which must have one, told which kinds of place the view marks and which
+// units the settings have.
 func (v *MapView) described() *mapReadout {
 	view := v.port.view
 	view.Density = v.port.density
 	v.readout.least, _ = render.Marked(v.wanted.scene, &view)
+	v.readout.units = settings.Global().Units
 	return v.readout
 }
 

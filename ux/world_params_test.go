@@ -12,6 +12,7 @@ package ux
 import (
 	"testing"
 
+	"github.com/richardwilkes/genesis/model/enums/units"
 	"github.com/richardwilkes/genesis/model/spec"
 	"github.com/richardwilkes/toolbox/v3/check"
 )
@@ -21,6 +22,7 @@ func TestNumberParamChange(t *testing.T) {
 	seededPlates := spec.New("demo", 1).Params().Plates
 	for _, tc := range []struct {
 		name  string
+		units units.System
 		param int
 		start spec.World
 		text  string
@@ -59,12 +61,38 @@ func TestNumberParamChange(t *testing.T) {
 			want:  spec.World{OceanFraction: new(0.123456789012)},
 			shown: "12.345678901",
 		},
+		{
+			name:  "miles",
+			units: units.USCustomary,
+			param: radius,
+			text:  "1234.5",
+			want:  spec.World{RadiusKM: new(1986.735168)},
+			shown: "1234.5",
+		},
+		{
+			name:  "above the limit as it is shown in miles",
+			units: units.USCustomary,
+			param: radius,
+			text:  "31068.56",
+			want:  spec.World{RadiusKM: new(50000.0)},
+			shown: "31068.56",
+		},
+		{name: "what is shown in miles", units: units.USCustomary, param: radius, text: "3958.756", shown: "3958.756"},
+		{
+			name:  "degrees Fahrenheit",
+			units: units.USCustomary,
+			param: warming,
+			text:  "-9",
+			want:  spec.World{TempOffsetC: new(-5.0)},
+			shown: "-9",
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c := check.New(t)
 			s := spec.New("demo", 1)
 			s.World = tc.start
-			p := numberParams()[tc.param]
+			p := numberParams(tc.units)[tc.param]
+			c.Equal("", p.problem(tc.shown))
 			p.change(s, tc.text)
 			c.Equal(tc.want, s.World)
 			c.NoError(s.Validate())
@@ -74,9 +102,9 @@ func TestNumberParamChange(t *testing.T) {
 	}
 }
 
-// TestNumberParamLimits verifies that the limits shown are the ones a spec is held to.
+// TestNumberParamLimits verifies that the limits of each parameter are the ones a spec is held to.
 func TestNumberParamLimits(t *testing.T) {
-	for _, p := range numberParams() {
+	for _, p := range numberParams(units.Metric) {
 		t.Run(p.title, func(t *testing.T) {
 			c := check.New(t)
 			for _, limit := range []struct {
@@ -84,7 +112,7 @@ func TestNumberParamLimits(t *testing.T) {
 				beyond float64
 			}{{value: p.low, beyond: -1}, {value: p.high, beyond: 1}} {
 				s := spec.New("demo", 1)
-				value := limit.value / p.scale
+				value := limit.value
 				p.set(&s.World, &value)
 				c.True(p.isSet(&s.World))
 				c.NoError(s.Validate())

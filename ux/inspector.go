@@ -18,6 +18,7 @@ import (
 	"github.com/richardwilkes/genesis/model/enums/level"
 	"github.com/richardwilkes/genesis/model/enums/settlement"
 	"github.com/richardwilkes/genesis/model/seed"
+	"github.com/richardwilkes/genesis/model/settings"
 	"github.com/richardwilkes/genesis/model/spec"
 	"github.com/richardwilkes/toolbox/v3/geom"
 	"github.com/richardwilkes/toolbox/v3/i18n"
@@ -135,7 +136,7 @@ func (i *Inspector) addWorldControls() {
 	addInspectorRow(i.content, "", randomize, unison.NewPanel())
 	i.syncers = append(i.syncers, func(s *spec.Spec, _ *spec.Params, force bool) { i.seedField.show(s.Seed, force) })
 
-	for _, p := range numberParams() {
+	for _, p := range numberParams(settings.Global().Units) {
 		field := i.newField(p.title, p.tip, p.problem,
 			func(text string) { i.edit(p.title, func(s *spec.Spec) { p.change(s, text) }) })
 		i.addParam(p.title, field.Field, p.isSet, func(w *spec.World) { p.set(w, nil) })
@@ -412,6 +413,24 @@ func (i *Inspector) editPlaced(title string, change func(placed *spec.Placed)) {
 			change(placed)
 		}
 	})
+}
+
+// remake has the inspector make its controls again, which is how they come to go by the units that the settings now
+// have. What has been typed and has yet to become an edit is made one first.
+func (i *Inspector) remake() {
+	i.commit()
+	if holdsFocus(i.AsPanel()) {
+		i.Window().SetFocus(nil)
+	}
+	i.content.RemoveAllChildren()
+	i.fields = nil
+	i.syncers = nil
+	i.nodeShown = nil
+	i.nodeKind = noNode
+	i.addWorldControls()
+	i.addNodeControls()
+	i.world = nil // So that sync takes every control to be out of date
+	i.sync()
 }
 
 // pending returns true if something has been typed that has yet to become an edit.

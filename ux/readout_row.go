@@ -10,6 +10,8 @@
 package ux
 
 import (
+	"github.com/richardwilkes/genesis/model/enums/units"
+	"github.com/richardwilkes/genesis/model/settings"
 	"github.com/richardwilkes/toolbox/v3/geom"
 	"github.com/richardwilkes/toolbox/v3/xmath"
 	"github.com/richardwilkes/unison"
@@ -26,9 +28,10 @@ type readoutRow struct {
 	unison.Panel
 	label     *unison.Label
 	other     unison.Paneler
-	source    *mapReadout // What longest is of
+	source    *mapReadout // What longest is of, in the units of shownIn
 	longest   string
 	minHeight float32
+	shownIn   units.System
 }
 
 // newReadoutRow returns a readoutRow for the map view that is never less than minHeight tall.
@@ -49,11 +52,12 @@ func newReadoutRow(view *MapView, other unison.Paneler, minHeight float32) *read
 	r.AddChild(r.label)
 	r.AddChild(other)
 	view.HoverCallback = func(text string) {
-		if r.source != view.readout {
+		if shownIn := settings.Global().Units; r.source != view.readout || r.shownIn != shownIn {
 			r.source = view.readout
+			r.shownIn = shownIn
 			r.longest = ""
 			if r.source != nil {
-				r.longest = r.source.longest(r.textWidth)
+				r.longest = view.described().longest(r.textWidth)
 			}
 			r.MarkForLayoutRecursivelyUpward()
 		}

@@ -36,7 +36,8 @@ AGENTS.md               formatting, comment, source and build conventions (patte
 
 Only `model/render` and `model/settings` import unison; `seed`, `noise`, `sphere`, `spec`, `gen` and `naming` do not.
 `cmd/genpkg` and `cmd/pack` use unison's packager and nothing else of it.
-Enums with stored keys and display names (level, biome, style, boundary kind, settlement type) are generated.
+Enums with stored keys and display names (level, biome, style, boundary kind, settlement type, system of units) are
+generated.
 
 ## Conventions
 
@@ -447,9 +448,14 @@ One workspace window, as in `../gcs/ux/workspace.go`: a navigator, a document do
   population and a place. Edits go through undo, as GCS settings dockables do.
 - File menu: New World, New View, Open, Save, Save As (`.genesis`, registered in `ux/file_types.go`), Export Image,
   which writes what the view in front shows.
-- Settings window, from the standard Preferences item: how many gigabytes of disk the generated maps that are kept
-  may take, which is 32 unless set and keeps none at 0. They are kept in the user's cache directory, or in the one
-  that the `-cache` flag names.
+- Settings window, from the standard Preferences item: the units that measures are shown in, and how many gigabytes
+  of disk the generated maps that are kept may take, which is 32 unless set and keeps none at 0. They are kept in the
+  user's cache directory, or in the one that the `-cache` flag names.
+- Units: metric, or US customary if the settings say so. A world is generated, held and saved in metric units, and
+  `model/enums/units` has what turns them into the others where they are shown: the planet's radius in miles and the
+  warming in degrees Fahrenheit in the inspector, which turns what is typed back, and the elevation in feet, the
+  temperature in degrees Fahrenheit and the rainfall in inches in the line below a map. The statistics of the
+  command line stay metric.
 - Generation runs on a goroutine with progress and cancel; results return through `unison.InvokeTask`. A change to the
   spec revises the world's atlas, so only what the change bears on is generated again, and a map that it leaves alone is
   taken as it is, with no generation started for it. What is being generated when the change is made goes on if the

@@ -48,6 +48,7 @@ checklist, and [backlog.md](backlog.md) holds ideas that are not yet scheduled.
 | [33](phase-33-marks.md)     | Cities, then towns, then villages as a map is zoomed in         | done        |
 | [34](phase-34-one-map.md)   | One map to a world in place of a tab to a node                  | in progress |
 | [35](phase-35-overviews.md) | A far view cut from the regions' maps, so that nothing shifts   | done        |
+| [36](phase-36-units.md)     | A setting that shows measures in US customary units             | done        |
 
 Phases 0–3 were built first, and Rich reviewed the world-level output on 2026-12-29. Phases 4 and 5 followed, and Rich
 has yet to review their continents and regions. The phases from 6 to 29 are items that Rich took from the
@@ -56,6 +57,8 @@ has yet to review their continents and regions. The phases from 6 to 29 are item
 Phases 30 to 35 are what Rich asked for on 2026-12-31, having used the app: one map of a world that shows more as it
 is zoomed in, in place of a tab for the world, for a continent and for a region. The background to all six is in
 [phase 30](phase-30-parents.md). Rich tries the world's tab after phase 33, before phase 34 takes the other tabs away.
+
+The phases from 36 on are again items that Rich took from the [backlog](backlog.md), one to a phase.
 
 ## Decisions
 
@@ -80,6 +83,7 @@ Made on 2026-12-31, once Rich had used the app.
 | Levels   | A continent and a region stay what is generated and what an override is for, as "Drill-down" has them |
 | Shifting | A far view is cut from the regions' maps once they are generated, so that zooming in moves nothing    |
 | Views    | New View opens another view of a world. A tab is called by the world and the place that it shows      |
+| Units    | A setting chooses metric or US customary units for what is shown. A world is held in metric ones      |
 
 ## Naming
 

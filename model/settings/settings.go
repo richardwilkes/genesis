@@ -21,6 +21,7 @@ import (
 
 	"github.com/richardwilkes/genesis/model/enums/overlay"
 	"github.com/richardwilkes/genesis/model/enums/style"
+	"github.com/richardwilkes/genesis/model/enums/units"
 	"github.com/richardwilkes/genesis/model/jio"
 	"github.com/richardwilkes/toolbox/v3/errs"
 	"github.com/richardwilkes/toolbox/v3/geom"
@@ -75,6 +76,8 @@ type Settings struct {
 	MapGlobe bool `json:"map_globe,omitempty"`
 	// MapCacheGB is how many gigabytes of disk the generated maps that are kept may take. None are kept if it is 0.
 	MapCacheGB int `json:"map_cache_gb"`
+	// Units is the units that measures are shown in.
+	Units units.System `json:"units"`
 }
 
 // DefaultPath returns the path of the settings file within the user's application data directory.

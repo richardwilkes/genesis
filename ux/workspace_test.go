@@ -30,6 +30,7 @@ import (
 	"github.com/richardwilkes/genesis/model/enums/overlay"
 	"github.com/richardwilkes/genesis/model/enums/settlement"
 	"github.com/richardwilkes/genesis/model/enums/style"
+	"github.com/richardwilkes/genesis/model/enums/units"
 	"github.com/richardwilkes/genesis/model/gen"
 	"github.com/richardwilkes/genesis/model/render"
 	"github.com/richardwilkes/genesis/model/settings"
@@ -1323,6 +1324,36 @@ func TestSettingsLimitTheMapCache(t *testing.T) {
 	s.True(onUI(s, wnd.AttemptClose), "the settings window refused to close")
 	s.True(onUI(s, ux.SettingsWindow) == nil, "the settings window is still open")
 	s.Equal(16, settings.Load(settings.Path).MapCacheGB)
+}
+
+// TestSettingsChooseTheUnits pins that the units chosen in the settings window are saved, and are what the inspector and
+// the line below a map then show their measures in.
+func TestSettingsChooseTheUnits(t *testing.T) {
+	s := start(t, writeWorld(t, "world"))
+	d, m := s.waitForMap()
+	shown := func(name string) string {
+		t.Helper()
+		field := panel(s, ux.Workspace.Inspector, func(f *unison.Field) bool { return f.Accessibility.Name == name })
+		return onUI(s, field.Text)
+	}
+	s.Equal("6371", shown("Radius (km)"))
+	uxtest.ChooseMenuItem(t, s.HeadlessScreen, ux.Workspace.Window, unison.PreferencesItemID)
+	wnd := onUI(s, ux.SettingsWindow)
+	if wnd == nil {
+		t.Fatal("the settings window did not open")
+	}
+	popup := panel(s, wnd.Content(), func(*unison.PopupMenu[units.System]) bool { return true })
+	uxtest.ChoosePopupItem(t, s.HeadlessScreen, popup, slices.Index(units.Systems, units.USCustomary))
+	uxtest.Capture(t, s.HeadlessScreen, "settings-units")
+	s.Equal(units.USCustomary, settings.Load(settings.Path).Units)
+	s.Equal("3958.756", shown("Radius (mi)"))
+	s.True(onUI(s, wnd.AttemptClose), "the settings window refused to close")
+
+	s.MouseMove(s.cellPoint(d.MapView(), highest(m, 0)), mod.None)
+	readout := panel(s, d, func(l *unison.Label) bool { return containsAll(l.String(), "°", m.Continents[0].Name) })
+	text := onUI(s, readout.String)
+	s.True(containsAll(text, " ft", "°F", "in/year"), text)
+	uxtest.Capture(t, s.HeadlessScreen, "units")
 }
 
 // TestFinerMapsFollowTheirWorld pins that the maps of the continents that the tab of a world shows are generated again

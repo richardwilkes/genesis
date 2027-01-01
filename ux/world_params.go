@@ -14,20 +14,32 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/richardwilkes/genesis/model/enums/units"
 	"github.com/richardwilkes/genesis/model/spec"
 	"github.com/richardwilkes/toolbox/v3/i18n"
 	"github.com/richardwilkes/toolbox/v3/xstrings"
+)
+
+const (
+	// shownPlaces is how many decimal places the number shown for a world parameter is rounded to, and milePlaces the
+	// same for one shown in miles, which is not what it is held in.
+	shownPlaces = 9
+	milePlaces  = 3
+	// heldDigits is how many digits a world parameter is rounded to when it is set from the number shown.
+	heldDigits = 15
 )
 
 // numberParam is a world parameter that is edited as a number.
 type numberParam struct {
 	title string
 	tip   string
-	// low and high are the limits, as shown.
+	// low and high are the limits of the parameter.
 	low  float64
 	high float64
-	// scale is what the parameter is multiplied by to get the number shown.
-	scale float64
+	// scale is what the parameter is multiplied by to get the number shown, and places how many decimal places that is
+	// rounded to.
+	scale  float64
+	places int
 	// whole is true if only whole numbers will do.
 	whole bool
 	// drawn is true if the default is drawn from the seed.
@@ -38,14 +50,16 @@ type numberParam struct {
 	set func(w *spec.World, value *float64)
 }
 
-// numberParams returns the world parameters that are edited as numbers, in the order to show them in.
-func numberParams() []*numberParam {
+// numberParams returns the world parameters that are edited as numbers, in the order to show them in, each shown in
+// the units of a system.
+func numberParams(system units.System) []*numberParam {
 	const percent = 100
 	float := func(field func(w *spec.World) **float64) *numberParam {
 		return &numberParam{
-			scale: 1,
-			isSet: func(w *spec.World) bool { return *field(w) != nil },
-			set:   func(w *spec.World, value *float64) { *field(w) = value },
+			scale:  1,
+			places: shownPlaces,
+			isSet:  func(w *spec.World) bool { return *field(w) != nil },
+			set:    func(w *spec.World, value *float64) { *field(w) = value },
 		}
 	}
 
@@ -54,24 +68,30 @@ func numberParams() []*numberParam {
 	radius.tip = i18n.Text("The planet's radius")
 	radius.low, radius.high = spec.MinRadiusKM, spec.MaxRadiusKM
 	radius.value = func(p *spec.Params) float64 { return p.RadiusKM }
+	if system == units.USCustomary {
+		radius.title = i18n.Text("Radius (mi)")
+		radius.scale = 1 / units.KMPerMile
+		radius.places = milePlaces
+	}
 
 	ocean := float(func(w *spec.World) **float64 { return &w.OceanFraction })
 	ocean.title = i18n.Text("Ocean (percent)")
 	ocean.tip = i18n.Text("How much of the surface is below sea level")
-	ocean.high = percent
+	ocean.high = 1
 	ocean.scale = percent
 	ocean.value = func(p *spec.Params) float64 { return p.OceanFraction }
 
 	plates := &numberParam{
-		title: i18n.Text("Plates"),
-		tip:   i18n.Text("The number of tectonic plates, which is chosen by the seed unless given"),
-		low:   spec.MinPlates,
-		high:  spec.MaxPlates,
-		scale: 1,
-		whole: true,
-		drawn: true,
-		value: func(p *spec.Params) float64 { return float64(p.Plates) },
-		isSet: func(w *spec.World) bool { return w.Plates != nil },
+		title:  i18n.Text("Plates"),
+		tip:    i18n.Text("The number of tectonic plates, which is chosen by the seed unless given"),
+		low:    spec.MinPlates,
+		high:   spec.MaxPlates,
+		scale:  1,
+		places: shownPlaces,
+		whole:  true,
+		drawn:  true,
+		value:  func(p *spec.Params) float64 { return float64(p.Plates) },
+		isSet:  func(w *spec.World) bool { return w.Plates != nil },
 		set: func(w *spec.World, value *float64) {
 			w.Plates = nil
 			if value != nil {
@@ -91,6 +111,10 @@ func numberParams() []*numberParam {
 	temperature.tip = i18n.Text("How much warmer the planet is than it would otherwise be, or cooler when negative")
 	temperature.low, temperature.high = -spec.MaxTempOffsetC, spec.MaxTempOffsetC
 	temperature.value = func(p *spec.Params) float64 { return p.TempOffsetC }
+	if system == units.USCustomary {
+		temperature.title = i18n.Text("Warming (°F)")
+		temperature.scale = units.FahrenheitPerCelsius
+	}
 
 	moisture := float(func(w *spec.World) **float64 { return &w.Moisture })
 	moisture.title = i18n.Text("Moisture (×)")
@@ -106,21 +130,29 @@ func (p *numberParam) text(params *spec.Params) string {
 	return p.format(p.value(params) * p.scale)
 }
 
+// round returns a number as it is shown. Scaling a parameter can leave it a hair away from the number that was
+// entered, which this puts right.
+func (p *numberParam) round(shown float64) float64 {
+	unit := math.Pow10(p.places)
+	return math.Round(shown*unit) / unit
+}
+
 func (p *numberParam) format(shown float64) string {
-	// Rounded, since scaling a fraction can leave it a hair away from the number that was entered.
-	return strconv.FormatFloat(math.Round(shown*1e9)/1e9, 'f', -1, 64)
+	return strconv.FormatFloat(p.round(shown), 'f', -1, 64)
 }
 
 // problem returns what is wrong with the text as a value for the parameter, or an empty string if nothing is.
 func (p *numberParam) problem(text string) string {
 	shown, ok := p.parse(text)
+	// The limits are held to as they are shown, so that a parameter at one of them is not refused as it is shown.
+	low, high := p.round(p.low*p.scale), p.round(p.high*p.scale)
 	switch {
 	case !ok && p.whole:
 		return i18n.Text("Must be a whole number")
 	case !ok:
 		return i18n.Text("Must be a number")
-	case shown < p.low || shown > p.high:
-		return i18n.Text("Must be from %s to %s", p.format(p.low), p.format(p.high))
+	case shown < low || shown > high:
+		return i18n.Text("Must be from %s to %s", p.format(low), p.format(high))
 	default:
 		return ""
 	}
@@ -143,12 +175,16 @@ func (p *numberParam) change(s *spec.Spec, text string) {
 	if !ok {
 		return
 	}
-	shown = min(max(shown, p.low), p.high)
+	value := shown / p.scale
+	// Without the digits past those that were entered, which the scale may leave something in.
+	if held, err := strconv.ParseFloat(strconv.FormatFloat(value, 'g', heldDigits, 64), 64); err == nil {
+		value = held
+	}
+	value = min(max(value, p.low), p.high)
 	params := s.Params()
-	if p.format(shown) == p.text(&params) {
+	if p.format(value*p.scale) == p.text(&params) {
 		return
 	}
-	value := shown / p.scale
 	p.set(&s.World, nil)
 	params = s.Params()
 	// A default that is drawn from the seed is no substitute for the same value given explicitly, since it changes when

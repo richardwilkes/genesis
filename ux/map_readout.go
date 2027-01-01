@@ -17,6 +17,7 @@ import (
 	"github.com/richardwilkes/genesis/model/enums/biome"
 	"github.com/richardwilkes/genesis/model/enums/level"
 	"github.com/richardwilkes/genesis/model/enums/settlement"
+	"github.com/richardwilkes/genesis/model/enums/units"
 	"github.com/richardwilkes/genesis/model/gen"
 	"github.com/richardwilkes/genesis/model/render"
 	"github.com/richardwilkes/genesis/model/spec"
@@ -51,6 +52,8 @@ type mapReadout struct {
 	// world is the map of the whole world, and near the cell of it that the last point looked for in it was in.
 	world *gen.Map
 	near  int32
+	// units is the units that the measures of a point are given in.
+	units units.System
 }
 
 // span is what a map adds to the longest line that a readout can give: the least and the most of what its cells
@@ -184,9 +187,9 @@ func (r *mapReadout) text(p sphere.Vec3, reach float64) string {
 	}
 	return strings.Join(append([]string{
 		where,
-		elevationText(height),
-		temperatureText(value(m.MeanTemperature)),
-		rainfallText(value(m.AnnualPrecipitation)),
+		elevationText(r.units, height),
+		temperatureText(r.units, value(m.MeanTemperature)),
+		rainfallText(r.units, value(m.AnnualPrecipitation)),
 		kind.String(),
 	}, names...), readoutSeparator)
 }
@@ -402,9 +405,9 @@ func (r *mapReadout) longest(width func(text string) float32) string {
 	parts := []string{
 		widest(number(degreesText(10, 100)), number(degreesText(10, -100)), number(degreesText(-10, 100)),
 			number(degreesText(-10, -100))),
-		widest(number(elevationText(whole.low)), number(elevationText(whole.high))),
-		widest(number(temperatureText(whole.cold)), number(temperatureText(whole.hot))),
-		number(rainfallText(whole.wet)),
+		widest(number(elevationText(r.units, whole.low)), number(elevationText(r.units, whole.high))),
+		widest(number(temperatureText(r.units, whole.cold)), number(temperatureText(r.units, whole.hot))),
+		number(rainfallText(r.units, whole.wet)),
 		widest(kinds...),
 	}
 	for _, name := range []string{whole.water, whole.place, whole.region, widest(continents...)} {
@@ -562,15 +565,27 @@ func (r *mapReadout) continentAt(p sphere.Vec3) *gen.Continent {
 	return r.worldContinent(cells, weights)
 }
 
-func elevationText(height float64) string {
+// elevationText returns a height, in meters, as it is shown in the units of a system.
+func elevationText(system units.System, height float64) string {
+	if system == units.USCustomary {
+		return i18n.Text("Elevation %s ft", wholeText(height/units.MetersPerFoot))
+	}
 	return i18n.Text("Elevation %s m", wholeText(height))
 }
 
-func temperatureText(temperature float64) string {
+// temperatureText returns a temperature, in degrees Celsius, as it is shown in the units of a system.
+func temperatureText(system units.System, temperature float64) string {
+	if system == units.USCustomary {
+		return i18n.Text("%.1f °F", temperature*units.FahrenheitPerCelsius+units.FreezingFahrenheit)
+	}
 	return i18n.Text("%.1f °C", temperature)
 }
 
-func rainfallText(rainfall float64) string {
+// rainfallText returns the rain of a year, in millimeters, as it is shown in the units of a system.
+func rainfallText(system units.System, rainfall float64) string {
+	if system == units.USCustomary {
+		return i18n.Text("Rainfall %.2f in/year", rainfall/units.MMPerInch)
+	}
 	return i18n.Text("Rainfall %s mm/year", wholeText(rainfall))
 }
 

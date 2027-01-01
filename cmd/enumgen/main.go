@@ -149,6 +149,15 @@ var allEnums = []*enumInfo{
 			{Key: "highway"},
 		},
 	},
+	{
+		Pkg:  "model/enums/units",
+		Name: "system",
+		Desc: "identifies the units that measures are shown in",
+		Values: []*enumValue{
+			{Key: "metric"},
+			{Key: "us_customary", Name: "USCustomary", String: "US Customary"},
+		},
+	},
 }
 
 func main() {

@@ -17,6 +17,7 @@ import (
 
 	"github.com/richardwilkes/genesis/model/enums/biome"
 	"github.com/richardwilkes/genesis/model/enums/settlement"
+	"github.com/richardwilkes/genesis/model/enums/units"
 	"github.com/richardwilkes/genesis/model/gen"
 	"github.com/richardwilkes/genesis/model/render"
 	"github.com/richardwilkes/genesis/model/spec"
@@ -75,11 +76,18 @@ func TestMapReadout(t *testing.T) {
 	const climate = "  •  12.3 °C  •  Rainfall 1,234 mm/year  •  "
 	r := newMapReadout(render.NewScene(m), nil)
 	for _, tc := range []struct {
-		name string
-		at   sphere.Vec3
-		want string
+		name  string
+		units units.System
+		at    sphere.Vec3
+		want  string
 	}{
 		{name: "land", at: sphere.Vec3{Z: 1}, want: "Elevation 250 m" + climate + "Grassland  •  Terra"},
+		{
+			name:  "land in US customary units",
+			units: units.USCustomary,
+			at:    sphere.Vec3{Z: 1},
+			want:  "Elevation 820 ft  •  54.2 °F  •  Rainfall 48.60 in/year  •  Grassland  •  Terra",
+		},
 		{name: "sea", at: sphere.Vec3{Z: -1}, want: "Elevation -4,000 m" + climate + "Ocean"},
 		{name: "lake", at: mesh.Pos[lake], want: "Elevation 310 m" + climate + "Lake  •  Mere  •  Terra"},
 		{
@@ -92,6 +100,7 @@ func TestMapReadout(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c := check.New(t)
+			r.units = tc.units
 			c.Equal(latLonText(tc.at)+"  •  "+tc.want, r.text(tc.at, 0))
 			// The land is that of the continent that the readout names.
 			path, ok := r.landAt(tc.at)

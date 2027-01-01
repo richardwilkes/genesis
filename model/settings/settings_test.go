@@ -18,6 +18,7 @@ import (
 
 	"github.com/richardwilkes/genesis/model/enums/overlay"
 	"github.com/richardwilkes/genesis/model/enums/style"
+	"github.com/richardwilkes/genesis/model/enums/units"
 	"github.com/richardwilkes/genesis/model/settings"
 	"github.com/richardwilkes/toolbox/v3/check"
 	"github.com/richardwilkes/toolbox/v3/geom"
@@ -49,6 +50,7 @@ func TestSaveThenLoad(t *testing.T) {
 	s.MapStyle = style.Plates
 	s.MapGlobe = true
 	s.MapCacheGB = 0
+	s.Units = units.USCustomary
 	c.NoError(s.Save(path))
 	c.Equal(s, settings.Load(path))
 }

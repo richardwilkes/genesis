@@ -3,7 +3,7 @@ executable_name: genesis
 app_icon: pkgicons/app.png
 description: Genesis procedurally generates a world and lets you drill down into its continents, regions and population centers.
 copyright_holder: Richard A. Wilkes
-copyright_years: "2026"
+copyright_years: "2026-2027"
 trademarks: ""
 file_info:
   - name: Genesis World

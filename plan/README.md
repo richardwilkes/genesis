@@ -89,15 +89,15 @@ Made on 2026-12-31, once Rich had used the app.
 
 ## Naming
 
-| Item             | Value                                                         |
-|------------------|---------------------------------------------------------------|
-| Folder           | `genesis`                                                     |
-| Module path      | `github.com/richardwilkes/genesis`                            |
-| App name         | `Genesis` (`xos.AppName`)                                     |
-| Command, binary  | `genesis` (`xos.AppCmdName`)                                  |
-| App identifier   | `com.trollworks.genesis`                                      |
-| Document files   | `*.genesis`                                                   |
-| Copyright header | `Copyright (c) 2026 by Richard A. Wilkes`, MPL 2.0, as in GCS |
+| Item             | Value                                                              |
+|------------------|--------------------------------------------------------------------|
+| Folder           | `genesis`                                                          |
+| Module path      | `github.com/richardwilkes/genesis`                                 |
+| App name         | `Genesis` (`xos.AppName`)                                          |
+| Command, binary  | `genesis` (`xos.AppCmdName`)                                       |
+| App identifier   | `com.trollworks.genesis`                                           |
+| Document files   | `*.genesis`                                                        |
+| Copyright header | `Copyright (c) 2026-2027 by Richard A. Wilkes`, MPL 2.0, as in GCS |
 
 ## Working agreements
 

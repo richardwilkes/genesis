@@ -1,6 +1,6 @@
 # Phase 34: one map to a world in place of a tab to a node
 
-Status: not started
+Status: in progress
 
 Goal: a world has one kind of tab, which shows the world at whatever zoom it is given. A continent and a region have
 no tab of their own, and opening one frames it in the tab in front.
@@ -32,14 +32,14 @@ This phase starts only once Rich has used the world's tab as phases [32](phase-3
   asks for them, where they now turn Neighbors off.
 - `plan/README.md` and `plan/design.md` describe one map to a world.
 
-## For Rich to decide
+## Decided by Rich
 
-Asked through the question dialog when the phase starts.
+Asked through the question dialog on 2026-12-31, when Rich said that the tabs of continents and regions are to go.
 
-- Whether the command for another view is wanted. Claude would have it.
-- What the tab of a view is called. Claude would give it the world's title and the name of the smallest node that
-  holds all that the view shows.
-- Whether a double-click fits the node or zooms in by a step about the mouse. Claude would fit the node.
+- There is a command that opens another view of a world.
+- The tab of a view is called by the world's title and the name of the smallest node that holds all that the view
+  shows: "demo", "demo: Aldmere", "demo: Vibosu Reach". It changes as the view is moved.
+- A double-click on the map fits the view to the continent or the region under the mouse, in or out.
 
 ## Tasks
 

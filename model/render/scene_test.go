@@ -123,8 +123,8 @@ func neighbors(t *testing.T) *sideBySide {
 
 // TestSceneRaster checks that a scene of two regions' maps is drawn from each where the continent's cells are all its
 // own, that the second map adds to what the first shows alone, that a map with another parent is left out, that a
-// finder finds a point in the map that it is drawn from, and that the picture does not depend on how many goroutines
-// drew it.
+// finder finds a point in the map that it is drawn from, which for a point as near to both is the one that came into
+// the scene first, and that the picture does not depend on how many goroutines drew it.
 func TestSceneRaster(t *testing.T) {
 	c := check.New(t)
 	side := neighbors(t)
@@ -185,6 +185,29 @@ func TestSceneRaster(t *testing.T) {
 		c.True(ok)
 		c.True(m == both.Maps()[i], "the cell of map %d is found in the map of %s", i, m.Path)
 	}
+	// The two maps are as near as each other to a triangle that has one cell of each region and one of neither, so it
+	// is drawn from the one that came into the scene first.
+	even := slices.IndexFunc(mesh.Tris, func(tri [3]int32) bool {
+		var of [2]int
+		for _, cell := range tri {
+			switch continent.Region[cell] {
+			case side.first:
+				of[0]++
+			case side.second:
+				of[1]++
+			}
+		}
+		return of == [2]int{1, 1}
+	})
+	if even < 0 {
+		t.Fatal("no triangle has one cell of each region and one of neither")
+	}
+	tri := mesh.Tris[even]
+	middle := mesh.Pos[tri[0]].Add(mesh.Pos[tri[1]]).Add(mesh.Pos[tri[2]]).Normalize()
+	for _, scene := range [2]*render.Scene{both, render.NewScene(side.b, side.a)} {
+		m, _, _, ok := render.NewFinder(scene).Find(middle)
+		c.True(ok && m == scene.Maps()[0], "a point as near to both maps is not found in the one that came first")
+	}
 
 	previous := runtime.GOMAXPROCS(1)
 	single := render.Raster(both, style.Elevation, &view)
@@ -193,7 +216,8 @@ func TestSceneRaster(t *testing.T) {
 }
 
 // TestSceneOverlays checks that an overlay shows what a map has where the scene is drawn from it and not where the
-// scene is drawn from the map of a sibling, and that the places of both are among the scene's.
+// scene is drawn from the map of a sibling, that a highway of the continent's is hidden only at a cell that a map with
+// roads has the whole of, and that the places of both are among the scene's.
 func TestSceneOverlays(t *testing.T) {
 	c := check.New(t)
 	side := neighbors(t)
@@ -248,9 +272,21 @@ func TestSceneOverlays(t *testing.T) {
 	if far == gen.None {
 		t.Fatal("the first map has all of the second region")
 	}
+	// rim is a cell beside that one that the first map has but not the whole of. It is not the one that the way heads
+	// for, which the end of the way lies by.
+	beside := continent.Mesh.Neighbors(far)
+	partly := slices.IndexFunc(beside, func(cell int32) bool {
+		own := mesh.Carried(cell)
+		return cell != side.past && own != sphere.NoVertex && !mesh.Complete(own)
+	})
+	if partly < 0 {
+		t.Fatal("the first map has a part of no cell beside the far one")
+	}
+	rim := beside[partly]
 
-	// Each map is level ground with nothing on it, but for the continent's, which has a pit at the far cell, and the
-	// first, which has a pit at each end of the way, and a river and a highway that run along it.
+	// Each map is level ground with nothing on it, but for the continent's, which has a pit at the far cell and a
+	// second highway from the rim cell to it, and the first, which has a pit at each end of the way, and a river and a
+	// highway that run along it.
 	above := *continent
 	above.Elevation = make([]float64, len(above.Mesh.Pos))
 	above.Lake = make([]int32, len(above.Mesh.Pos))
@@ -260,7 +296,10 @@ func TestSceneOverlays(t *testing.T) {
 	}
 	above.Elevation[far] = -100
 	above.Lakes, above.Rivers = nil, nil
-	above.Roads = []gen.Road{{Cells: []int32{side.inner, side.deep}, From: gen.None, To: gen.None, Kind: road.Highway}}
+	above.Roads = []gen.Road{
+		{Cells: []int32{side.inner, side.deep}, From: gen.None, To: gen.None, Kind: road.Highway},
+		{Cells: []int32{rim, far}, From: gen.None, To: gen.None, Kind: road.Highway},
+	}
 	bare := func(m *gen.Map) *gen.Map {
 		level := *m
 		level.Parent = &above
@@ -352,6 +391,11 @@ func TestSceneOverlays(t *testing.T) {
 	c.True(shows(alone, overlay.Coastline, continent.Mesh.Pos[far], 12), "the continent's map has nothing at the far cell")
 	c.False(shows(both, overlay.Coastline, continent.Mesh.Pos[far], 12),
 		"the continent's map is drawn where the scene is drawn from the second")
+	// Neither map hides its highway from the rim cell: the first has not the whole of a cell of it, and the second,
+	// which has the whole of both, has no roads.
+	between := continent.Mesh.Pos[rim].Add(continent.Mesh.Pos[far]).Normalize()
+	c.True(shows(alone, overlay.Roads, between, 1), "a map hides a highway at a cell that it has not the whole of")
+	c.True(shows(both, overlay.Roads, between, 1), "a map with no roads hides a highway of the continent's")
 
 	// The settlements of both regions are among the scene's places, with the cities of the rest of the continent.
 	elsewhere := 0
@@ -393,7 +437,7 @@ func TestSceneOverlays(t *testing.T) {
 			From:   gen.None,
 			To:     gen.None,
 			Kind:   road.Highway,
-			Parent: 1,
+			Parent: 2,
 		}))
 	}
 	c.Equal(1, drawn, "the maps that draw a step of a highway from a cell at the rim of both")
@@ -590,4 +634,33 @@ func TestSceneAcrossContinents(t *testing.T) {
 		c.True(ok, tc.name)
 		c.True(m == tc.want, "%s: found in the map of %q", tc.name, m.Path)
 	}
+}
+
+// TestSceneAtRimOfContinent checks that a triangle at the rim of a continent's map, which the map of a region has
+// without the whole of any of its cells, is drawn from the continent's map, whose lines nothing hides there.
+func TestSceneAtRimOfContinent(t *testing.T) {
+	c := check.New(t)
+	// The continent is the icosahedron's cell at the north pole and one of its southern ring, which lie across an edge
+	// from each other. The rim of its map turns inward at each end of that edge, where the cells beside the one at the
+	// corner go around it from rim to rim.
+	world := &gen.Map{Mesh: sphere.NewIcosphere(0)}
+	continent := &gen.Map{Path: "c1", Parent: world, Mesh: world.Mesh.Refine([]int32{0, 6}, 0, 2)}
+	mesh := continent.Mesh
+	corner := mesh.Carried(1)
+	beside := mesh.Neighbors(corner)
+	// region returns the map of a region that is one of the continent's cells, with one ring of cells around it.
+	region := func(id string, cell int32) *gen.Map {
+		continent.Regions = append(continent.Regions, gen.Region{ID: id, Cells: []int32{cell}})
+		return &gen.Map{Path: continent.Path.Child(id), Parent: continent, Mesh: mesh.Refine([]int32{cell}, 1, 1)}
+	}
+	// The ring of the first region takes in the cell at the corner, and so its map has the triangle between that cell
+	// and the last two beside it, but the whole of none of the three. The second region is far from there.
+	first, second := region("r1", beside[1]), region("r2", mesh.Carried(0))
+	// p is a point of that triangle nearest to the one of its cells that the continent's map has the whole of.
+	p := mesh.Pos[beside[3]].Scale(5).Add(mesh.Pos[corner].Scale(4)).Add(mesh.Pos[beside[4]]).Normalize()
+	if _, _, ok := first.Mesh.Locate(p, first.Mesh.Carried(corner)); !ok {
+		t.Fatal("the first region's map does not hold the point")
+	}
+	m, _, _, ok := render.NewFinder(render.NewScene(first, second)).Find(p)
+	c.True(ok && m == continent, "a triangle that a map has the whole of no cell of is drawn from it")
 }

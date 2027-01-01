@@ -185,6 +185,13 @@ that hold each cell, takes 194 ns with it, and 94 ns in the scene without them.
   compared with the search through every map that it took the place of, for every triangle and every cell of three
   scenes of "demo": one with 38 coarse maps, one with the maps of 10 regions, and the world with its 4 continents. None
   differed.
+- Those four rules have been pinned since, each by a test of `model/render` that fails with the rule changed. A point
+  as near to two maps is found in the one that came into the scene first. A highway of the continent's is hidden
+  neither at a cell that a map has not the whole of, nor by a map that has no roads. That a map must have the whole of
+  a cell to draw a triangle shows only at the rim of its continent's map, the one place where a map has a triangle and
+  the whole of none of its cells: everywhere else such a map has nothing of the triangle to draw. A scene of several
+  regions draws such a triangle from the continent's map, whose lines nothing hides there, which the test has a
+  continent of two cells for, since few regions of a generated world reach the rim of their continent's map.
 - The test of the tab has a world with one small continent whose maps are at levels 8 and 10, so that a view of all of
   it is too far out to keep a coarse map. In the world that the other tests of `ux` use, such a view calls for them.
 - Looked at in pictures drawn off screen from "demo", about Vibosu at 12, 9.9, 7, 4.9, 3.5, 2.6 and 2.4 km to a point,

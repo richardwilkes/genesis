@@ -249,10 +249,18 @@ func TestRerollReach(t *testing.T) {
 func TestSiblingsAgree(t *testing.T) {
 	c := check.New(t)
 	s := smallWorld("hydrology")
-	continent, err := NewAtlas(s).Node(t.Context(), "c1", nil)
-	if err != nil {
-		t.Fatal(err)
+	// One atlas makes the regions' maps as far as their heights and the other as far as their water, so that the world
+	// and the continent are generated once for each atlas, not once for each map.
+	refined := atlasThrough(t, s, level.Region, refineStage)
+	drained := atlasThrough(t, s, level.Region, "hydrology")
+	node := func(a *Atlas, path spec.Path) *Map {
+		m, err := a.Node(t.Context(), path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return m
 	}
+	continent := node(drained, "c1")
 	paths, cells := siblings(continent)
 	owner := make([]int, len(continent.Mesh.Pos))
 	for i := range owner {
@@ -308,8 +316,8 @@ func TestSiblingsAgree(t *testing.T) {
 		var rough, wet [2]*Map
 		var ring [2][]int8
 		for k, i := range pair {
-			rough[k] = generateNodeThrough(t, s, paths[i], refineStage)
-			wet[k] = generateNodeThrough(t, s, paths[i], "hydrology")
+			rough[k] = node(refined, paths[i])
+			wet[k] = node(drained, paths[i])
 			ring[k] = rings(continent.Mesh, cells[i], patchHalo)
 		}
 		there := make(map[uint64]int, len(rough[1].Mesh.IDs))

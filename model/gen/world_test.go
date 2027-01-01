@@ -19,6 +19,7 @@ import (
 
 	"github.com/richardwilkes/genesis/model/enums/biome"
 	"github.com/richardwilkes/genesis/model/enums/boundary"
+	"github.com/richardwilkes/genesis/model/enums/level"
 	"github.com/richardwilkes/genesis/model/seed"
 	"github.com/richardwilkes/genesis/model/spec"
 	"github.com/richardwilkes/genesis/model/sphere"
@@ -35,18 +36,25 @@ func generateThrough(t *testing.T, s *spec.Spec, stage string) *Map {
 // level has run. The levels above it are generated in full.
 func generateNodeThrough(t *testing.T, s *spec.Spec, path spec.Path, stage string) *Map {
 	t.Helper()
-	stages := pipelines[path.Level()]
+	m, err := atlasThrough(t, s, path.Level(), stage).Node(t.Context(), path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return m
+}
+
+// atlasThrough returns an atlas for the spec's world whose maps of the given level are as they stand once the named
+// stage has run. The levels above it are generated in full.
+func atlasThrough(t *testing.T, s *spec.Spec, at level.Level, stage string) *Atlas {
+	t.Helper()
+	stages := pipelines[at]
 	i := slices.IndexFunc(stages, func(one Stage) bool { return one.Name == stage })
 	if i < 0 {
 		t.Fatalf("no stage named %q", stage)
 	}
 	cut := maps.Clone(pipelines)
-	cut[path.Level()] = stages[:i+1]
-	m, err := newAtlas(s, cut).Node(t.Context(), path, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return m
+	cut[at] = stages[:i+1]
+	return newAtlas(s, cut)
 }
 
 // smallWorld returns a spec for a world coarse enough to generate quickly.

@@ -76,6 +76,18 @@ func TestRender(t *testing.T) {
 		c.Equal(96, config.Height, node)
 	}
 
+	// Asked to, it draws by the overviews of the regions in the picture, which have the land around a region otherwise
+	// than the continent's map does.
+	opts := render.Options{Output: output, Node: "c1/r1", Style: "biome", Overlays: render.DefaultOverlays, Size: 512}
+	c.NoError(render.Render(&opts, []string{file}, &stats))
+	plain, err := os.ReadFile(output)
+	c.NoError(err)
+	opts.Refined = true
+	c.NoError(render.Render(&opts, []string{file}, &stats))
+	data, err = os.ReadFile(output)
+	c.NoError(err)
+	c.False(bytes.Equal(plain, data), "the picture is the same with the overviews as without")
+
 	// So is a continent of one cell, whose radius is 0: the picture shows it with the sea around it.
 	s.World.OceanFraction = new(0.999999)
 	speck := filepath.Join(dir, "speck"+spec.Extension)

@@ -54,13 +54,13 @@ It needs the scene of phase 30 and the scales of [phase 33](phase-33-marks.md).
   app does once all of them are there. Without it, `-render` draws from the node's own map, as now, in seconds. What
   it draws depends on neither the cache nor how much memory the machine has, either way.
 
-## For Rich to decide
+## Decided by Rich
 
-Asked through the question dialog once there are times to show.
+Asked through the question dialog on 2026-12-31, with the times below.
 
-- Whether the overviews are asked for as soon as a continent is in view, or only when a command asks. Claude would
-  ask for them at once, behind everything else that is being generated.
-- What the option of `-render` is called, and whether it is on unless turned off. Claude would leave it off.
+- The overviews are asked for at once, as soon as the maps of the continents in view are there, behind every map
+  that the view calls for.
+- The option of `-render` is `-refined`, and is off unless given.
 
 ## Tasks
 
@@ -70,7 +70,7 @@ Asked through the question dialog once there are times to show.
       highways of a region from its overview.
 - [x] `ux`: the overviews of the regions in view are asked for, the row under the map tells of them, and the
       readout reads them.
-- [ ] `model/render`: the option of `-render`.
+- [x] `model/render`: the option of `-render`.
 - [ ] Figures for "demo": the time to cut every overview afresh and to read them all from the cache, what they take
       in memory and on disk, and the time of a picture of the whole world and of a continent with them.
 - [ ] `plan/design.md`: "Pipeline and atlas", "Rendering", "App" and "Command line".
@@ -150,3 +150,7 @@ Asked through the question dialog once there are times to show.
 - A change to the spec stops the overview that is being cut, which is asked for again if it is still wanted. The
   overviews of a continent's regions are brought up to date as soon as the continent's map is, by
   `Atlas.ReadyOverview`, so those that still stand are not taken away and put back.
+- `-render -refined` draws from the maps of the continents that the picture shows any of as well as from the node's
+  own, as the tab of a world does, since a picture of the world from the world's map alone has nothing that an
+  overview bears on. It cuts the overviews of the regions that the picture shows any of, and no others. Its report
+  counts all of that as generated, and lists the stages of the node's own map alone.

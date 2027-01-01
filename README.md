@@ -35,7 +35,9 @@ generates or the one saved in a `.genesis` file:
 ```
 
 `-style` is one of biome, elevation, temperature, precipitation or plates. `-node` picks out a continent, largest
-first from `c1`. `-stats` reports on what was generated. `./genesis -h` lists every option.
+first from `c1`. `-stats` reports on what was generated. `-refined` draws the map as the application does, from the
+maps of the continents in the picture and with their cities, rivers and highways where the maps of their regions have
+them, which takes minutes for a whole world in place of seconds. `./genesis -h` lists every option.
 
 ## License
 

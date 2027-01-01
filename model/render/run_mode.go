@@ -59,6 +59,9 @@ type Options struct {
 	Size int
 	// Stats asks for a report on the generation to be written along with the image.
 	Stats bool
+	// Refined asks for the map to be drawn as the tab of a world draws it once all that it calls for from far out is
+	// there: from the maps of the continents in the picture, by the overviews of their regions.
+	Refined bool
 }
 
 // newRenderRunMode registers 'render' and its options on flagSet as a side effect of being called, and returns the
@@ -83,6 +86,7 @@ func newRenderRunMode(flagSet *flag.FlagSet) runmode.Mode {
 	flagSet.StringVar(&opts.Overlays, "overlays", DefaultOverlays, i18n.Text("The overlays -render draws over the map, as a `list` separated by commas, which may be empty. Valid values are: %s", strings.Join(keys, ", ")))
 	flagSet.IntVar(&opts.Size, "size", 2048, i18n.Text("The width in `pixels` of the image -render writes"))
 	flagSet.BoolVar(&opts.Stats, "stats", false, i18n.Text("Have -render report on the world it generated"))
+	flagSet.BoolVar(&opts.Refined, "refined", false, i18n.Text("Have -render draw the map as the tab of a world does: from the maps of the continents in the picture, with their cities, rivers and highways where the maps of their regions have them. It generates the map of every region in the picture first, which takes far longer"))
 	return runmode.Mode{
 		Name:      "render",
 		Requested: func() bool { return opts.Output != "" },
@@ -160,6 +164,32 @@ func framedRadius(radius, area float64, cells int) float64 {
 	return max(radius, math.Sqrt(area/(math.Pi*float64(cells)))) * frameMargin
 }
 
+// sceneFromFar returns the scene that the tab of a world draws a view of a map from once all that the view calls for
+// from far out is there: the map itself, the maps of the continents that the view shows any of, and the overviews of
+// those of their regions that it shows any of. It generates them all.
+func sceneFromFar(atlas *gen.Atlas, m, world *gen.Map, view *View) (*Scene, error) {
+	var continents []*gen.Map
+	for _, path := range called(view, world, nil, 0, false) {
+		one, err := atlas.Node(context.Background(), path, nil)
+		if err != nil {
+			return nil, err
+		}
+		continents = append(continents, one)
+	}
+	var overviews []*gen.Overview
+	for _, path := range called(view, world, continents, 0, false)[len(continents):] {
+		if path == m.Path {
+			continue
+		}
+		o, err := atlas.Overview(context.Background(), path, nil)
+		if err != nil {
+			return nil, err
+		}
+		overviews = append(overviews, o)
+	}
+	return NewSceneOver(overviews, m, continents...), nil
+}
+
 // Render generates the world of the spec file named in files, or of the seed in opts when there is none, and writes a
 // map of it to the image file opts names. The report opts may ask for is written to stats.
 func Render(opts *Options, files []string, stats io.Writer) error {
@@ -204,15 +234,13 @@ func Render(opts *Options, files []string, stats io.Writer) error {
 
 	started := time.Now()
 	timer := stageTimer{started: started}
-	m, err := gen.NewAtlas(s).Node(context.Background(), node, func(path spec.Path, stage string, _ float64) {
+	atlas := gen.NewAtlas(s)
+	m, err := atlas.Node(context.Background(), node, func(path spec.Path, stage string, _ float64) {
 		timer.note(path, stage, time.Now())
 	})
 	if err != nil {
 		return err
 	}
-	generated := time.Since(started)
-
-	started = time.Now()
 	view := Fit(Equirectangular{}, opts.Size, opts.Size)
 	world := m
 	for world.Parent != nil {
@@ -230,7 +258,16 @@ func Render(opts *Options, files []string, stats io.Writer) error {
 		view = Frame(one.Extent.Center, framedRadius(one.Extent.Radius, one.Area, len(one.Cells)), opts.Size)
 	default:
 	}
-	img, err := Picture(NewScene(m), look, &view, which)
+	scene := NewScene(m)
+	if opts.Refined {
+		if scene, err = sceneFromFar(atlas, m, world, &view); err != nil {
+			return err
+		}
+	}
+	generated := time.Since(started)
+
+	started = time.Now()
+	img, err := Picture(scene, look, &view, which)
 	if err != nil {
 		return err
 	}

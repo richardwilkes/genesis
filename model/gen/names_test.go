@@ -133,6 +133,7 @@ func TestSpecLeavesOtherNames(t *testing.T) {
 		{name: "naming a village as another is named", path: region, changed: region + "/s4", as: "c1/r4/s3"},
 	} {
 		t.Run(one.name, func(t *testing.T) {
+			t.Parallel()
 			before := generateWithID(t, one.path, one.before, None, 0)
 			river, id := None, uint64(0)
 			if one.own {
@@ -169,10 +170,13 @@ func TestSpecLeavesOtherNames(t *testing.T) {
 }
 
 // generateWithID returns the map of a node of the world with the given overrides. If river is not None, the ID of the
-// cell that the river with that index starts at is replaced before anything is named.
+// cell that the river with that index starts at is replaced before anything is named. The maps are coarse, which keeps
+// the many that are generated quick.
 func generateWithID(t *testing.T, path spec.Path, nodes map[spec.Path]spec.Node, river int, id uint64) *Map {
 	t.Helper()
 	s := smallWorld("hydrology")
+	s.World.MeshLevel.Continent = new(6)
+	s.World.MeshLevel.Region = new(9)
 	s.Nodes = nodes
 	watched := maps.Clone(pipelines)
 	stages := slices.Clone(pipelines[path.Level()])

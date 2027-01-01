@@ -68,7 +68,7 @@ Asked through the question dialog once there are times to show.
       stands.
 - [x] `model/render`: a scene draws the overviews that it is given, and takes the cities, the rivers and the
       highways of a region from its overview.
-- [ ] `ux`: the overviews of the regions in view are asked for, the row under the map tells of them, and the
+- [x] `ux`: the overviews of the regions in view are asked for, the row under the map tells of them, and the
       readout reads them.
 - [ ] `model/render`: the option of `-render`.
 - [ ] Figures for "demo": the time to cut every overview afresh and to read them all from the cache, what they take
@@ -132,3 +132,21 @@ Asked through the question dialog once there are times to show.
 - A highway does, since each region's map has its own way for one between the cells where the maps agree. The
   overview's way from a cell of its region is drawn whatever other map has that cell, and the map of a region
   beside it gives the highway up at the first such cell, as it does to the map of a region that is nearer.
+- `render.OverviewCalls` says which overviews a view calls for: that of every region of each continent that it shows
+  any of and that there is a map of, the nearest to its middle first, whether it shows the region or not.
+- The world's document has overviews cut for the view of the world's own tab, while that tab is in front. The tab of
+  a continent or of a region draws by the overviews that the world has, so that every tab of a world has a city in
+  one place, and asks for none.
+- An overview is cut only while nothing else is being generated for a view, and a map that a view calls for waits
+  for the overview that is being cut, so a world generates one thing at a time for its views. Nothing is let go to
+  make room for the map that an overview is cut from: it is cut once there is room, and a region's map that the
+  world keeps is cut from as it is.
+- A picture that was being drawn when an overview came is shown until there is one with the overview. A picture had
+  to be of the very scene that the view has, so a tab would have shown no new picture for as long as overviews came
+  faster than pictures are drawn.
+- The row under the map says "Refining the far view: 37 regions to go…", with a bar and no button, while an
+  overview is being cut and no map that the view calls for is on its way.
+- A city that is selected is ringed where the overview of its region has it, as it is drawn.
+- A change to the spec stops the overview that is being cut, which is asked for again if it is still wanted. The
+  overviews of a continent's regions are brought up to date as soon as the continent's map is, by
+  `Atlas.ReadyOverview`, so those that still stand are not taken away and put back.

@@ -25,7 +25,8 @@ import (
 // a region's only once it shows the cells of the continent's map far enough apart, in points and not in pixels, and
 // only while it shows any of the region, the continents first and of each kind the nearest to its middle first. It
 // keeps every continent's, and a region's until it shows those cells half as far apart or the region is out of it by
-// half of its width.
+// half of its width. The overviews that it calls for are those of every region of each continent that it shows any of
+// and is given the map of, the nearest to its middle first, whether it shows the region or not.
 func TestCalls(t *testing.T) {
 	c := check.New(t)
 	s := spec.New("render", gen.Version)
@@ -157,4 +158,23 @@ func TestCalls(t *testing.T) {
 	}
 	c.True(most > 2*wide, "every continent is near the region")
 	c.False(slices.Contains(calls, far), "a continent that is out of view is called for")
+
+	overviews := render.OverviewCalls(near, world, []*gen.Map{continent, node(far)})
+	c.Equal(len(continent.Regions), len(overviews), "the overviews called for are not those of the regions of the continent in view")
+	c.Equal(own, overviews[0], "the overview of the region at the middle of the view is not the first called for")
+	last := 0.0
+	for _, path := range overviews {
+		at := slices.IndexFunc(continent.Regions, func(one gen.Region) bool { return path == spec.Path("c1").Child(one.ID) })
+		if at < 0 {
+			t.Fatalf("the overview of %s is called for", path)
+		}
+		one := &continent.Regions[at]
+		away := max(region.Center.AngleTo(one.Center)-one.Radius, 0)
+		for _, island := range one.Islands {
+			away = min(away, max(region.Center.AngleTo(island.Center)-island.Radius, 0))
+		}
+		c.True(away >= last, "the overview of %s is called for after one that is further away", path)
+		last = away
+	}
+	c.Equal(0, len(render.OverviewCalls(near, world, nil)), "an overview is called for without the map of its continent")
 }

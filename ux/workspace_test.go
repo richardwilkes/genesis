@@ -11,6 +11,7 @@ package ux_test
 
 import (
 	"bytes"
+	"fmt"
 	"image"
 	"image/png"
 	"io/fs"
@@ -1093,6 +1094,130 @@ func TestWorldTabDrawsFinerMapsWithinTheLimit(t *testing.T) {
 	for _, path := range regions(calls) {
 		s.False(onUI(s, func() bool { return world.Wants(path) }), "%s is kept though the view is zoomed out", path)
 	}
+}
+
+// TestWorldTabDrawsByOverviews pins that the tab of a world has the overview of every region of each continent in view
+// cut once the maps that its view calls for are there, and none while there is no room for the map of a region, that it
+// says how many are left while they are cut, with no button to cancel, that it draws by those that it has, that a city
+// which is selected is ringed where the overview of its region has it, and that a picture which was being drawn when
+// an overview came is shown until there is one with the overview.
+func TestWorldTabDrawsByOverviews(t *testing.T) {
+	uxtest.Swap(t, ux.RegionLimit, *ux.RegionLimit)
+	s := start(t, writeWorld(t, "world"))
+	d, m := s.waitForMap()
+	world := d.World()
+	view := d.MapView()
+	// refining returns how many overviews the row under the map says are left to cut, or -1 if it says no such thing.
+	// It is for the UI thread.
+	refining := func() int {
+		for _, label := range uxtest.PanelsOfType[*unison.Label](d) {
+			var left int
+			if _, err := fmt.Sscanf(label.String(), "Refining the far view: %d regions to go…", &left); err == nil {
+				return left
+			}
+		}
+		return -1
+	}
+
+	// The map of a continent that has been opened is kept whatever the limit is. With no room for any other map, the
+	// view has the map of that continent alone, and calls for the overviews of its regions.
+	path := spec.WorldPath.Child(m.Continents[0].ID)
+	s.True(s.Do(func() { world.OpenNode(path) }))
+	_, continent := s.waitForMap()
+	s.activate(d)
+	var cutting bool
+	s.True(s.Do(func() {
+		*ux.RegionLimit = 0
+		ux.FinerMaps = true
+		ux.LimitRegions()
+		cutting = world.Cutting()
+	}))
+	s.Equal(len(continent.Regions), len(onUI(s, world.OverviewCalls)))
+	s.False(cutting, "an overview is cut with no room for the map of its region")
+	s.Equal(-1, onUI(s, refining))
+
+	// With room, the map of the other continent comes first.
+	other := spec.WorldPath.Child(m.Continents[1].ID)
+	var coming bool
+	s.True(s.Do(func() {
+		*ux.RegionLimit = math.MaxInt64
+		ux.LimitRegions()
+		coming = world.Wants(other) && world.NodeMap(other) == nil
+		cutting = world.Cutting()
+	}))
+	s.True(coming, "the map of the other continent is not on its way")
+	s.False(cutting, "an overview is cut while a map that the view calls for is on its way")
+	var left int
+	var cancel bool
+	uxtest.WaitFor(t, s.HeadlessScreen, "the tab to say that overviews are being cut", func() bool {
+		left = refining()
+		cancel = slices.ContainsFunc(uxtest.PanelsOfType[*unison.Button](d), func(b *unison.Button) bool {
+			return b.Text.String() == "Cancel"
+		})
+		return left > 0
+	})
+	s.False(cancel, "the overviews have a button to cancel them")
+	uxtest.WaitFor(t, s.HeadlessScreen, "every overview that the view calls for to be cut and drawn by", func() bool {
+		return len(view.Overviews()) == len(world.OverviewCalls()) && refining() < 0 && view.Drawn()
+	})
+	regions := 0
+	for i := range m.Continents {
+		regions += len(onUI(s, func() *gen.Map { return world.NodeMap(spec.WorldPath.Child(m.Continents[i].ID)) }).Regions)
+	}
+	all := onUI(s, view.Overviews)
+	s.Equal(regions, len(all))
+	s.True(left <= regions, "%d of %d overviews were left to cut", left, regions)
+
+	// A city stands where the overview of its region has it, which is not at the cell that the continent's map has it
+	// in.
+	var city spec.Path
+	var site sphere.Vec3
+	for _, o := range all {
+		for _, one := range o.Cities {
+			if one.At != o.Parent.Mesh.Pos[o.Parent.Cities[one.City].Cell] {
+				city, site = o.Path.Child(o.Parent.Cities[one.City].ID), one.At
+			}
+		}
+	}
+	if city == "" {
+		t.Fatal("every city is at a cell of its continent's map")
+	}
+	s.True(s.Do(func() { ux.Workspace.Navigator.SelectNode(world, city) }))
+	s.Equal([]sphere.Vec3{site}, onUI(s, view.Highlight).Spots)
+	s.waitForMap()
+
+	// A picture of the maps without the overviews is being drawn when the overviews come.
+	var release func()
+	t.Cleanup(func() {
+		if release != nil {
+			s.Do(release)
+		}
+	})
+	beside := onUI(s, view.Beside)
+	s.True(s.Do(func() {
+		release = ux.HoldPictures()
+		view.SetBeside(beside, nil)
+	}))
+	uxtest.WaitFor(t, s.HeadlessScreen, "a picture to be started", view.Drawing)
+	s.True(s.Do(func() {
+		view.SetBeside(beside, all)
+		release()
+		release = ux.HoldPictures()
+	}))
+	var drawnBy int
+	uxtest.WaitFor(t, s.HeadlessScreen, "the picture that was being drawn to be shown", func() bool {
+		var ok bool
+		drawnBy, ok = view.PicturedOverviews()
+		return ok
+	})
+	s.Equal(0, drawnBy)
+	s.True(s.Do(func() {
+		release()
+		release = nil
+	}))
+	s.waitForMap()
+	drawnBy, _ = view.PicturedOverviews()
+	s.Equal(len(all), drawnBy)
 }
 
 // TestSettingsLimitTheMapCache pins that the maps a world generates are kept in the directory for them, and that the

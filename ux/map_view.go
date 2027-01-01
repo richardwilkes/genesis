@@ -120,6 +120,20 @@ func (p *picturing) draw() (*unison.Image, error) {
 	return render.Picture(p.scene, p.look, &p.view, p.overlays)
 }
 
+// serves reports whether a picture of this can be shown for one of other until that is drawn: they are the same, or
+// differ only in the overviews that their scenes have.
+func (p *picturing) serves(other *picturing) bool {
+	if *p == *other {
+		return true
+	}
+	if p.scene == nil || other.scene == nil {
+		return false
+	}
+	same := *p
+	same.scene = other.scene
+	return same == *other && slices.Equal(p.scene.Maps(), other.scene.Maps())
+}
+
 // drawPicture draws the picture that a map view shows. It is a variable so that a test can hold a picture back.
 var drawPicture = (*picturing).draw
 
@@ -185,13 +199,15 @@ func (v *MapView) SetMap(m *gen.Map) {
 	}
 }
 
-// SetBeside sets the maps to show along with the one that SetMap was given, which are those of siblings of its node.
-// One that render.NewScene has no place for beside that map is left out.
-func (v *MapView) SetBeside(beside []*gen.Map) {
+// SetBeside sets the maps to show along with the one that SetMap was given, which are those of siblings of its node,
+// and the overviews of regions to draw the maps by. What render.NewSceneOver has no place for beside that map is left
+// out.
+func (v *MapView) SetBeside(beside []*gen.Map, overviews []*gen.Overview) {
 	if v.wanted.scene == nil {
 		return
 	}
-	if scene := render.NewScene(v.Map(), beside...); !slices.Equal(scene.Maps(), v.wanted.scene.Maps()) {
+	scene := render.NewSceneOver(overviews, v.Map(), beside...)
+	if !slices.Equal(scene.Maps(), v.wanted.scene.Maps()) || !slices.Equal(scene.Overviews(), v.wanted.scene.Overviews()) {
 		v.setScene(scene)
 	}
 }
@@ -623,13 +639,14 @@ func (v *MapView) refreshPicture() {
 				errs.Log(errs.NewWithCause("unable to draw the map", err))
 			}
 			// The view that was waiting for this picture is shown along with it.
-			if v.awaited != nil && next == v.shown() {
+			if shown := v.shown(); v.awaited != nil && next.serves(&shown) {
 				v.adopt()
 			}
-			// A picture of an earlier view is still of use, but not one of another map, projection or style.
+			// A picture of an earlier view is still of use, as is one that lacks overviews which have come since, but
+			// not one of another map, projection or style.
 			current := v.wanted
 			current.view = next.view
-			if next == current && sameSurface(next.view.Projection, v.port.view.Projection) {
+			if next.serves(&current) && sameSurface(next.view.Projection, v.port.view.Projection) {
 				v.picture = img
 				v.pictured = next
 			}

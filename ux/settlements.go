@@ -51,9 +51,9 @@ func (s *settled) title() string {
 }
 
 // settlements returns the settlements of the region at path: those on the region's own map, if the world keeps it, and
-// otherwise the cities that its continent's map has there, then those that the spec adds and that no map has yet, and
-// then those that the maps keep aside because the spec removes them. There are none until the continent's map has the
-// region.
+// otherwise the cities that its continent's map has there, where the overview of the region has them if the world has
+// that, then those that the spec adds and that no map has yet, and then those that the maps keep aside because the
+// spec removes them. There are none until the continent's map has the region.
 func (d *WorldDockable) settlements(path spec.Path) []settled {
 	continent := d.nodeMap(path.Parent())
 	if continent == nil {
@@ -85,6 +85,17 @@ func (d *WorldDockable) settlements(path spec.Path) []settled {
 			kind:   settlement.City,
 		}
 	}
+	// sited is city for one that the region has, which stands where the overview of the region has it, if there is one.
+	sited := func(at int32) settled {
+		one := city(&continent.Cities[at])
+		if d.hasOverview(path) {
+			sites := d.overviews[path].Cities
+			if i := slices.IndexFunc(sites, func(site gen.Site) bool { return site.City == at }); i >= 0 {
+				one.at = sites[i].At
+			}
+		}
+		return one
+	}
 	own := d.nodeMap(path)
 	town := func(one *gen.Settlement) settled {
 		return settled{id: one.ID, name: one.Name, at: own.Mesh.Pos[one.Cell], people: one.Population, kind: one.Kind}
@@ -95,7 +106,7 @@ func (d *WorldDockable) settlements(path spec.Path) []settled {
 		}
 	} else {
 		for _, at := range continent.Regions[region].Cities {
-			add(city(&continent.Cities[at]))
+			add(sited(at))
 		}
 	}
 	for i := range added {

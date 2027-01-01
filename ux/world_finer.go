@@ -40,10 +40,11 @@ func (s *sized) get(m *gen.Map) []int64 {
 	return s.sizes
 }
 
-// look works out which maps the view of the world's tab calls for and which of those that the world has it is to
-// keep. Until the map of the world is up to date it calls for none and keeps what it kept.
+// look works out which maps and which overviews the view of the world's tab calls for, and which of the maps that the
+// world has it is to keep. Until the map of the world is up to date it calls for none and keeps what it kept.
 func (d *WorldDockable) look() {
 	d.calls = nil
+	d.wants = nil
 	if !FinerMaps {
 		d.keeps = nil
 		return
@@ -65,6 +66,7 @@ func (d *WorldDockable) look() {
 	for _, path := range render.Keeps(&view, world, continents) {
 		d.keeps[path] = true
 	}
+	d.wants = render.OverviewCalls(&view, world, continents)
 }
 
 // need returns roughly how much memory the map of one of the world's nodes takes once it has been generated, in bytes,
@@ -112,8 +114,8 @@ func (d *WorldDockable) askFiner(room func(need int64) bool) {
 }
 
 // showFiner has the tab's view show, along with the map of the world, the maps that the world has of the nodes that
-// look last had it keep. They are given in the order of their paths, so that the view is not drawn again just because
-// it has moved.
+// look last had it keep, drawn by the overviews that the world has. They are given in the order of their paths, so
+// that the view is not drawn again just because it has moved.
 func (d *WorldDockable) showFiner() {
 	var finer []*gen.Map
 	for _, path := range slices.Sorted(maps.Keys(d.keeps)) {
@@ -121,7 +123,7 @@ func (d *WorldDockable) showFiner() {
 			finer = append(finer, m)
 		}
 	}
-	d.mapView.SetBeside(finer)
+	d.mapView.SetBeside(finer, d.heldOverviews())
 }
 
 // finerProgress returns how much there is of the maps that look last gave the tab's view, from 0 to 1, as
@@ -150,13 +152,16 @@ func (d *WorldDockable) finerProgress() (fraction float64, ok bool) {
 }
 
 // showFinerProgress has the row under the world's map say that maps which its view calls for are on their way, while
-// any is, and nothing otherwise. It leaves the row alone while that has the map of the world to tell of.
+// any is, failing that how many of the overviews that it calls for are left to cut, while one is being cut, and
+// nothing otherwise. It leaves the row alone while that has the map of the world to tell of.
 func (d *WorldDockable) showFinerProgress() {
 	if !d.current {
 		return
 	}
 	if fraction, ok := d.finerProgress(); ok {
 		d.status.showFiner(fraction)
+	} else if left := d.overviewsLeft(); left != 0 && d.cutter.current != nil {
+		d.status.showOverviews(left, len(d.wants))
 	} else {
 		d.status.clear()
 	}

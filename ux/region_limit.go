@@ -38,8 +38,9 @@ var regionLimit = max(int64(memory.Physical()/2), minRegionLimit)
 // front calls for, the one that was called for the longest ago first, and then the furthest from the middle of the
 // view that calls for it. A continent's goes after those of its regions. While there is room, it then has one more
 // generated for each tab in front whose view calls for a map that is not there, letting go first of those that no tab
-// in front calls for if the tab is a world's and that makes the room. Each tab in front then shows whether any such
-// map is on its way. Returns true if any map was let go.
+// in front calls for if the tab is a world's and that makes the room. Failing any such map, the tab of a world has
+// one of the overviews that its view calls for cut, if there is room for the map of that region for as long as it
+// takes. Each tab in front then shows whether any such map is on its way. Returns true if any map was let go.
 func limitRegions() bool {
 	if Workspace.limiting {
 		return false
@@ -188,6 +189,8 @@ func limitRegions() bool {
 	}
 	for _, world := range worlds {
 		world.askFiner(room)
+		// An overview is not worth the map of another node.
+		world.askOverview(func(need int64) bool { return total+need <= regionLimit })
 		world.showFiner()
 	}
 	// What a tab waits for may depend on what a later one asked for.

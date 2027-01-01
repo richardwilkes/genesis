@@ -51,6 +51,44 @@ func (v *MapView) Beside() []*gen.Map {
 	return v.wanted.scene.Maps()[1:]
 }
 
+// Overviews returns the overviews that the view draws its maps by.
+func (v *MapView) Overviews() []*gen.Overview {
+	if v.wanted.scene == nil {
+		return nil
+	}
+	return v.wanted.scene.Overviews()
+}
+
+// Drawing returns true while a picture is being drawn.
+func (v *MapView) Drawing() bool {
+	return v.drawing
+}
+
+// PicturedOverviews returns how many overviews the picture that the view shows was drawn by. ok is false if that
+// picture is not of the maps that the view has now.
+func (v *MapView) PicturedOverviews() (count int, ok bool) {
+	if v.picture == nil || v.pictured.scene == nil {
+		return 0, false
+	}
+	return len(v.pictured.scene.Overviews()), true
+}
+
+// Highlight returns what the view is to draw attention to, or nil.
+func (v *MapView) Highlight() *render.Highlight {
+	return v.wantedHighlight
+}
+
+// OverviewCalls returns the regions whose overviews the view of the world's tab called for when the tab was last found
+// to be in front.
+func (d *WorldDockable) OverviewCalls() []spec.Path {
+	return d.wants
+}
+
+// Cutting returns true while the world is having an overview cut.
+func (d *WorldDockable) Cutting() bool {
+	return d.cutter.current != nil
+}
+
 // InView returns the nodes whose maps the tab's view has room to show beside its own.
 func (d *NodeDockable) InView() []spec.Path {
 	return d.inView()

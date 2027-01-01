@@ -72,6 +72,65 @@ func Keeps(view *View, world *gen.Map, continents []*gen.Map) []spec.Path {
 	return called(&wider, world, continents, regionsApart*heldApart, true)
 }
 
+// OverviewCalls returns the paths of the regions whose overviews the view calls for, given the map of a world and the
+// maps there are of its continents, in the order in which they are wanted: every region of each of those continents
+// that the view shows any of, the nearest to the middle of the view first, whether the view shows it or not.
+func OverviewCalls(view *View, world *gen.Map, continents []*gen.Map) []spec.Path {
+	middle, ok := view.Projection.Inverse(view.X, view.Y)
+	if !ok {
+		return nil
+	}
+	shown := called(view, world, nil, regionsApart, false)
+	var regions []nearness
+	for _, m := range continents {
+		if m.Parent != world || !slices.Contains(shown, m.Path) {
+			continue
+		}
+		for i := range m.Regions {
+			r := &m.Regions[i]
+			one := newNearness(m.Path.Child(r.ID))
+			one.take(middle, &sphere.Cap{Center: r.Center, Radius: r.Radius})
+			for k := range r.Islands {
+				one.take(middle, &r.Islands[k])
+			}
+			regions = append(regions, one)
+		}
+	}
+	return inOrder(nil, regions)
+}
+
+// nearness is a node and how far from the middle of a view the nearest part of it that counts is: how far the middle is
+// outside that part, and then how far from the middle of it. A node is where its mainland and its islands are, taking
+// each for the cap that holds it.
+type nearness struct {
+	path   spec.Path
+	away   float64
+	middle float64
+}
+
+func newNearness(path spec.Path) nearness {
+	return nearness{path: path, away: math.Inf(1), middle: math.Inf(1)}
+}
+
+// take has the node be as far from the middle of a view as a part of its node is, if that is nearer.
+func (s *nearness) take(middle sphere.Vec3, part *sphere.Cap) {
+	from := middle.AngleTo(part.Center)
+	if away := max(from-part.Radius, 0); away < s.away || away == s.away && from < s.middle {
+		s.away, s.middle = away, from
+	}
+}
+
+// inOrder adds the paths of the nodes to a list, the nearest first.
+func inOrder(paths []spec.Path, nodes []nearness) []spec.Path {
+	slices.SortStableFunc(nodes, func(a, b nearness) int {
+		return cmp.Or(cmp.Compare(a.away, b.away), cmp.Compare(a.middle, b.middle), cmp.Compare(a.path, b.path))
+	})
+	for i := range nodes {
+		paths = append(paths, nodes[i].path)
+	}
+	return paths
+}
+
 // called returns what Calls does for a view that calls for the maps of regions once it shows the cells of their
 // continent's map the given number of points apart. If every is true, every continent is called for.
 func called(view *View, world *gen.Map, continents []*gen.Map, apart float64, every bool) []spec.Path {
@@ -81,23 +140,14 @@ func called(view *View, world *gen.Map, continents []*gen.Map, apart float64, ev
 	}
 	spots := newSpotter(view)
 	sight := spots.sight(0)
-	// A node is as far away as its nearest part that the view shows: how far the middle of the view is outside that
-	// part, and then how far from the middle of it.
-	type node struct {
-		path   spec.Path
-		away   float64
-		middle float64
-	}
-	place := func(path spec.Path, center sphere.Vec3, radius float64, islands []sphere.Cap) (one node, shown bool) {
-		one = node{path: path, away: math.Inf(1), middle: math.Inf(1)}
+	// A node is as far away as its nearest part that the view shows.
+	place := func(path spec.Path, center sphere.Vec3, radius float64, islands []sphere.Cap) (one nearness, shown bool) {
+		one = newNearness(path)
 		part := func(c sphere.Cap) {
 			if misses(&c, &sight) || !view.Shows(c.Center, c.Radius) {
 				return
 			}
-			from := middle.AngleTo(c.Center)
-			if away := max(from-c.Radius, 0); away < one.away || away == one.away && from < one.middle {
-				one.away, one.middle = away, from
-			}
+			one.take(middle, &c)
 			shown = true
 		}
 		part(sphere.Cap{Center: center, Radius: radius})
@@ -106,21 +156,15 @@ func called(view *View, world *gen.Map, continents []*gen.Map, apart float64, ev
 		}
 		return one, shown
 	}
-	order := func(nodes []node) []node {
-		slices.SortStableFunc(nodes, func(a, b node) int {
-			return cmp.Or(cmp.Compare(a.away, b.away), cmp.Compare(a.middle, b.middle), cmp.Compare(a.path, b.path))
-		})
-		return nodes
-	}
-	var wanted []node
+	var wanted []nearness
 	for i := range world.Continents {
 		c := &world.Continents[i]
 		if one, shown := place(world.Path.Child(c.ID), c.Center, c.Radius, c.Islands); shown || every {
 			wanted = append(wanted, one)
 		}
 	}
-	wanted = order(wanted)
-	var regions []node
+	paths := inOrder(nil, wanted)
+	var regions []nearness
 	for _, m := range continents {
 		if m.Parent != world {
 			continue
@@ -135,10 +179,5 @@ func called(view *View, world *gen.Map, continents []*gen.Map, apart float64, ev
 			}
 		}
 	}
-	wanted = append(wanted, order(regions)...)
-	paths := make([]spec.Path, len(wanted))
-	for i := range wanted {
-		paths[i] = wanted[i].path
-	}
-	return paths
+	return inOrder(paths, regions)
 }

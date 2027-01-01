@@ -17,16 +17,16 @@ import (
 	"github.com/richardwilkes/genesis/model/spec"
 )
 
-// generator generates maps on another goroutine, one at a time. Its methods may only be called on the UI thread, which
-// is also where it calls progress and done. Neither is called for a generation that has been canceled or that another
-// has taken the place of, even if it had already finished.
-type generator struct {
+// generator generates maps, or what is cut from them, on another goroutine, one at a time. Its methods may only be
+// called on the UI thread, which is also where it calls progress and done. Neither is called for a generation that has
+// been canceled or that another has taken the place of, even if it had already finished.
+type generator[T any] struct {
 	// post has a function called on the UI thread.
 	post func(func())
 	// progress is called with the name of the stage that is running and how much of the generation is done, from 0 to 1.
 	progress func(stage string, fraction float64)
 	// done is called with the result.
-	done    func(m *gen.Map, err error)
+	done    func(result T, err error)
 	current *generation // nil when nothing is being generated
 }
 
@@ -39,26 +39,26 @@ type generation struct {
 	posted   bool       // True while the latest progress is waiting to be passed on
 }
 
-// start cancels the generation that is running, if there is one, and starts one that generates a map by calling work.
-func (g *generator) start(work func(ctx context.Context, progress gen.Progress) (*gen.Map, error)) {
+// start cancels the generation that is running, if there is one, and starts one that generates by calling work.
+func (g *generator[T]) start(work func(ctx context.Context, progress gen.Progress) (T, error)) {
 	g.cancel()
 	ctx, cancel := context.WithCancel(context.Background())
 	run := &generation{cancel: cancel}
 	g.current = run
 	go func() {
-		m, err := work(ctx, func(_ spec.Path, stage string, fraction float64) { g.report(run, stage, fraction) })
+		result, err := work(ctx, func(_ spec.Path, stage string, fraction float64) { g.report(run, stage, fraction) })
 		g.post(func() {
 			cancel()
 			if g.current == run {
 				g.current = nil
-				g.done(m, err)
+				g.done(result, err)
 			}
 		})
 	}()
 }
 
 // cancel cancels the generation that is running, if there is one.
-func (g *generator) cancel() {
+func (g *generator[T]) cancel() {
 	if g.current != nil {
 		g.current.cancel()
 		g.current = nil
@@ -67,7 +67,7 @@ func (g *generator) cancel() {
 
 // report passes progress on to the UI thread, skipping what it has not kept up with. It is called on the goroutine that
 // is doing the generating.
-func (g *generator) report(run *generation, stage string, fraction float64) {
+func (g *generator[T]) report(run *generation, stage string, fraction float64) {
 	run.lock.Lock()
 	defer run.lock.Unlock()
 	run.stage = stage

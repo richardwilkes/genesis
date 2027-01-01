@@ -23,7 +23,7 @@ func TestGeneratorDropsWhatIsNoLongerWanted(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		// next is what happens after the result of the first generation is ready and before it arrives.
-		next func(g *generator, second func(context.Context, gen.Progress) (*gen.Map, error))
+		next func(g *generator[*gen.Map], second func(context.Context, gen.Progress) (*gen.Map, error))
 		// posts is how many tasks that posts, and canceled whether it cancels the first generation.
 		posts    int
 		canceled bool
@@ -31,17 +31,19 @@ func TestGeneratorDropsWhatIsNoLongerWanted(t *testing.T) {
 	}{
 		{
 			name: "current",
-			next: func(*generator, func(context.Context, gen.Progress) (*gen.Map, error)) {},
+			next: func(*generator[*gen.Map], func(context.Context, gen.Progress) (*gen.Map, error)) {},
 			want: []string{"progress first", "done first"},
 		},
 		{
 			name:     "canceled",
-			next:     func(g *generator, _ func(context.Context, gen.Progress) (*gen.Map, error)) { g.cancel() },
+			next:     func(g *generator[*gen.Map], _ func(context.Context, gen.Progress) (*gen.Map, error)) { g.cancel() },
 			canceled: true,
 		},
 		{
-			name:     "superseded",
-			next:     func(g *generator, second func(context.Context, gen.Progress) (*gen.Map, error)) { g.start(second) },
+			name: "superseded",
+			next: func(g *generator[*gen.Map], second func(context.Context, gen.Progress) (*gen.Map, error)) {
+				g.start(second)
+			},
 			posts:    2,
 			canceled: true,
 			want:     []string{"progress second", "done second"},
@@ -51,7 +53,7 @@ func TestGeneratorDropsWhatIsNoLongerWanted(t *testing.T) {
 			c := check.New(t)
 			posted := make(chan func(), 4)
 			var got []string
-			g := &generator{
+			g := &generator[*gen.Map]{
 				post:     func(f func()) { posted <- f },
 				progress: func(stage string, _ float64) { got = append(got, "progress "+stage) },
 				done:     func(m *gen.Map, _ error) { got = append(got, "done "+m.Name) },
@@ -88,7 +90,7 @@ func TestGeneratorProgressKeepsOnlyTheLatest(t *testing.T) {
 	c := check.New(t)
 	posted := make(chan func(), 200)
 	var got []float64
-	g := &generator{
+	g := &generator[*gen.Map]{
 		post:     func(f func()) { posted <- f },
 		progress: func(_ string, fraction float64) { got = append(got, fraction) },
 		done:     func(*gen.Map, error) {},

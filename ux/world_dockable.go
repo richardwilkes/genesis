@@ -43,13 +43,14 @@ var (
 
 // WorldDockable is the document for a world. It owns the world's spec. Its tab shows the map of the world and, drawn in
 // place of that where they reach, the maps of the continents and the regions that its view calls for, if limitRegions
-// has room for them. The row under the map says while any of them is on its way.
+// has room for them. A continent's map is drawn by the overviews of its regions, which are cut one at a time once
+// those maps are there. The row under the map says while any of them is on its way.
 type WorldDockable struct {
 	unison.Panel
 	spec      *spec.Spec
 	editor    specEditor // What changes the spec
 	mapView   *MapView
-	generator generator
+	generator generator[*gen.Map]
 	atlas     *gen.Atlas // Holds the maps of the world as the spec describes it now
 	// nodes holds the continents and regions whose maps are wanted, which are brought up to date whenever the spec
 	// changes. A continent's is wanted from when it is first opened. A region's is wanted while its tab is open, other
@@ -61,6 +62,16 @@ type WorldDockable struct {
 	// for are among.
 	calls []spec.Path
 	keeps map[spec.Path]bool
+	// overviews holds the overviews that the world has of its regions, by which its tabs draw the maps of their
+	// continents, and wants the regions whose overviews the view of the world's tab called for when the tab was last
+	// found to be in front, the one to cut first first.
+	overviews map[spec.Path]*gen.Overview
+	wants     []spec.Path
+	// cutter cuts the overview of the region at cutting, and uncut holds the regions whose overviews could not be cut
+	// from the world as the spec describes it now.
+	cutter  generator[*gen.Overview]
+	cutting spec.Path
+	uncut   map[spec.Path]bool
 	// below is how much memory the maps of the world's continents are taken to need.
 	below     sized
 	highlight highlighting // What the world's maps draw attention to
@@ -89,8 +100,10 @@ func NewWorldDockableFromFile(filePath string) (*WorldDockable, error) {
 
 func newWorldDockable(s *spec.Spec, filePath string) *WorldDockable {
 	d := &WorldDockable{
-		spec: s,
-		path: filePath,
+		spec:      s,
+		path:      filePath,
+		overviews: make(map[spec.Path]*gen.Overview),
+		uncut:     make(map[spec.Path]bool),
 	}
 	d.Self = d
 	d.editor = specEditor{
@@ -153,15 +166,21 @@ func (d *WorldDockable) addContent() {
 		// The maps of the world's nodes cannot be generated without the world's.
 		reason := i18n.Text("Generation was canceled")
 		d.generator.cancel()
+		d.cutter.cancel()
 		d.status.showStopped(reason)
 		for path := range d.nodes {
 			d.cancelNode(path, reason)
 		}
 	}, d.Regenerate, d.mapView)
-	d.generator = generator{
+	d.generator = generator[*gen.Map]{
 		post:     unison.InvokeTask,
 		progress: d.status.showProgress,
 		done:     d.generated,
+	}
+	d.cutter = generator[*gen.Overview]{
+		post:     unison.InvokeTask,
+		progress: func(string, float64) {},
+		done:     d.overviewCut,
 	}
 	d.AddChild(newReadoutRow(d.mapView, d.status, d.status.height()))
 }
@@ -278,6 +297,9 @@ func (d *WorldDockable) Regenerate() {
 	} else {
 		d.atlas = d.atlas.Revise(d.spec)
 	}
+	// An overview that is being cut is of the world as the spec described it, and is asked for again if it is wanted.
+	d.cutter.cancel()
+	clear(d.uncut)
 	atlas := d.atlas
 	if m := atlas.Ready(spec.WorldPath); m != nil {
 		d.generator.cancel()
@@ -341,7 +363,7 @@ func (d *WorldDockable) updateTabs(match func(tab *NodeDockable) bool) {
 
 // nodeMap is the map of one of a world's nodes, along with what generates it.
 type nodeMap struct {
-	generator generator
+	generator generator[*gen.Map]
 	// m is the map as last generated, which stays until a newer one is ready. It is nil until there is one.
 	m *gen.Map
 	// stopped says why no map is on its way, if there is no up-to-date one.
@@ -393,7 +415,7 @@ func (d *WorldDockable) addNode(path spec.Path, beside bool) {
 		shown:  Workspace.shown,
 		beside: beside,
 	}
-	node.generator = generator{
+	node.generator = generator[*gen.Map]{
 		post: unison.InvokeTask,
 		progress: func(stage string, fraction float64) {
 			node.fraction = fraction
@@ -422,6 +444,9 @@ func (d *WorldDockable) dropNode(path spec.Path) {
 	node.generator.cancel()
 	delete(d.nodes, path)
 	d.atlas.Forget(path)
+	if path.Level() == level.Continent {
+		d.dropOverviews(path)
+	}
 	for _, tab := range d.nodeTabs() {
 		if tab.path.Parent() == path.Parent() {
 			tab.showNeighbors()
@@ -502,6 +527,9 @@ func (d *WorldDockable) nodeGenerated(path spec.Path, m *gen.Map, err error) {
 	if path.Level() == level.Region || node.beside {
 		node.size = d.atlas.Size(path)
 	}
+	if path.Level() == level.Continent {
+		d.refreshOverviews(path)
+	}
 	d.showStatus(path, d.showNodeStatus)
 	d.showFiner()
 	// The tab of a region frames what its continent's map says is the region, and the tab of a node may show the map
@@ -539,8 +567,12 @@ func (d *WorldDockable) showStatus(path spec.Path, own func(tab *NodeDockable)) 
 	d.showFinerProgress()
 }
 
-// generatingBeside returns true while a map that is wanted for a view alone is being generated.
+// generatingBeside returns true while a map that is wanted for a view alone is being generated, or an overview is
+// being cut, which the map of a region may be generated for.
 func (d *WorldDockable) generatingBeside() bool {
+	if d.cutter.current != nil {
+		return true
+	}
 	for _, node := range d.nodes {
 		if node.beside && node.generator.current != nil {
 			return true
@@ -700,6 +732,7 @@ func (d *WorldDockable) nodeTabs() []*NodeDockable {
 func (d *WorldDockable) closing() {
 	d.closed = true
 	d.generator.cancel()
+	d.cutter.cancel()
 	for _, node := range d.nodes {
 		node.generator.cancel()
 	}

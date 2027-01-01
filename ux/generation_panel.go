@@ -83,6 +83,13 @@ func (p *generationPanel) showFiner(fraction float64) {
 	p.show(i18n.Text("Generating more detail…"), p.label, p.bar)
 }
 
+// showOverviews shows that the overviews that a view of a world calls for are being cut, and how many of all of them
+// are left to cut. There is no button to cancel them.
+func (p *generationPanel) showOverviews(left, all int) {
+	p.bar.SetCurrent(float32(all-left) / float32(all))
+	p.show(i18n.Text("Refining the far view: %d regions to go…", left), p.label, p.bar)
+}
+
 // clear empties the panel.
 func (p *generationPanel) clear() {
 	p.show("")

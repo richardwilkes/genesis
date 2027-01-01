@@ -217,7 +217,7 @@ func (d *NodeDockable) showNeighbors() {
 			maps = append(maps, m)
 		}
 	}
-	d.mapView.SetBeside(maps)
+	d.mapView.SetBeside(maps, d.world.heldOverviews())
 }
 
 // askNeighbor has the world generate the map of the first of the nodes that inView last gave the tab that it has yet

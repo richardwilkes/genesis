@@ -1,6 +1,6 @@
 # Phase 40: timings of generation and of drawing from one command
 
-Status: not started
+Status: in progress
 
 Goal: one command gives the times and the sizes that the performance phases go by, so that each of them can say what
 it found and what it saved without first writing a test of its own.
@@ -26,7 +26,11 @@ that they start from.
 - What trades one thing for another, such as room on disk for time to read, and what changes a map that is generated
   or a picture that is drawn, is put to Rich with the figures before it is done. A change to what is generated raises
   `gen.Version`.
-- Otherwise the maps are the same to the last bit and so are the pictures, which each phase shows for "demo".
+- A picture may differ for the sake of what is saved, as Rich said on 2027-01-01. Where a change that alters one
+  looks worth keeping, he is shown the pictures of before and after, which `-pictures` writes, beside the figures,
+  and he decides.
+- Otherwise the maps are the same to the last bit and so are the pictures, which each phase shows for "demo" by the
+  digests that `-against` compares.
 - What runs abreast gives the same result however the work is shared out, as `AGENTS.md` has it.
 - The seasonal layers of a map stay: daily weather and street maps are to come and will read them.
 - The figures are for "demo" on Rich's machine, an M4 Max with 16 cores and 128 GB, built as `build.sh` builds and
@@ -46,15 +50,35 @@ that they start from.
 - An option names the part to run and how many regions to take, so that a phase can time its own subject in
   seconds. The report is a table to read and, with an option, rows that two runs can be compared by.
 
-## To decide with Rich when the phase starts
+## The form
 
-- Whether this is a run mode of the app or benchmarks run through `build.sh`. A run mode times the build that is
-  shipped, on any machine, and needs nothing from the tests. Benchmarks are the way of the language, and leave the
-  app as it is.
+Agreed with Rich on 2027-01-01. It is a run mode of the app, which times the build that is shipped, on any machine,
+and needs nothing from the tests, and not benchmarks run through `build.sh`.
+
+```
+genesis -timing all|generation|cache|drawing[,...] [-seed text | file.genesis] [-regions n]
+        [-rows file] [-against file] [-keep dir] [-pictures dir]
+```
+
+- `-timing` names the parts to run, and the report is tables on standard output. `-seed` is the one that `-render`
+  has. The options are named plainly, as those of `-render` are.
+- `-regions` takes that many regions, spread evenly over all that the world has, in place of every one.
+- `-rows` writes the report to a file as well, a row to a figure with tabs between the part, the subject, the
+  measure, the value and the unit. The rows have a digest of each map that was generated and of each picture that
+  was drawn.
+- `-against` names the rows of an earlier run. The report then gives each figure as it was, as it is and by how much
+  it changed, and names each map and each picture whose digest is another.
+- `-keep` names a directory for what the drawing part draws from: the maps of the world and of its continents, the
+  overviews and the coarse maps of the regions, and the maps of the regions that the nearest views call for. Any
+  build that holds a map in the same form reads them, so a later run draws within seconds, and the directory is to
+  be deleted once a change alters what is generated. Without it a temporary directory is used and deleted.
+  Generation is timed afresh either way.
+- `-pictures` names a directory that the picture of each view is written to as a PNG file, which is what Rich is
+  shown of a change that alters one.
 
 ## Tasks
 
-- [ ] The form of it, agreed with Rich.
+- [x] The form of it, agreed with Rich.
 - [ ] Generation: the stages of each level, the regions one at a time and the pass over all of them.
 - [ ] The cache and the sizes.
 - [ ] Drawing: the ladder of views.
@@ -184,4 +208,7 @@ differ by about 5 ms from one run to the next.
 
 ## Notes and deviations
 
-None yet.
+- The form: Rich chose the run mode when he started the phase, and through the dialog the plain option names, a
+  comparison built into the command (`-against`) and a directory that keeps what the drawing part draws from
+  (`-keep`), each as recommended. `-pictures` was added when he said, as the phase began, that a picture may differ
+  if he has compared the two and agrees.

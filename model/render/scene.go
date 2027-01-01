@@ -35,17 +35,84 @@ type Scene struct {
 	// maps that it is the parent of.
 	above []int
 	below [][]int
-	// whole and steps hold what covered and reach return for each of the maps that is one of several below its parent,
-	// once ready has set them.
-	whole [][]bool
-	steps [][]uint8
-	// turfs holds what each of those maps draws.
+	// grounds holds what the maps below each map that has any have of its cells, once ground has been asked for it.
+	grounds []ground
+	// turfs holds what each of the maps that is one of several below its parent draws.
 	turfs []turf
-	ready sync.Once
 	// overviews holds the overviews that the scene was given, less those that were left out, in the order given, and
 	// fars what they have of the regions of each map, which is nil for a map with no such region.
 	overviews []*gen.Overview
 	fars      []*far
+}
+
+// ground is what the maps of a scene that were refined from one of its maps have of that map's cells. A scene may have
+// the maps of scores of regions below that of a continent, of which only a few have any one cell.
+type ground struct {
+	// first holds where in held what the maps have of each cell starts, and after the last cell where it ends. What
+	// they have of a cell is in the order of the maps.
+	first []int32
+	held  []holding
+	once  sync.Once
+}
+
+// holding is what one of the maps below another has of a cell of that one.
+type holding struct {
+	// by is the index of the map among the scene's.
+	by int32
+	// steps is what reach gives the map for the cell.
+	steps uint8
+	// whole is true if the map has the whole of the cell.
+	whole bool
+}
+
+// of returns what the maps have of a cell.
+func (g *ground) of(cell int32) []holding {
+	return g.held[g.first[cell]:g.first[cell+1]]
+}
+
+// steps returns how many steps a cell is from the cells of the map at an index, or unreached if that map does not
+// have it.
+func (g *ground) steps(by, cell int32) int {
+	for _, one := range g.of(cell) {
+		if one.by == by {
+			return int(one.steps)
+		}
+	}
+	return unreached
+}
+
+// drawer returns the index of the map that the triangle between three cells is drawn from, or -1 if none of the maps
+// has it. That is the map with the fewest steps from its own cells to the three, taken together, and of two that are
+// as near the one that came into the scene first.
+func (g *ground) drawer(a, b, c int32) int {
+	best := int32(-1)
+	var least int
+	for _, cell := range [...]int32{a, b, c} {
+		// A map has a triangle if it has the whole of one of the cells at its corners.
+		for _, one := range g.of(cell) {
+			if !one.whole || one.by == best {
+				continue
+			}
+			sum := g.steps(one.by, a) + g.steps(one.by, b) + g.steps(one.by, c)
+			if best < 0 || sum < least || (sum == least && one.by < best) {
+				best, least = one.by, sum
+			}
+		}
+	}
+	return int(best)
+}
+
+// keeper returns the index of the map that is nearest to a cell among those that have the whole of it, or -1 if none
+// does.
+func (g *ground) keeper(cell int32) int {
+	best := -1
+	var least uint8
+	for _, one := range g.of(cell) {
+		if one.whole && (best < 0 || one.steps < least) {
+			best, least = int(one.by), one.steps
+		}
+	}
+	return best
 }
 
 // turf is the part of one map of a scene that is drawn from it.
@@ -71,7 +138,8 @@ func NewScene(first *gen.Map, rest ...*gen.Map) *Scene {
 // NewSceneOver returns the scene of the given maps, as NewScene does, which has the cities, the rivers, the highways
 // and the biomes of each region that it has an overview of as the overview has them, and not as the map of the
 // region's continent does. An overview is left out unless it is of a continent's map that is in the scene and of a
-// region that the scene has no map of.
+// region that the scene has no map of, or only a coarse one, which has the region's land and nothing that an overview
+// holds.
 func NewSceneOver(overviews []*gen.Overview, first *gen.Map, rest ...*gen.Map) *Scene {
 	// held is a map that has come into the scene, with the place among them of its parent and of the maps below it.
 	type held struct {
@@ -150,11 +218,12 @@ func NewSceneOver(overviews []*gen.Overview, first *gen.Map, rest ...*gen.Map) *
 			s.below[at] = append(s.below[at], order[one])
 		}
 	}
+	s.grounds = make([]ground, len(s.maps))
 	s.turfs = make([]turf, len(s.maps))
 	s.fars = make([]*far, len(s.maps))
 	for _, o := range overviews {
 		at := slices.Index(s.maps, o.Parent)
-		if at < 0 || slices.ContainsFunc(s.maps, func(m *gen.Map) bool { return m.Path == o.Path }) {
+		if at < 0 || slices.ContainsFunc(s.maps, func(m *gen.Map) bool { return m.Path == o.Path && !m.Coarse() }) {
 			continue
 		}
 		region := slices.IndexFunc(o.Parent.Regions, func(one gen.Region) bool { return one.ID == o.Path.ID() })
@@ -229,51 +298,53 @@ func (s *Scene) drawnFrom(look style.Style) *Scene {
 	}
 }
 
-// reaches fills in how far each of the scene's maps that is one of several below its parent reaches over the parent's
-// cells.
-func (s *Scene) reaches() {
-	s.ready.Do(func() {
-		s.whole = make([][]bool, len(s.maps))
-		s.steps = make([][]uint8, len(s.maps))
-		for i, m := range s.maps {
-			if s.several(i) {
-				s.whole[i] = covered(m)
-				s.steps[i] = reach(m)
+// ground returns what the maps of the scene below the one at an index have of that map's cells.
+func (s *Scene) ground(above int) *ground {
+	g := &s.grounds[above]
+	g.once.Do(func() {
+		below := s.below[above]
+		// How far each map reaches is worked out once and kept with it, which takes the longest the first time.
+		jobs := make([]func() []uint8, len(below))
+		for k, i := range below {
+			jobs[k] = func() []uint8 { return reach(s.maps[i]) }
+		}
+		reaches := apart(jobs)()
+		g.first = make([]int32, len(s.maps[above].Mesh.Pos)+1)
+		for k, i := range below {
+			for at, source := range s.maps[i].Mesh.Source {
+				if reaches[k][at] != unreached {
+					g.first[source+1]++
+				}
+			}
+		}
+		for cell := range len(g.first) - 1 {
+			g.first[cell+1] += g.first[cell]
+		}
+		g.held = make([]holding, g.first[len(g.first)-1])
+		next := slices.Clone(g.first[:len(g.first)-1])
+		for k, i := range below {
+			mesh := s.maps[i].Mesh
+			for at, source := range mesh.Source {
+				if steps := reaches[k][at]; steps != unreached {
+					g.held[next[source]] = holding{by: int32(i), steps: steps, whole: mesh.Complete(int32(at))}
+					next[source]++
+				}
 			}
 		}
 	})
+	return g
 }
 
 // drawer returns the index of the map that the triangle between three cells of the map at the index above is drawn
-// from, among the maps of the scene below that one, or -1 if none of them has it. That is the map with the fewest
-// steps from its own cells to the three, taken together.
+// from, among the maps of the scene below that one, or -1 if none of them has it.
 func (s *Scene) drawer(above int, a, b, c int32) int {
-	best := -1
-	var least int
-	for _, i := range s.below[above] {
-		// A map has a triangle if it has the whole of one of the cells at its corners.
-		whole := s.whole[i]
-		if !whole[a] && !whole[b] && !whole[c] {
-			continue
-		}
-		steps := s.steps[i]
-		if sum := int(steps[a]) + int(steps[b]) + int(steps[c]); best < 0 || sum < least {
-			best, least = i, sum
-		}
-	}
-	return best
+	return s.ground(above).drawer(a, b, c)
 }
 
 // keeper returns the index of the map that is nearest to a cell of the map at the index above, among the maps of the
 // scene below that one that have the whole of the cell, or -1 if none does.
 func (s *Scene) keeper(above int, cell int32) int {
-	best := -1
-	for _, i := range s.below[above] {
-		if s.whole[i][cell] && (best < 0 || s.steps[i][cell] < s.steps[best][cell]) {
-			best = i
-		}
-	}
-	return best
+	return s.ground(above).keeper(cell)
 }
 
 // turf returns the part of one of the scene's maps that is drawn from it, or nil if the map is not one of several
@@ -282,15 +353,15 @@ func (s *Scene) turf(i int) *turf {
 	if !s.several(i) {
 		return nil
 	}
-	s.reaches()
 	own := &s.turfs[i]
 	own.once.Do(func() {
 		mesh := s.maps[i].Mesh
 		roots, each := mesh.Roots()
 		own.each = each
 		own.by = make([]int32, len(roots))
+		shared := s.ground(s.above[i])
 		for k, root := range roots {
-			own.by[k] = int32(s.drawer(s.above[i], mesh.Source[root[0]], mesh.Source[root[1]], mesh.Source[root[2]]))
+			own.by[k] = int32(shared.drawer(mesh.Source[root[0]], mesh.Source[root[1]], mesh.Source[root[2]]))
 		}
 	})
 	return own
@@ -323,22 +394,28 @@ func (s *Scene) draws(i int) func(cell int32) bool {
 // there is drawn from that map. Only the maps that has reports as having what is being drawn count. A cell given as
 // sphere.NoVertex is not covered. It returns nil if no map counts.
 func (s *Scene) hides(i int, has func(m *gen.Map) bool) func(a, b, c int32) bool {
-	var covers [][]bool
+	counts := make([]bool, len(s.maps))
+	none := true
 	for _, one := range s.below[i] {
-		if m := s.maps[one]; has(m) {
-			covers = append(covers, covered(m))
+		if has(s.maps[one]) {
+			counts[one] = true
+			none = false
 		}
 	}
-	if len(covers) == 0 {
+	if none {
 		return nil
 	}
-	return func(a, b, c int32) bool {
-		for _, one := range covers {
-			if one[a] || one[b] || (c != sphere.NoVertex && one[c]) {
+	shared := s.ground(i)
+	covers := func(cell int32) bool {
+		for _, one := range shared.of(cell) {
+			if one.whole && counts[one.by] {
 				return true
 			}
 		}
 		return false
+	}
+	return func(a, b, c int32) bool {
+		return covers(a) || covers(b) || (c != sphere.NoVertex && covers(c))
 	}
 }
 

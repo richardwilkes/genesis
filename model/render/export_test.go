@@ -110,7 +110,6 @@ var RoadLines = roadLines
 
 // Kept returns the parts of a stretch of a highway on one of a scene's maps that are drawn from that map.
 func Kept(s *Scene, m *gen.Map, stretch *gen.Road) [][]sphere.Vec3 {
-	s.reaches()
 	return s.kept(slices.Index(s.maps, m), stretch, slices.Sorted(slices.Values(m.Parent.Roads[stretch.Parent].Cells)))
 }
 

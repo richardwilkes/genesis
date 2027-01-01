@@ -134,32 +134,14 @@ func inOrder(paths []spec.Path, nodes []nearness) []spec.Path {
 // called returns what Calls does for a view that calls for the maps of regions once it shows the cells of their
 // continent's map the given number of points apart. If every is true, every continent is called for.
 func called(view *View, world *gen.Map, continents []*gen.Map, apart float64, every bool) []spec.Path {
-	middle, ok := view.Projection.Inverse(view.X, view.Y)
+	sees, ok := newSighting(view)
 	if !ok {
 		return nil
-	}
-	spots := newSpotter(view)
-	sight := spots.sight(0)
-	// A node is as far away as its nearest part that the view shows.
-	place := func(path spec.Path, center sphere.Vec3, radius float64, islands []sphere.Cap) (one nearness, shown bool) {
-		one = newNearness(path)
-		part := func(c sphere.Cap) {
-			if misses(&c, &sight) || !view.Shows(c.Center, c.Radius) {
-				return
-			}
-			one.take(middle, &c)
-			shown = true
-		}
-		part(sphere.Cap{Center: center, Radius: radius})
-		for i := range islands {
-			part(islands[i])
-		}
-		return one, shown
 	}
 	var wanted []nearness
 	for i := range world.Continents {
 		c := &world.Continents[i]
-		if one, shown := place(world.Path.Child(c.ID), c.Center, c.Radius, c.Islands); shown || every {
+		if one, shown := sees.place(world.Path.Child(c.ID), c.Center, c.Radius, c.Islands); shown || every {
 			wanted = append(wanted, one)
 		}
 	}
@@ -172,12 +154,118 @@ func called(view *View, world *gen.Map, continents []*gen.Map, apart float64, ev
 		if points, shown := view.Apart(sphere.Spacing(m.Mesh.Level)); !shown || points < apart {
 			continue
 		}
-		for i := range m.Regions {
-			r := &m.Regions[i]
-			if one, shown := place(m.Path.Child(r.ID), r.Center, r.Radius, r.Islands); shown {
-				regions = append(regions, one)
-			}
-		}
+		regions = sees.regions(regions, m)
 	}
 	return inOrder(paths, regions)
+}
+
+// sighting tells which nodes a view shows any of.
+type sighting struct {
+	view   *View
+	middle sphere.Vec3
+	sight  sphere.Cap
+}
+
+// newSighting returns what tells which nodes a view shows any of. ok is false if the view shows nothing at its middle.
+func newSighting(view *View) (sees *sighting, ok bool) {
+	middle, ok := view.Projection.Inverse(view.X, view.Y)
+	if !ok {
+		return nil, false
+	}
+	spots := newSpotter(view)
+	return &sighting{view: view, middle: middle, sight: spots.sight(0)}, true
+}
+
+// place returns how near a node is to the middle of the view, which is as near as the nearest part of it that the view
+// shows, and whether the view shows any of it.
+func (s *sighting) place(path spec.Path, center sphere.Vec3, radius float64, islands []sphere.Cap) (one nearness, shown bool) {
+	one = newNearness(path)
+	part := func(c sphere.Cap) {
+		if misses(&c, &s.sight) || !s.view.Shows(c.Center, c.Radius) {
+			return
+		}
+		one.take(s.middle, &c)
+		shown = true
+	}
+	part(sphere.Cap{Center: center, Radius: radius})
+	for i := range islands {
+		part(islands[i])
+	}
+	return one, shown
+}
+
+// regions adds to a list the regions of a continent's map that the view shows any of.
+func (s *sighting) regions(list []nearness, m *gen.Map) []nearness {
+	for i := range m.Regions {
+		r := &m.Regions[i]
+		if one, shown := s.place(m.Path.Child(r.ID), r.Center, r.Radius, r.Islands); shown {
+			list = append(list, one)
+		}
+	}
+	return list
+}
+
+// CoarseCall is a coarse map that a view calls for or is to keep: that of a region, at a mesh level.
+type CoarseCall struct {
+	Path  spec.Path
+	Level int
+}
+
+// CoarseCalls returns the coarse maps that the view calls for, given the map of a world and the maps there are of its
+// continents, the nearest to the middle of the view first: one of each region that the view shows any of, at the
+// finest of the levels that gen.CoarseLevels gives which the view is far enough in for. That is half as far in for
+// each level coarser than a region's own, which Calls has the view call for. A view that calls for the map of a region
+// calls for the finest coarse map of it too, which stands in until the map is there.
+func CoarseCalls(view *View, world *gen.Map, continents []*gen.Map) []CoarseCall {
+	return coarseCalled(view, world, continents, regionsApart)
+}
+
+// CoarseKeeps returns the coarse maps that a view which has them is to keep, as Keeps does the maps: one of each
+// region that is no further out of the view than half of the view's width, at the finest level that the view would
+// call for were it twice as far in. A coarser one of the region is to be kept too.
+func CoarseKeeps(view *View, world *gen.Map, continents []*gen.Map) []CoarseCall {
+	wider := *view
+	beyond := int(math.Ceil(2 * heldBeyond * float64(view.Width)))
+	wider.Width += beyond
+	wider.Height += beyond
+	return coarseCalled(&wider, world, continents, regionsApart*heldApart)
+}
+
+// coarseCalled returns what CoarseCalls does for a view that calls for the maps of regions once it shows the cells of
+// their continent's map the given number of points apart.
+func coarseCalled(view *View, world *gen.Map, continents []*gen.Map, apart float64) []CoarseCall {
+	sees, ok := newSighting(view)
+	if !ok {
+		return nil
+	}
+	var regions []nearness
+	levels := make(map[spec.Path]int)
+	for _, m := range continents {
+		if m.Parent != world {
+			continue
+		}
+		points, shown := view.Apart(sphere.Spacing(m.Mesh.Level))
+		if !shown {
+			continue
+		}
+		// Each level is called for at half as many points apart as the one that is a level finer.
+		coarse := gen.CoarseLevels(&m.Params)
+		at := len(coarse) - 1
+		for least := apart / 2; at >= 0 && points < least; least /= 2 {
+			at--
+		}
+		if at < 0 {
+			continue
+		}
+		from := len(regions)
+		regions = sees.regions(regions, m)
+		for i := range regions[from:] {
+			levels[regions[from+i].path] = coarse[at]
+		}
+	}
+	calls := make([]CoarseCall, len(regions))
+	for i, path := range inOrder(nil, regions) {
+		calls[i] = CoarseCall{Path: path, Level: levels[path]}
+	}
+	return calls
 }

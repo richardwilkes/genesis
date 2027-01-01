@@ -60,7 +60,7 @@ Asked through the question dialog on 2026-12-31, with the figures under "What wa
 
 - [x] `model/gen`: the coarse map of a region, with `Atlas.Coarse`, its files in the cache, when it stands and how
       much it takes.
-- [ ] `model/render`: a scene draws a coarse map with the overview of its region, a view says which coarse maps it
+- [x] `model/render`: a scene draws a coarse map with the overview of its region, a view says which coarse maps it
       calls for and keeps, and a scene of many maps is no slower to make ready than its maps are to draw.
 - [ ] `ux`: the coarse maps that a view calls for are asked for, kept within the limit and shown, and the readout
       and the menu go by the continent's map for what a coarse map lacks.

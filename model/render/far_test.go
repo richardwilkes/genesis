@@ -30,7 +30,8 @@ import (
 // region's map has them take, that the map of the region beside it gives up a highway at the first cell of the region
 // with the overview, from where the overview's way is drawn though that map reaches further, that a cell which the
 // overview has another biome for is drawn as that, and that an overview of a region whose map the scene has is left
-// out.
+// out. A scene that has a coarse map of the region keeps the overview: it draws the region's land from the coarse map,
+// and marks the cities and draws the rivers and the highways as the overview has them.
 func TestSceneWithOverview(t *testing.T) {
 	c := check.New(t)
 	s := spec.New("render", gen.Version)
@@ -66,22 +67,33 @@ func TestSceneWithOverview(t *testing.T) {
 	c.Equal(0, len(render.NewSceneOver([]*gen.Overview{o}, continent, m).Overviews()),
 		"a scene has both the map of a region and its overview")
 
+	params := s.Params()
+	cut, err := atlas.Coarse(t.Context(), path, gen.CoarseLevels(&params)[0], nil)
+	c.NoError(err)
+	coarse := render.NewSceneOver([]*gen.Overview{o}, continent, cut)
+	c.Equal([]*gen.Overview{o}, coarse.Overviews(), "a scene with a coarse map of a region lacks the region's overview")
+	drawnFrom, _, _, shown := render.NewFinder(coarse).Find(continent.Regions[far].Center)
+	c.True(shown)
+	c.True(drawnFrom == cut, "the land of the region is not drawn from its coarse map")
+
 	// The cities of the region are where its own map has them.
-	var sites, found []sphere.Vec3
-	for i := range m.Settlements {
-		if one := &m.Settlements[i]; one.Kind == settlement.City {
-			sites = append(sites, m.Mesh.Pos[one.Cell])
-			at := slices.IndexFunc(render.Places(over), func(place render.Place) bool {
-				return place.Path == path.Child(one.ID)
-			})
-			if at < 0 {
-				t.Fatalf("the scene does not mark %s", one.Name)
+	for _, scene := range []*render.Scene{over, coarse} {
+		var sites, found []sphere.Vec3
+		for i := range m.Settlements {
+			if one := &m.Settlements[i]; one.Kind == settlement.City {
+				sites = append(sites, m.Mesh.Pos[one.Cell])
+				at := slices.IndexFunc(render.Places(scene), func(place render.Place) bool {
+					return place.Path == path.Child(one.ID)
+				})
+				if at < 0 {
+					t.Fatalf("the scene does not mark %s", one.Name)
+				}
+				found = append(found, render.Places(scene)[at].At)
 			}
-			found = append(found, render.Places(over)[at].At)
 		}
+		c.True(len(sites) > 0)
+		c.Equal(sites, found)
 	}
-	c.True(len(sites) > 0)
-	c.Equal(sites, found)
 
 	// A line of the continent's that is drawn over the region's own land is within a few pixels of a cell that the
 	// region's map has the line in, which it is not if it is drawn from the one of the continent's cells straight to
@@ -96,10 +108,10 @@ func TestSceneWithOverview(t *testing.T) {
 		c.NoError(drawErr)
 		return pixels
 	}
-	plain := draw(over, 0)
 	const reach = 4
-	follows := func(kind overlay.Overlay, cells []int32, what string) {
+	follows := func(scene *render.Scene, kind overlay.Overlay, cells []int32, what string) {
 		t.Helper()
+		plain := draw(scene, 0)
 		near := make([]bool, view.Width*view.Height)
 		for _, cell := range cells {
 			x, y, ok := view.Projection.Forward(m.Mesh.Pos[cell])
@@ -115,7 +127,7 @@ func TestSceneWithOverview(t *testing.T) {
 				}
 			}
 		}
-		drawn := draw(over, render.NewOverlays(kind))
+		drawn := draw(scene, render.NewOverlays(kind))
 		count := 0
 		var from int32
 		for py := range view.Height {
@@ -150,8 +162,10 @@ func TestSceneWithOverview(t *testing.T) {
 			highways = append(highways, m.Roads[i].Cells...)
 		}
 	}
-	follows(overlay.Rivers, rivers, "a river")
-	follows(overlay.Roads, highways, "a highway")
+	for _, scene := range []*render.Scene{over, coarse} {
+		follows(scene, overlay.Rivers, rivers, "a river")
+		follows(scene, overlay.Roads, highways, "a highway")
+	}
 
 	// The map of the region beside it has its own stretch of the highway, which it draws all of when the scene has
 	// nothing else of the highway, and otherwise no further than the first cell of the region with the overview.

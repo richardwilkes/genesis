@@ -33,7 +33,7 @@ func coarseWorld(t *testing.T) (s *spec.Spec, region spec.Path) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for i := len(continent.Regions) - 1; i >= 0; i-- {
+	for i := range slices.Backward(continent.Regions) {
 		var m *Map
 		if m, err = a.Node(t.Context(), continent.Path.Child(continent.Regions[i].ID), nil); err != nil {
 			t.Fatal(err)

@@ -173,7 +173,6 @@ func newFinder(s *Scene) *finder {
 		above:  s.above,
 		below:  s.below,
 	}
-	s.reaches()
 	f.reset()
 	return f
 }

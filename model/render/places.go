@@ -330,10 +330,6 @@ func (s *Scene) roadPaths(i int, view *View, reach float32, least road.Kind) []*
 	m := s.maps[i]
 	lines := newRoadTracer(view, reach)
 	several := s.several(i)
-	if several {
-		// kept goes by how far each of the maps reaches.
-		s.reaches()
-	}
 	hidden := s.hides(i, hasRoads)
 	own := s.fars[i]
 	above := s.farAbove(i)

@@ -26,7 +26,10 @@ import (
 // only while it shows any of the region, the continents first and of each kind the nearest to its middle first. It
 // keeps every continent's, and a region's until it shows those cells half as far apart or the region is out of it by
 // half of its width. The overviews that it calls for are those of every region of each continent that it shows any of
-// and is given the map of, the nearest to its middle first, whether it shows the region or not.
+// and is given the map of, the nearest to its middle first, whether it shows the region or not. The coarse map that it
+// calls for of a region that it shows any of is a level coarser for each halving of how far apart it shows those cells,
+// from the level below the region's own, which it calls for along with the region's map too, and it keeps one that it
+// would call for from twice as far in, of a region that it keeps the map of.
 func TestCalls(t *testing.T) {
 	c := check.New(t)
 	s := spec.New("render", gen.Version)
@@ -86,6 +89,16 @@ func TestCalls(t *testing.T) {
 	}
 	wide := 3 * region.Radius
 	given := []*gen.Map{continent}
+	// coarse returns how many levels coarser than the region's own map the coarse map of it among the given is, or 0 if
+	// there is none.
+	params := s.Params()
+	c.Equal(2, len(gen.CoarseLevels(&params)))
+	coarse := func(calls []render.CoarseCall) int {
+		if at := slices.IndexFunc(calls, func(one render.CoarseCall) bool { return one.Path == own }); at >= 0 {
+			return params.RegionMeshLevel - calls[at].Level
+		}
+		return 0
+	}
 
 	whole := render.Flat(0, 0, 256/render.FlatWide, 512, 256)
 	c.Equal(every, sorted(render.Calls(&whole, world, given)), "the whole world calls for other than every continent")
@@ -101,26 +114,49 @@ func TestCalls(t *testing.T) {
 	c.Equal(0, len(regions(render.Calls(near, world, nil))), "a region is called for without its continent's map")
 
 	for _, one := range []struct {
-		name    string
-		view    *render.View
-		calls   bool
-		keeps   bool
+		name  string
+		view  *render.View
+		calls bool
+		keeps bool
+		// coarse and held are how many levels coarser than the region's own map the coarse map is that the view calls
+		// for and that it keeps, or 0 for none.
+		coarse  int
+		held    int
 		regions bool
 	}{
-		{name: "too far out to call", view: view(region.Center, render.RegionsApart*0.95, 1, wide), keeps: true},
-		{name: "too far out to call, in points", view: view(region.Center, render.RegionsApart*0.95, 2, wide), keeps: true},
-		{name: "far enough in, in points", view: view(region.Center, render.RegionsApart*1.05, 2, wide), calls: true, keeps: true},
-		{name: "too far out to keep", view: view(region.Center, render.RegionsApart*0.45, 1, wide)},
-		{name: "far enough in to keep", view: view(region.Center, render.RegionsApart*0.55, 1, wide), keeps: true},
+		{
+			name: "too far out to call", view: view(region.Center, render.RegionsApart*0.95, 1, wide),
+			keeps: true, coarse: 1, held: 1,
+		},
+		{
+			name: "too far out to call, in points", view: view(region.Center, render.RegionsApart*0.95, 2, wide),
+			keeps: true, coarse: 1, held: 1,
+		},
+		{
+			name: "far enough in, in points", view: view(region.Center, render.RegionsApart*1.05, 2, wide),
+			calls: true, keeps: true, coarse: 1, held: 1,
+		},
+		{name: "too far out to keep", view: view(region.Center, render.RegionsApart*0.45, 1, wide), coarse: 2, held: 1},
+		{
+			name: "far enough in to keep", view: view(region.Center, render.RegionsApart*0.55, 1, wide),
+			keeps: true, coarse: 1, held: 1,
+		},
+		{name: "too far out for a coarse map", view: view(region.Center, render.RegionsApart*0.23, 1, wide), held: 2},
+		{
+			name: "far enough in for a coarse map", view: view(region.Center, render.RegionsApart*0.27, 1, wide),
+			coarse: 2, held: 1,
+		},
+		{name: "too far out to keep a coarse map", view: view(region.Center, render.RegionsApart*0.11, 1, wide)},
+		{name: "far enough in to keep a coarse map", view: view(region.Center, render.RegionsApart*0.14, 1, wide), held: 2},
 		{
 			name:  "just in the view",
 			view:  view(beside(0.1, wide), render.RegionsApart*1.05, 1, wide),
-			calls: true, keeps: true, regions: true,
+			calls: true, keeps: true, coarse: 1, held: 1, regions: true,
 		},
 		{
 			name:  "out of the view by less than half of its width",
 			view:  view(beside(-0.3, wide), render.RegionsApart*1.05, 1, wide),
-			keeps: true, regions: true,
+			keeps: true, held: 1, regions: true,
 		},
 		{
 			name:    "out of the view by more than half of its width",
@@ -132,16 +168,23 @@ func TestCalls(t *testing.T) {
 		keeps := render.Keeps(one.view, world, given)
 		c.Equal(one.calls, slices.Contains(calls, own), "%s: called for", one.name)
 		c.Equal(one.keeps, slices.Contains(keeps, own), "%s: kept", one.name)
+		coarseCalls := render.CoarseCalls(one.view, world, given)
+		c.Equal(one.coarse, coarse(coarseCalls), "%s: coarse map called for", one.name)
+		c.Equal(one.held, coarse(render.CoarseKeeps(one.view, world, given)), "%s: coarse map kept", one.name)
 		if !one.regions {
 			// Only what is in view may then differ.
 			c.Equal(one.calls, len(regions(calls)) != 0, "%s: any region called for", one.name)
 			c.Equal(one.keeps, len(regions(keeps)) != 0, "%s: any region kept", one.name)
+			if one.coarse != 0 {
+				c.Equal(own, coarseCalls[0].Path, "%s: the first coarse map called for", one.name)
+			}
 		}
 		for _, path := range calls {
 			c.True(slices.Contains(keeps, path), "%s: %s is called for and not kept", one.name, path)
 		}
 		c.Equal(len(every), len(keeps)-len(regions(keeps)), "%s: continents kept", one.name)
 	}
+	c.Equal(0, len(render.CoarseCalls(near, world, nil)), "a coarse map is called for without the map of its continent")
 
 	// The continent that is the furthest from a view of little more than the region is not in it.
 	var far spec.Path

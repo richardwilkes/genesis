@@ -24,7 +24,6 @@ import (
 type shading struct {
 	light      []float64
 	lakes      []float64
-	covers     []bool
 	reach      []uint8
 	roots      []int32
 	borders    [][]sphere.Vec3
@@ -35,7 +34,6 @@ type shading struct {
 	most       float64
 	lightOnce  sync.Once
 	lakesOnce  sync.Once
-	coverOnce  sync.Once
 	reachOnce  sync.Once
 	rootOnce   sync.Once
 	borderOnce sync.Once
@@ -115,58 +113,50 @@ func mostFlow(m *gen.Map) float64 {
 	return s.most
 }
 
-// covered returns, for each cell of the map above m, whether m has the whole of it, in which case m is what that part
-// of the world is drawn from.
-func covered(m *gen.Map) []bool {
-	s := shadingOf(m)
-	s.coverOnce.Do(func() {
-		s.covers = make([]bool, len(m.Parent.Mesh.Pos))
-		for i, source := range m.Mesh.Source {
-			s.covers[source] = m.Mesh.Complete(int32(i))
-		}
-	})
-	return s.covers
-}
-
-// unreached is what reach gives a cell that a map does not have.
+// unreached is what reach gives a cell that a map has no way to.
 const unreached = 255
 
-// reach returns, for each cell of the map above m, how many steps it is from the cells of the node that m is the map
-// of, going by way of the cells that m has the whole of, or unreached if m does not have it.
+// reach returns, for each of the cells that the mesh of m started with, which are cells of the map above m, how many
+// steps the cell is from those of the node that m is the map of, going by way of the cells that m has the whole of,
+// or unreached if there is no such way to it.
 func reach(m *gen.Map) []uint8 {
 	s := shadingOf(m)
 	s.reachOnce.Do(func() {
 		above := m.Parent
-		whole := covered(m)
-		s.reach = make([]uint8, len(above.Mesh.Pos))
+		mesh := m.Mesh
+		s.reach = make([]uint8, len(mesh.Source))
 		for i := range s.reach {
 			s.reach[i] = unreached
 		}
-		var frontier []int32
+		var own []int32
 		id := m.Path.ID()
 		for i := range above.Continents {
 			if above.Continents[i].ID == id {
-				frontier = above.Continents[i].Cells
+				own = above.Continents[i].Cells
 			}
 		}
 		for i := range above.Regions {
 			if above.Regions[i].ID == id {
-				frontier = above.Regions[i].Cells
+				own = above.Regions[i].Cells
 			}
 		}
-		for _, cell := range frontier {
-			s.reach[cell] = 0
+		frontier := make([]int32, 0, len(own))
+		for _, cell := range own {
+			if at := mesh.Carried(cell); at != sphere.NoVertex {
+				s.reach[at] = 0
+				frontier = append(frontier, at)
+			}
 		}
 		for steps := uint8(1); len(frontier) != 0 && steps < unreached; steps++ {
 			var next []int32
-			for _, cell := range frontier {
-				if !whole[cell] {
+			for _, at := range frontier {
+				if !mesh.Complete(at) {
 					continue
 				}
-				for _, neighbor := range above.Mesh.Neighbors(cell) {
-					if s.reach[neighbor] == unreached && m.Mesh.Carried(neighbor) != sphere.NoVertex {
-						s.reach[neighbor] = steps
-						next = append(next, neighbor)
+				for _, neighbor := range above.Mesh.Neighbors(mesh.Source[at]) {
+					if to := mesh.Carried(neighbor); to != sphere.NoVertex && s.reach[to] == unreached {
+						s.reach[to] = steps
+						next = append(next, to)
 					}
 				}
 			}

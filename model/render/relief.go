@@ -75,11 +75,12 @@ func elevationShader(m *gen.Map) shader {
 func shadeHills(m *gen.Map) []float64 {
 	mesh := m.Mesh
 	light := make([]float64, len(mesh.Pos))
-	// coarse holds the slope of the ground at each cell of a continent's map, for the map of one of its regions.
+	// coarse holds, for the map of a region, the slope of the ground at each cell of its continent's map that its mesh
+	// started with, which are the first of its own.
 	var coarse []sphere.Vec3
 	var lineage *sphere.Lineage
 	if m.Parent != nil && m.Parent.Parent != nil {
-		coarse = slopes(m.Parent)
+		coarse = slopes(m.Parent, mesh.Source)
 		lineage = mesh.Lineage()
 	}
 	spread(len(light), func(start, end int) {
@@ -89,7 +90,7 @@ func shadeHills(m *gen.Map) []float64 {
 				var around sphere.Vec3
 				for k, corner := range lineage.Corners[i] {
 					if corner != sphere.NoVertex {
-						around = around.Add(coarse[mesh.Source[corner]].Scale(lineage.Weights[i][k]))
+						around = around.Add(coarse[corner].Scale(lineage.Weights[i][k]))
 					}
 				}
 				eastward, northward := sphere.Tangent(mesh.Pos[i])
@@ -108,14 +109,16 @@ func shadeHills(m *gen.Map) []float64 {
 	return light
 }
 
-// slopes returns how fast the ground rises at each cell of a map, per radian of arc, as a vector that points uphill.
-func slopes(m *gen.Map) []sphere.Vec3 {
+// slopes returns how fast the ground rises at each of the given cells of a map, per radian of arc, as a vector that
+// points uphill.
+func slopes(m *gen.Map, cells []int32) []sphere.Vec3 {
 	mesh := m.Mesh
-	all := make([]sphere.Vec3, len(mesh.Pos))
+	all := make([]sphere.Vec3, len(cells))
 	spread(len(all), func(start, end int) {
 		for i := start; i < end; i++ {
-			east, north := mesh.Gradient(m.Elevation, int32(i))
-			eastward, northward := sphere.Tangent(mesh.Pos[i])
+			cell := cells[i]
+			east, north := mesh.Gradient(m.Elevation, cell)
+			eastward, northward := sphere.Tangent(mesh.Pos[cell])
 			all[i] = eastward.Scale(east).Add(northward.Scale(north))
 		}
 	})

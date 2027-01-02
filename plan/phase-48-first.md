@@ -34,7 +34,9 @@ rules that it goes by.
 
 - [x] The time of each part of making a map and a scene ready, for the three views above.
 - [x] What could be done, and what it would save.
-- [ ] What is a clear win, done, with the pictures compared before and after.
+- [x] A continent's slopes worked out only at the cells that the mesh of a map below it started with.
+- [ ] The rows of the base layer handed out a band at a time.
+- [ ] The maps of a scene shaded at once, and how far each reaches found along the edges of its own mesh.
 - [ ] `plan/design.md`: "Rendering", and "App" if maps are made ready as they arrive.
 
 ## Done when
@@ -157,6 +159,13 @@ above it in the table in place:
 - With all that is kept with the maps and all that the scene works out done beforehand, the first picture takes
   137, 109 and 98 ms, which is what any other takes.
 
+## What was done
+
+The slopes of a continent's map are worked out only at the cells that the mesh of a map below it started with, which
+are the ones that the light of that map's cells is made from, and no longer at every cell of the continent's map
+each time. The light is what it was to the last bit.
+
 ## Notes and deviations
 
-None yet.
+- The task "What is a clear win, done" became three, one to a change, so that each is a commit of its own.
+- The figures under "Why" are those of phase 40. The first pictures took 511, 330 and 260 ms when this phase began.

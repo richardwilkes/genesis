@@ -61,7 +61,7 @@ checklist, and [backlog.md](backlog.md) holds ideas that are not yet scheduled.
 | [46](phase-46-bytes.md)     | Fewer bytes to a cell, in memory and on disk                    | done        |
 | [47](phase-47-mixed.md)     | Lines drawn sooner on the flat map between its projections      | done        |
 | [48](phase-48-first.md)     | The first picture of a new map drawn sooner                     | done        |
-| [49](phase-49-redraw.md)    | The land and the lines of a picture drawn sooner                | not started |
+| [49](phase-49-redraw.md)    | The land and the lines of a picture drawn sooner                | in progress |
 
 Phases 0–3 were built first, and Rich reviewed the world-level output on 2026-12-29. Phases 4 and 5 followed, and Rich
 has yet to review their continents and regions. The phases from 6 to 29 are items that Rich took from the

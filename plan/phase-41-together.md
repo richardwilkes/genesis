@@ -32,7 +32,7 @@ rules that it goes by.
 
 - [x] The pass timed at each number, and the peak of memory at each.
 - [x] If it is a clear win: the world's document cuts several overviews at once, within the limit on memory.
-- [ ] If it is a clear win: the maps that a view calls for, likewise.
+- [x] If it is a clear win: the maps that a view calls for, likewise.
 - [ ] Tests for what is done, and `plan/design.md`: "App".
 
 ## Done when
@@ -90,9 +90,9 @@ Decided with Rich on 2027-01-01, with these figures:
 ## What was done
 
 - `limitRegions` counts what is on its way, in every open world: the world's own map, the maps of its nodes, and the
-  maps that overviews are cut from. While fewer than half of the cores are, it has overviews begun in the places that
-  are left by the one map that each world has generated at a time for the views in front. A world's document cuts each
-  overview with a generator of its own.
+  maps that overviews are cut from. While fewer than half of the cores are, it has the maps begun that the views in
+  front call for, and then overviews in the places that are left. A world's document cuts each overview with a generator
+  of its own.
 - A map that is on its way counts toward the limit on memory for one and a half times what it is taken to need, and so
   does the map that an overview is cut from.
 - The row under the map says what it did: how far along the maps that the view calls for are between them, or how many

@@ -49,8 +49,8 @@ func whileGenerated(need int64) int64 {
 // maps of regions go before the coarse maps, so that a view which has no room for all that it calls for still has the
 // land of each region finer than its continent's map has it, and a continent's goes after all that is below it. A map
 // that is on its way counts for what whileGenerated takes it to hold, and is let go as one that is there. While there
-// is room, and fewer than atOnce are on their way, it then has one more generated for each view in front that calls for
-// a map which is not there, letting go first of those that no view in front calls for if that makes the room, and has
+// is room, and fewer than atOnce are on their way, it then has more generated for each view in front that calls for
+// maps which are not there, letting go first of those that no view in front calls for if that makes the room, and has
 // the coarse maps read that the view calls for and that are at hand. The places that are left then go to the coarse
 // maps that are not at hand and the overviews that the views call for, which are cut while there is room for the map of
 // each such region for as long as it takes. None is begun while a map that a view calls for waits for the room that

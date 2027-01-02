@@ -135,21 +135,16 @@ func (v *worldView) wantsCut(path spec.Path) bool {
 		slices.ContainsFunc(v.coarse, func(call render.CoarseCall) bool { return call.Path == path })
 }
 
-// ask has the world generate one more map, once its own is up to date, if fewer than atOnce are on their way, going
-// by running, which it counts the map in. That is the first of those that look last gave the view which the world has
-// from before the spec was last changed, failing that the first such map that the view is to keep, and failing that
-// the first that look gave which has yet to be asked for, if room reports that there is room for what the map is taken
-// to need while it is generated. One that takes the place of another needs no room. Only one such map is generated at
-// a time in a world, and the one that is wanted first is not passed over for one that there is room for.
+// ask has the world generate more maps, once its own is up to date, for as long as fewer than atOnce are on their
+// way, going by running, which it counts each that it begins in. Those come first that look last gave the view which
+// the world has from before the spec was last changed, then such maps that the view is to keep, and then those that
+// look gave which have yet to be asked for, in their order, each if room reports that there is room for what the map
+// is taken to need while it is generated. One that takes the place of another needs no room. The one that is wanted
+// first is not passed over for one that there is room for.
 func (v *worldView) ask(room func(need int64) bool, running *int) {
 	d := v.world
-	if !d.current || *running >= atOnce {
+	if !d.current {
 		return
-	}
-	for _, node := range d.nodes {
-		if node.generator.current != nil {
-			return
-		}
 	}
 	// A map that the atlas has already is not on its way.
 	took := func(path spec.Path) {
@@ -159,14 +154,19 @@ func (v *worldView) ask(room func(need int64) bool, running *int) {
 	}
 	for _, paths := range [][]spec.Path{v.calls, slices.Sorted(maps.Keys(v.keeps))} {
 		for _, path := range paths {
+			if *running >= atOnce {
+				return
+			}
 			if node := d.nodes[path]; node != nil && node.stale {
 				d.generateNode(path)
 				took(path)
-				return
 			}
 		}
 	}
 	for _, path := range v.calls {
+		if *running >= atOnce {
+			return
+		}
 		if d.nodes[path] != nil {
 			continue
 		}
@@ -175,13 +175,14 @@ func (v *worldView) ask(room func(need int64) bool, running *int) {
 			continue
 		}
 		// One that an overview is being cut from is on its way, and has its room.
-		if d.cuts[path] != nil {
-			d.wantNode(path)
-		} else if room(whileGenerated(need)) {
-			d.wantNode(path)
+		cutting := d.cuts[path] != nil
+		if !cutting && !room(whileGenerated(need)) {
+			return
+		}
+		d.wantNode(path)
+		if !cutting {
 			took(path)
 		}
-		return
 	}
 }
 

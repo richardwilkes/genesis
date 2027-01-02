@@ -60,7 +60,7 @@ The lines:
 ## Tasks
 
 - [x] The time of the parts of the land and of each overlay, for the views of the ladder.
-- [ ] What could be done, and what it would save.
+- [x] What could be done, and what it would save.
 - [ ] The colors of the biomes taken from a table, and the sea's color worked out once for a pixel.
 - [ ] One sample kept by each goroutine of the base layer, and not one made for every pixel.
 - [ ] A pixel that is well inside the triangle of the one before it placed without a search.
@@ -156,6 +156,69 @@ point while it was turned:
 
 - A quarter of the pixels took three fifths of the time, since the lines are as much work at any size.
 - The flat map of the world, which has always had all its pixels while it is dragged, takes 92 ms.
+
+## What could be done
+
+What each saves of a picture, over the 13 views of the ladder, in milliseconds. Each of the first four is the middle
+of three runs of a build with all four against the middle of three of a build without that one:
+
+| What could be done                                                 | What it saves                                  |
+| ------------------------------------------------------------------ | ---------------------------------------------- |
+| The biomes' colors from a table, the sea's worked out once a pixel | 1 to 8 ms, and 3 to 8 ms of the land alone     |
+| One sample to a goroutine, not one made for every pixel            | 1 to 5 ms, and 2 to 8 ms of the land alone     |
+| A pixel in the triangle of the one before it placed with no search | 0 to 4 ms, and 0 to 3 ms of the land alone     |
+| The outline of a wide line worked out with the line                | 2 to 17 ms                                     |
+| A straight stretch of a line stepped without a closure             | Nothing                                        |
+| The walk to the nearest cell as a tournament of the neighbors      | Nothing: 78 ns a pixel against 75              |
+| 2, 4 or 8 rows drawn in turn by a goroutine, a pixel of each       | Nothing, so a search does not wait for memory  |
+| The rivers of a map traced in up to eight parts                    | Rivers alone 22 to 13 ms, a picture nothing    |
+| The lines drawn as an image of their own, beside the land          | The table below                                |
+| The sines of a flat map's rows and columns from tables             | Not tried: 10 ns a pixel in four views         |
+| A row drawn a run at a time                                        | Not tried: a run is one to three pixels        |
+| The triangles of the maps drawn onto the picture                   | Not tried: the same, but for two views         |
+| The arithmetic of a row several pixels at a time                   | Not tried: it is 3 to 12 ns of 102 to 217      |
+| The lines of a map kept from one picture to the next               | Not tried: each picture has another projection |
+| The lines of a map kept at a few levels of detail                  | Not tried: it changes the pictures             |
+| Fewer copies of a picture's pixels                                 | Not tried: up to 7.4 ms, in unison             |
+| A quicker fill                                                     | Not tried: it is in the canvas library         |
+
+- The colors are a tenth or more of the land in every view and the sample in seven of them. With the table, the
+  coloring of a pixel went from 43 ns to 19.
+- Placing a pixel without a search is a tenth of the land or more only in the three nearest views, where it is 3 ms
+  of the 28, 21 and 18 that the land takes without it. Further out it is 0 to 2 ms of 21 to 50.
+- The outlines are about a tenth of a picture or more in the nine views from 2.6 km out, and 2 to 6 ms nearer, where
+  less of a picture is lines.
+- The rivers in parts would also not be the same to the last bit in a view between the two projections, where a
+  point that the chart does not have is found by steps from the last such point.
+- A flat map is drawn about its middle, and so is a globe, so a view that is dragged has another projection for each
+  picture, and a line worked out for the last one is of no use to the next.
+- Lines at a few levels of detail would take work off the cores, which the far views are short of, but not off the
+  canvas, which fills by the pixel.
+
+The lines drawn onto an image of their own while the land is drawn, in milliseconds: as it is now, with the app
+given two images to draw one over the other, and with the two put together into one:
+
+| View         | As it is | Two images | Put together |
+| ------------ | -------- | ---------- | ------------ |
+| World, flat  | 90.3     | 84.7       | 91.6         |
+| World, globe | 61.8     | 59.4       | 63.8         |
+| Continent c1 | 92.5     | 84.3       | 91.2         |
+| 12 km        | 87.3     | 93.4       | 100.3        |
+| 9.9 km       | 106.2    | 98.4       | 105.3        |
+| 7 km         | 84.0     | 73.4       | 80.6         |
+| 4.9 km       | 79.4     | 70.2       | 78.8         |
+| 3.5 km       | 64.2     | 55.5       | 62.6         |
+| 2.6 km       | 52.1     | 45.0       | 51.9         |
+| 2.4 km       | 76.2     | 64.6       | 72.9         |
+| 1.2 km       | 58.2     | 49.4       | 57.8         |
+| 0.6 km       | 37.2     | 27.4       | 34.4         |
+| 0.3 km       | 28.1     | 18.5       | 25.7         |
+
+- Two images save 2 to 12 ms in twelve views and cost 6 ms in one. They save the most where a picture is already
+  the quickest, and 2 to 8 ms of the three from furthest out, which are the slowest.
+- The edge of a line would differ by about one part in 255 of a color, since a line is then blended onto nothing
+  and the whole onto the land. The app would draw two images wherever it draws one, and a picture that is written
+  to a file would be put together first.
 
 ## Notes and deviations
 

@@ -1,6 +1,6 @@
 # Phase 45: the other stages of generation in less time
 
-Status: in progress
+Status: done
 
 Goal: what is left of generation after phases 41 to 44 has been looked over, and what was worth doing is done.
 
@@ -40,7 +40,7 @@ rules that it goes by.
 - [x] The time of each part of the stages above, and the collector's share.
 - [x] What could be done about each, and what it would save.
 - [x] What is a clear win, done, with the maps of "demo" shown to be the same.
-- [ ] `plan/design.md`, where what was done changes it.
+- [x] `plan/design.md`, where what was done changes it.
 
 ## Done when
 
@@ -417,3 +417,5 @@ their searches at one time, since the stages that were made shorter are the ones
   the test of `Gradient` has `GradientOf` give the same. `rings` and the weights of a cell's corners were moved to
   the tests that still use them.
 - The time of each part of a stage is not a figure of the command. It was had from timers that were not kept.
+- The figures of the pass in `plan/design.md`, which [phase 44](phase-44-routing.md) left as they were, are those
+  of this phase.

@@ -71,7 +71,10 @@ Repository conventions follow GCS:
   does not disturb others.
 - `model/seed` has its own PRNG and distributions rather than the `math/rand/v2` helpers, so a Go upgrade cannot shift
   output. It also satisfies `xrand.Randomizer` from toolbox.
-- Nothing depends on map iteration order or goroutine scheduling: parallel work is split by index and is pure.
+- Nothing depends on map iteration order or goroutine scheduling: parallel work is split by index and is pure. The
+  indexes are split into ranges, several to a core, and a goroutine takes the next that is left once it is done with
+  one, so that a core which is slower than the rest holds up no more than a range. Which goroutine has a range
+  differs from run to run, and what it makes of the range does not.
 - `gen.Version` is bumped whenever an algorithm change alters output. It is stored in the spec file, and the app warns
   on a mismatch.
 - Guarantee: same spec + same `gen.Version` + same CPU architecture ⇒ identical output. Cross-architecture identity is
@@ -137,9 +140,12 @@ an `id` of `p` and a number, a `lat` and `lon`, and optionally a `name`, a `type
 - A child node's map is a patch: the parent cells it covers plus a halo of three rings of the cells around them,
   subdivided three more levels. Parent vertices keep their parent values exactly. A layer is brought down to the new
   vertices by blending the planes that best fit it around the parent vertices near each one, which leaves no crease
-  along the parent's edges. Elevation then gets detail noise, evaluated at each vertex's 3D position, less what the
-  parent's mesh could already show of it. On level ground it is 60 m high under a parent mesh of level 7 and six
-  tenths as high for each level finer than that, since land is less rough the closer it is looked at.
+  along the parent's edges. Only the parent's cells with a say in the patch are looked at, which are those carried over
+  and the ones beside them, and a layer that is worked out from the parent's, such as its temperatures as they would be
+  at sea level, is worked out at those cells and the ones beside them alone. Elevation then gets detail noise, evaluated
+  at each vertex's 3D position, less what the parent's mesh could already show of it. On level ground it is 60 m high
+  under a parent mesh of level 7 and six tenths as high for each level finer than that, since land is less rough the
+  closer it is looked at.
 - The detail around each parent cell comes from the seed of the sibling whose cell it is: the node's own, or a
   neighbor's. A cell that is no sibling's, which is sea, takes after a sibling beside it, or after the parent's seed if
   there is none. Between parent cells of different siblings the detail of the one gives way to that of the other, at
@@ -149,7 +155,8 @@ an `id` of `p` and a number, a `lat` and `lon`, and optionally a `name`, a `type
   so that a patch meets its parent's map at its edge.
 - Every vertex of a patch knows its lineage: the parent triangle that holds it and its weights there, which follow
   from the subdivision alone. A vertex has them from the two that it lies between, so the vertices of a level are
-  shared among the cores once the levels before are done.
+  shared among the cores once the levels before are done, and what asks for the lineage of a few vertices has each
+  by itself, from the vertices that it lies between and those that they do.
 - A patch is divided a level at a time, and the vertices that each level adds come after those of the levels before.
   The patch that the same cells and halo give when divided fewer times is therefore the start of this one, vertex for
   vertex, which is what makes a coarse map of a region the start of each layer of the region's own.
@@ -173,6 +180,12 @@ an `id` of `p` and a number, a `lat` and `lon`, and optionally a `name`, a `type
   parameters, the parent map, a per-stage random stream, progress reporting and a `context.Context` for cancellation.
   A stage does not have the spec. It asks the context what the spec says of a node: the name it gives it, whether it
   removes it, the settlements it adds to it and its seed. Each answer is noted.
+- The stages of a tier share what they work out of the map's mesh and not of its layers: the lineage of its
+  vertices, and the parent's cells with a say in it along with what brings a layer down from them. The stage that
+  refines the mesh works both out, and the climate and the water use them again. It is let go when the tier is
+  done, and before that by a stage that has no more use for it and work ahead that takes memory of its own: the
+  water before its flood, and the roads and the highways before their searches. A stage that wants the lineage
+  after that works it out again, as the regions of a continent do, and the highways that a region holds.
 - `Map` = mesh patch + per-cell layers (elevation, plate, temperature, precipitation, flow, biome) + features (rivers,
   lakes, child footprints, settlements, roads) + the parent's map.
 - `Atlas.Node(ctx, path)` generates missing ancestors, then the node, and caches results in memory.
@@ -261,6 +274,18 @@ an `id` of `p` and a number, a `lat` and `lon`, and optionally a `name`, a `type
    near the smallest that does.
 7. Names: one generated phonology per continent, which names the continent and its lakes and rivers.
 
+What each stage searches the whole of the world's mesh for is found in a fraction of the stage's time:
+
+- How far a cell is from the edge of a plate, from the edge of the shelf, from the sea and from a mainland, and the
+  growing of the plates, are searches that take the nearest cell first. Each takes its cells from a queue in bands,
+  as the flood of a map's water does, and puts a cell in the queue only with a distance that is no greater than the
+  least it is waiting with, since a greater one would be passed over when the queue came to it.
+- Sea level, and how much of the crust is continental, go by the cells in the order of their values. They are
+  sorted by the digits of those values, 16 bits at a time, which leaves cells of the same value in the order of
+  their indexes, as the sums that follow need.
+- The moisture of the four seasons is carried a step at a time for all of them together, since no season has
+  anything to do with another, which gives the cores four times as much to share between one step and the next.
+
 "Weather" in this design means climate: seasonal normals. A per-day weather generator built on those normals is in the
 backlog.
 
@@ -315,7 +340,8 @@ backlog.
   it took. Its queue sorts the cells by height into 65,536 bands, from the sea to the highest land of the map, and
   keeps only those of the lowest band that has any in order, by height and then by index. The order in which a flood
   takes its cells is the order in which the flows are summed, so a queue must give them up in that order exactly.
-  The search for a road takes its cells from the same kind of queue, in bands of what the way so far costs.
+  The search for a road takes its cells from the same kind of queue, in bands of what the way so far costs, and
+  so does the growing of a continent's regions, in bands of how far the going has been.
 - Regions: each grows from one place over the land around it until it meets its neighbors, by distances that count high
   ground, climbs, lakes and the crossing of a large river as further than they are, so that the borders settle on ridges
   and rivers. The largest is `r1`. Islands too small for a region of their own join the nearest. A region has a cap for
@@ -344,8 +370,10 @@ backlog.
   beside it, which is on its river or shore. Towns and villages follow, sized by a rank-size curve from the region's
   population that starts below its smallest city and stops at about 1,000 people or 300 places. Each takes the best
   site left, worth what a city's site is worth but drawing on the people within some 25 km, and keeps other places
-  8 to 30 km away, the further the larger it is. A place of 5,000 people is a town. Each records whether its site is on
-  the coast, a lake or a river.
+  8 to 30 km away, the further the larger it is. The people within reach are summed and evened out over the cells of
+  the continent's map that the region's map carried over and the two rings of cells around those, which is as far as
+  the evening out brings anything, and not over the whole of the continent's map. A place of 5,000 people is a town.
+  Each records whether its site is on the coast, a lake or a river.
 - Roads: two of a region's settlements are joined if no third lies between them, which is to say nearer than either
   to the point halfway. Each road takes the cheapest way over the land, by a search over the region's cells in which
   a slope, wetland or ice and the crossing of a river cost more than level ground, the sea and the lakes cannot be
@@ -598,7 +626,7 @@ One workspace window, as in `../gcs/ux/workspace.go`: a navigator, a document do
 - The open worlds generate as many maps at once between them as half of the machine's cores, counting the world's own
   and those that overviews are cut from. The maps of regions do not depend on one another, but the stages that share
   their own work out among the cores wait for one another past that: with 8 at once on 16 cores the 189 regions of
-  "demo" take 23.8 s where one at a time takes 117 s, and with 16 at once 22.5 s for 20 GB in place of 12. The places go
+  "demo" take 18.6 s where one at a time takes 71 s, and with 16 at once 19.1 s for 21 GB in place of 12. The places go
   first to the maps that the views in front call for, in the order above, and what is left to the overviews, so no
   overview is begun while such a map waits for a place. A map that a view no longer keeps is let go while it is on its
   way as once it is there, which stops it.
@@ -608,10 +636,10 @@ One workspace window, as in `../gcs/ux/workspace.go`: a navigator, a document do
   again, so an overview is cut only while there is room for that map under the limit below, and nothing is let go to
   make the room. One that is being cut is finished, unless no view in front shows its continent any longer, when it is
   stopped. A region shifts once as its overview arrives, and the row under the map says how many are to come, with a bar
-  and no button. For "demo" that is 36 s the first time a world is opened, on 16 cores, where one at a time took three
-  and a half minutes, and a tenth of a second from the cache after that. A picture that lacks an overview which has come
-  since is shown until the next is drawn, so the map goes on being drawn while they arrive. A city that is selected is
-  ringed where its overview has it. A change to the spec lets go the overviews that it bears on, which are cut again.
+  and no button. For "demo" that is 19 s the first time a world is opened, on 16 cores, where one at a time takes 71 s,
+  and a tenth of a second from the cache after that. A picture that lacks an overview which has come since is shown
+  until the next is drawn, so the map goes on being drawn while they arrive. A city that is selected is ringed where its
+  overview has it. A change to the spec lets go the overviews that it bears on, which are cut again.
 - Between a continent's map and a region's, a view draws a region from a coarse map of it. The world's document reads
   those that `render.CoarseCalls` gives for a view in front from its atlas or from the cache, off the UI thread and
   about 100 ms of them at a time, the nearest to the middle of the view first, and the view shows each batch as it
@@ -666,8 +694,9 @@ Each test pins a stated guarantee:
 
 - `seed`: fixed inputs give fixed outputs. A changed mixer would silently change every world.
 - `sphere`: cell and neighbor counts per level; cell areas sum to 4π; a refined patch yields the same vertex IDs and
-  positions as full subdivision; the cap that encloses a set of points holds them all and is little larger than the
-  smallest that does.
+  positions as full subdivision; the lineage of a vertex that is asked for by itself is what the lineage of the whole
+  mesh has for it; a layer that is given as a function has the gradient of the same layer given as values; the cap
+  that encloses a set of points holds them all and is little larger than the smallest that does.
 - `jio`, `spec`: JSON round trip; a newer `version` or wrong `file_type` is refused; defaults resolve; bad values are
   rejected.
 - `gen`: the same spec twice gives identical layer hashes, including under a different `GOMAXPROCS`; a golden hash per
@@ -691,7 +720,10 @@ Each test pins a stated guarantee:
   coarse maps in the cache, and a revised atlas keeps a coarse map that the change does not bear on; a cache is not
   given the map of a region that is generated only to be cut from, is given one that is asked for meanwhile, and
   deletes what another program kept and then the maps of regions before the rest; what `Keep` and `KeepCuts` write
-  is read in place of being generated; the parts of a map take all of its memory.
+  is read in place of being generated; the parts of a map take all of its memory; cells of the same value are taken
+  in the order of their indexes when they are sorted by their values, a zero of either sign among them; a layer that
+  only the cells carried over have anything of is smoothed at those cells as it is when the whole of the parent's map
+  is.
 - `timing`: the report of a small world has a row for each stage of each level, for each kind of thing that the cache
   keeps and for each view; a second run has the maps and the pictures of the first; a map whose digest is another is
   named.

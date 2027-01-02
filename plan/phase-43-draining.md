@@ -31,7 +31,7 @@ rules that it goes by.
 ## Tasks
 
 - [x] The time of each part of the stage, for the regions and the continents of "demo".
-- [ ] What could be done about each, and what it would save.
+- [x] What could be done about each, and what it would save.
 - [ ] What is a clear win, done, with the maps of "demo" shown to be the same.
 - [ ] `plan/design.md`: "Continent and region stages".
 
@@ -97,6 +97,25 @@ change below was held to. The stage ran on one core throughout.
 - The land that each of the continent's cells drains is worked out again for every region of the continent, 13 ms
   each, and is the same each time.
 - Nothing that shows is lost to allocation. The slices of the pins take 2.9 ms for a region.
+
+## What could be done about each
+
+| Part               | What could be done                                   | What it saves of the part           |
+| ------------------ | ---------------------------------------------------- | ----------------------------------- |
+| The courses        | Noise without a branch                               | An eighth                           |
+|                    | The corners of a cell tested without a branch        | With the noise, about a fifth       |
+|                    | Each wave of courses sought at once, among the cores | With both, four fifths by the clock |
+|                    | The going of every cell worked out first, abreast    | Nothing: 1.6 times the work         |
+|                    | A search that heads for its end                      | Not known: another map              |
+| The flood          | A queue that sorts the cells into bands of height    | Three tenths                        |
+|                    | Its closures called directly                         | About 3% of the stage               |
+|                    | Catchments flooded apart, each on a core             | Not known: see below                |
+| The flow gathered  | A mark for each cell where water enters, not the map | Three tenths                        |
+| The hollows raised | Only the cells whose height changes given one        | Two thirds                          |
+| The lineage        | The vertices of a level shared among the cores       | Six sevenths, in six stages         |
+|                    | Kept from one stage to the next                      | The rest, for 36 bytes a cell       |
+| The land drained   | Kept with the continent's map for its regions        | All, for 8 bytes a cell             |
+| The rest, 7.9 s    | Each looked over                                     | None is 3% of the stage             |
 
 ## Notes and deviations
 

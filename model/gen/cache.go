@@ -17,7 +17,6 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
-	"hash/crc32"
 	"io"
 	"io/fs"
 	"log/slog"
@@ -38,9 +37,9 @@ import (
 const (
 	// cacheMagic starts each file of a cache that holds a map, overviewMagic each that holds an overview and
 	// coarseMagic each that holds the land of a coarse map. They change whenever the form of the files does.
-	cacheMagic    = "genesis map 1\n"
-	overviewMagic = "genesis overview 1\n"
-	coarseMagic   = "genesis coarse 1\n"
+	cacheMagic    = "genesis map 2\n"
+	overviewMagic = "genesis overview 2\n"
+	coarseMagic   = "genesis coarse 2\n"
 	// cacheTemp starts the name of a file that is still being written.
 	cacheTemp = "new-"
 	// cacheTempAge is how old a file that was being written has to be for it to be taken as abandoned.
@@ -56,7 +55,6 @@ const (
 )
 
 var (
-	castagnoli = crc32.MakeTable(crc32.Castagnoli)
 	// errOther is returned for a file whose map was made for a spec that says something else.
 	errOther = errors.New("the map is of another spec")
 	// started is when the program was started, as nearly as it can tell.
@@ -265,10 +263,10 @@ func readKept(ctx context.Context, s *spec.Spec, key, file, magic string, fields
 	if err != nil {
 		return nil, err
 	}
-	sum := crc32.New(castagnoli)
+	var sum partSum
 	buffered := bufio.NewReader(f)
 	var trailer [4]byte
-	r := mapReader{in: io.TeeReader(buffered, sum), left: info.Size() - int64(len(trailer))}
+	r := mapReader{in: io.TeeReader(buffered, &sum), left: info.Size() - int64(len(trailer))}
 	start := make([]byte, len(magic))
 	r.read(start)
 	if r.err == nil && string(start) != magic {
@@ -347,9 +345,9 @@ func writeKept(folder, file, magic string, list []told, fields func(w *mapWriter
 	if err != nil {
 		return 0, err
 	}
-	sum := crc32.New(castagnoli)
+	var sum partSum
 	buffered := bufio.NewWriter(f)
-	w := mapWriter{out: io.MultiWriter(buffered, sum)}
+	w := mapWriter{out: io.MultiWriter(buffered, &sum)}
 	w.write([]byte(magic))
 	w.told(list)
 	fields(&w)

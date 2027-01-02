@@ -357,3 +357,47 @@ func TestCacheLimit(t *testing.T) {
 	cache.Wait()
 	c.Equal(lasting, files(t, shared))
 }
+
+// TestPartSum checks that the checksum of a file goes by its bytes alone, however they are split between the calls
+// that write them, and that it is another once any byte is, in a part that the cores share as in one that they do
+// not.
+func TestPartSum(t *testing.T) {
+	c := check.New(t)
+	data := make([]byte, 3*sumPart+sumPart/3)
+	state := uint64(1)
+	for i := range data {
+		state = state*6364136223846793005 + 1442695040888963407
+		data[i] = byte(state >> 56)
+	}
+	sumOf := func(data []byte, sizes ...int) uint32 {
+		var sum partSum
+		for at := 0; len(data) != 0; at++ {
+			take := len(data)
+			if len(sizes) != 0 {
+				take = min(take, sizes[at%len(sizes)])
+			}
+			n, err := sum.Write(data[:take])
+			c.NoError(err)
+			c.Equal(take, n)
+			data = data[take:]
+		}
+		return sum.Sum32()
+	}
+	for _, length := range []int{0, 1, sumPart - 1, sumPart, sumPart + 1, 2 * sumPart, len(data)} {
+		whole := sumOf(data[:length])
+		for _, sizes := range [][]int{{1 << 12}, {3, sumPart + 5}, {sumPart/2 + 1, 2*sumPart + 7}, {sumPart}} {
+			c.Equal(whole, sumOf(data[:length], sizes...), "%d bytes written %v at a time", length, sizes)
+		}
+		if length != 0 {
+			c.NotEqual(whole, sumOf(data[:length-1]), "%d bytes and one fewer", length)
+		}
+		for _, at := range []int{0, sumPart - 1, sumPart, 2*sumPart + sumPart/2, length - 1} {
+			if at >= 0 && at < length {
+				data[at] ^= 0x10
+				c.NotEqual(whole, sumOf(data[:length]), "%d bytes with the one at %d changed", length, at)
+				c.NotEqual(whole, sumOf(data[:length], sumPart/2+1, 2*sumPart+7), "the same, written in pieces")
+				data[at] ^= 0x10
+			}
+		}
+	}
+}

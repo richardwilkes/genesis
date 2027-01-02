@@ -53,7 +53,7 @@ Asked for by Rich on 2027-01-02, when the phase began:
 - [x] What each of these saves for "demo", in bytes a cell, and what it costs in time to generate, to read and to
       draw.
 - [x] The choices that trade one thing for another put to Rich with those figures.
-- [ ] What is a clear win, done: the checksum of a file worked out in parts, among the cores.
+- [x] What is a clear win, done: the checksum of a file worked out in parts, among the cores.
 - [ ] What was chosen, done: the mesh left out of every map's file and made again when it is read.
 - [ ] What was chosen, done: the seasons of a region's map left in a file, for the atlas to give when asked.
 - [ ] The estimate of what a map takes, which the limit on memory goes by, brought up to date.
@@ -269,8 +269,29 @@ On 2027-01-02, through the dialog, with the figures above:
 - The layers stay in 64 bits, so no map changes. It can be taken up later.
 - One commit to a task, on main.
 
+## What was done
+
+### The checksum in parts
+
+A file of the cache ends with the CRC of the CRCs of its megabytes, and not with the CRC of all its bytes. The
+megabytes that lie whole within a layer are shared among the cores, and the checksum is the same however the bytes
+are handed over. With `./genesis -timing generation,cache -seed demo` before and after, all 194 maps the same to
+the last bit:
+
+| Kept            | To write, was | Is     | Most, was | Is     | To read, was | Is     | Most, was | Is     |
+| --------------- | ------------- | ------ | --------- | ------ | ------------ | ------ | --------- | ------ |
+| World's map     | 10 ms         | 8.7 ms | 10 ms     | 8.7 ms | 7.8 ms       | 6.9 ms | 7.8 ms    | 6.9 ms |
+| Continent's map | 48 ms         | 33 ms  | 77 ms     | 51 ms  | 39 ms        | 24 ms  | 62 ms     | 37 ms  |
+| Region's map    | 61 ms         | 38 ms  | 151 ms    | 69 ms  | 42 ms        | 25 ms  | 94 ms     | 49 ms  |
+
+A coarse map and an overview take what they took, to within the spread. A write waits for the parts of each layer
+before it goes on to the next, which is 4 ms of the 25 that a region takes to read.
+
 ## Notes and deviations
 
 - Rich added two things to explore when he began the phase: compression, and a slice to each field. Both are under
   "What was found".
 - The checksum was not among what the phase set out to explore. It was found in telling what a file costs to read.
+- `TestPartSum` pins that the checksum goes by the bytes alone. With a part cut from where a call's bytes start,
+  and with every part of a call given the sum of its first, the test fails.
+- The marks that start a file of the cache went from 1 to 2, for the checksum.

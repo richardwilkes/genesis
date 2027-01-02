@@ -213,19 +213,20 @@ an `id` of `p` and a number, a `lat` and `lon`, and optionally a `name`, a `type
   forgotten or it is revised in turn. Going back to the spec as it was before the last change, as undoing or redoing
   it does, therefore generates nothing. What the specs before that one had is let go.
 - `Atlas.Size(path)` returns how much memory the atlas holds for a node, with what its maps share counted once.
-- `Atlas.SetCache(cache)` has an atlas keep what it generates in a `Cache`, a directory of files, and look there
-  before it generates. Each tier of a node's map has a key, which stands for the node, the tier before it, the
-  parent's tier, its stages and what it is told to begin with, and an identity, which stands for the key and all
-  that its stages were told. The file of a tier is named for its identity, in a folder named for its key and for a
-  hash of the program's file, so only the build that wrote a map reads it. A file is taken if the spec gives the
-  answers it records. It holds a layer as the bytes that hold it in memory, and only says so where a tier shares a
-  layer with the one before. A file's name goes on to mark the program that wrote it and to say whether it is spare,
-  which the map of a region is: it takes much room for what it saves. Once the files take more than the cache's
-  limit, those that another program wrote are deleted first, then the program's spare ones, then the rest, and of
-  each kind those that were used the longest ago. So the maps of the world and of its continents, and what was cut
-  from the maps of its regions, outlast the maps of the regions themselves. A region's map that is generated only to
-  be cut from, for an overview or a coarse map, is not kept at all: the cache is given what was cut, and the map once
-  `Atlas.Node` is asked for it.
+- `Atlas.SetCache(cache)` has an atlas keep what it generates in a `Cache`, a directory of files, and look there before
+  it generates. Each tier of a node's map has a key, which stands for the node, the tier before it, the parent's tier,
+  its stages and what it is told to begin with, and an identity, which stands for the key and all that its stages were
+  told. The file of a tier is named for its identity, in a folder named for its key and for a hash of the program's
+  file, so only the build that wrote a map reads it. A file is taken if the spec gives the answers it records. It holds
+  a layer as the bytes that hold it in memory, and only says so where a tier shares a layer with the one before. It ends
+  with a checksum: the CRC of the CRCs of its megabytes, which the cores share out, where a CRC of all its bytes is one
+  core's work and was most of what a file took to read. A file's name goes on to mark the program that wrote it and to
+  say whether it is spare, which the map of a region is: it takes much room for what it saves. Once the files take more
+  than the cache's limit, those that another program wrote are deleted first, then the program's spare ones, then the
+  rest, and of each kind those that were used the longest ago. So the maps of the world and of its continents, and what
+  was cut from the maps of its regions, outlast the maps of the regions themselves. A region's map that is generated
+  only to be cut from, for an overview or a coarse map, is not kept at all: the cache is given what was cut, and the map
+  once `Atlas.Node` is asked for it.
 - `Atlas.Overview(ctx, path)` gives the overview of a region: what the region's finished map has otherwise than its
   continent's map does of what a view from far out shows. That is where the continent's cities stand, the way that each
   of the continent's rivers and highways takes from one of the continent's cells to the next, less the points that the

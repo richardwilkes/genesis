@@ -70,9 +70,10 @@ func start(t *testing.T, files ...string) *session {
 // startScaled is start for a screen that has the given number of device pixels to a point.
 func startScaled(t *testing.T, scale float32, files ...string) *session {
 	t.Helper()
-	// A test changes how many maps are generated at once on the UI thread, and it is put back once the session has
-	// ended.
-	uxtest.Swap(t, ux.AtOnce, *ux.AtOnce)
+	// One map is generated at a time unless a test has it otherwise, on the UI thread: under the race detector the
+	// overviews of several regions at once come faster than a picture is drawn, and the session never goes quiet. It
+	// is put back once the session has ended.
+	uxtest.Swap(t, ux.AtOnce, 1)
 	return &session{Checker: check.New(t), HeadlessScreen: uxtest.StartScaled(t, scale, files...), t: t}
 }
 
@@ -294,10 +295,7 @@ const limitSlack = 2 << 20
 // neither an overview nor a coarse map is cut until the test makes room. The test has ux.RegionLimit put back.
 func (s *session) showContinents(world *ux.WorldDockable) {
 	s.t.Helper()
-	// One map at a time until then, so that nothing is cut before the last of the continents is there.
-	var atOnce int
 	s.True(s.Do(func() {
-		atOnce, *ux.AtOnce = *ux.AtOnce, 1
 		ux.FinerMaps = true
 		ux.LimitRegions()
 	}))
@@ -312,7 +310,6 @@ func (s *session) showContinents(world *ux.WorldDockable) {
 		}
 		*ux.RegionLimit = world.HeldSize() + limitSlack
 		world.StopCutting()
-		*ux.AtOnce = atOnce
 		ux.LimitRegions()
 		return true
 	})
@@ -1160,8 +1157,6 @@ func TestWorldTabDrawsFinerMapsWithinTheLimit(t *testing.T) {
 // an overview came is shown until there is one with the overview.
 func TestWorldTabDrawsByOverviews(t *testing.T) {
 	uxtest.Swap(t, ux.RegionLimit, *ux.RegionLimit)
-	// One map is generated at a time, so that an overview waits for every map that the view calls for.
-	uxtest.Swap(t, ux.AtOnce, 1)
 	// The world has little land, and so few regions, and their maps are coarse, since that of every one of them is
 	// generated.
 	small := spec.New("world", gen.Version)
@@ -1395,6 +1390,135 @@ func TestWorldTabDrawsByCoarseMaps(t *testing.T) {
 	s.True(own != nil && slices.Contains(onUI(s, view.Beside), own), "the map of the region is not shown")
 	s.Nil(onUI(s, coarse), "the coarse map of the region is shown along with the region's own")
 	s.False(slices.Contains(onUI(s, world.CoarseMaps), regionPath), "the world keeps a coarse map of a region that it has the map of")
+}
+
+// TestMapsAreGeneratedSeveralAtOnce pins that a world has the maps that its view calls for generated at once, the
+// nearest to the middle of the view first, and no more of them than there are places for or than there is room for
+// while they are on their way, that it has its overviews cut likewise, in the places and the room that are left, and
+// that a view which moves on stops what it no longer calls for: the overviews of a continent that it no longer shows,
+// whose places the maps that it now calls for take, and the maps of the regions that it is no longer in on.
+func TestMapsAreGeneratedSeveralAtOnce(t *testing.T) {
+	uxtest.Swap(t, ux.RegionLimit, *ux.RegionLimit)
+	s := start(t, writeWorld(t, "world"))
+	d, _ := s.waitForMap()
+	world := d.World()
+	view := d.MapView()
+	// onWay returns what the map of a node counts for while it is generated, which is half as much again as it is
+	// taken to need. It is for the UI thread.
+	onWay := func(path spec.Path) int64 {
+		need := world.Need(path)
+		return need + need/2
+	}
+	sorted := func(paths []spec.Path) []spec.Path { return slices.Sorted(slices.Values(paths)) }
+	regions := func(paths []spec.Path) []spec.Path {
+		return slices.DeleteFunc(slices.Clone(paths), func(path spec.Path) bool { return path.Level() != level.Region })
+	}
+
+	// A map that is begun in a call on the UI thread is still on its way when the call looks, since it is on that
+	// thread that the world takes a map which is done.
+	var calls, alone, cramped, both []spec.Path
+	s.True(s.Do(func() {
+		*ux.AtOnce = 1
+		ux.FinerMaps = true
+		ux.LimitRegions()
+		calls = world.Calls()
+		alone = world.GeneratingNodes()
+		if len(calls) != 2 {
+			return
+		}
+		*ux.AtOnce = 2
+		*ux.RegionLimit = onWay(calls[0]) + onWay(calls[1]) - 1
+		ux.LimitRegions()
+		cramped = world.GeneratingNodes()
+		*ux.RegionLimit = math.MaxInt64
+		ux.LimitRegions()
+		both = world.GeneratingNodes()
+		// One at a time from here, so that no overview is cut before showContinents has the last of the continents.
+		*ux.AtOnce = 1
+	}))
+	if len(calls) != 2 {
+		t.Fatalf("the view calls for the maps of %d continents", len(calls))
+	}
+	s.Equal(calls[:1], alone, "with one place")
+	s.Equal(calls[:1], cramped, "with two places and room for less than two maps that are on their way")
+	s.Equal(sorted(calls), both, "with two places and room")
+
+	s.showContinents(world)
+	var lack, crampedCuts, cuts, stayed, near, begun, back []spec.Path
+	var gone spec.Path
+	s.True(s.Do(func() {
+		// An overview that was cut before showContinents left no room for one is not cut again.
+		have := view.Overviews()
+		for _, path := range world.OverviewCalls() {
+			if !slices.ContainsFunc(have, func(o *gen.Overview) bool { return o.Path == path }) {
+				lack = append(lack, path)
+			}
+		}
+		if len(lack) < 3 {
+			return
+		}
+		*ux.AtOnce = 3
+		*ux.RegionLimit = world.HeldSize() + onWay(lack[0]) + onWay(lack[1]) + onWay(lack[2]) - 1
+		ux.LimitRegions()
+		// Those that are on their way count when the world is looked at again.
+		ux.LimitRegions()
+		crampedCuts = world.Cuts()
+		*ux.RegionLimit = math.MaxInt64
+		ux.LimitRegions()
+		cuts = world.Cuts()
+
+		// The view moves in on a city of the continent that the region nearest its middle is not of, as far as it
+		// goes.
+		gone = lack[0].Parent()
+		stay := world.Calls()[0]
+		if stay == gone {
+			stay = world.Calls()[1]
+		}
+		own := world.NodeMap(stay)
+		shown := view.View()
+		x, y, _ := shown.Projection.Forward(own.Mesh.Pos[own.Cities[0].Cell])
+		px, py := shown.Pixel(x, y)
+		city := geom.NewPoint(float32(px), float32(py)).Div(s.Scale())
+		for range 40 {
+			view.MouseWheelCallback(city, geom.NewPoint(0, 1000), mod.None)
+		}
+		ux.LimitRegions()
+		stayed = world.Cuts()
+		near = regions(world.Calls())
+		begun = world.GeneratingNodes()
+
+		view.ZoomToFit()
+		ux.LimitRegions()
+		back = world.GeneratingNodes()
+		// Nothing is left on its way.
+		ux.FinerMaps = false
+		ux.LimitRegions()
+	}))
+	if len(lack) < 3 {
+		t.Fatalf("the view calls for %d overviews that the world lacks", len(lack))
+	}
+	s.Equal(sorted(lack[:2]), crampedCuts, "with three places and room for less than three maps that are on their way")
+	s.Equal(sorted(lack[:3]), cuts, "with three places and room")
+	kept := 0
+	for _, path := range lack[:3] {
+		if path.Parent() != gone {
+			kept++
+			s.True(slices.Contains(stayed, path), "the overview of %s was stopped with its continent in view", path)
+		}
+	}
+	s.False(slices.ContainsFunc(stayed, func(path spec.Path) bool { return path.Parent() == gone }),
+		"an overview is still being cut for a continent that the view no longer shows")
+	s.True(len(near) != 0, "the view calls for the map of no region")
+	s.Equal(sorted(near[:min(len(near), 3-kept)]), begun, "the maps in the places of the overviews that were stopped")
+	// An overview that is cut from a map which is on its way for the view has no other generated for it.
+	count := len(begun)
+	for _, path := range stayed {
+		if !slices.Contains(begun, path) {
+			count++
+		}
+	}
+	s.True(count <= 3, "%d maps are on their way with three places", count)
+	s.Equal(0, len(regions(back)), "a map is still on its way for a view that no longer calls for it")
 }
 
 // TestSettingsLimitTheMapCache pins that the maps a world generates are kept in the directory for them, and that the

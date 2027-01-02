@@ -97,8 +97,30 @@ func (d *WorldDockable) Cutting() bool {
 	return len(d.cuts) != 0
 }
 
+// Cuts returns the regions whose overviews the world is having cut, in the order of their paths.
+func (d *WorldDockable) Cuts() []spec.Path {
+	return slices.Sorted(maps.Keys(d.cuts))
+}
+
+// GeneratingNodes returns the nodes whose maps the world is generating for a view, in the order of their paths.
+func (d *WorldDockable) GeneratingNodes() []spec.Path {
+	var all []spec.Path
+	for path, node := range d.nodes {
+		if node.generator.current != nil {
+			all = append(all, path)
+		}
+	}
+	slices.Sort(all)
+	return all
+}
+
 // AtOnce is how many maps the open worlds generate at once between them.
 var AtOnce = &atOnce
+
+// Need returns how much memory the map of one of the world's nodes is taken to need, in bytes.
+func (d *WorldDockable) Need(path spec.Path) int64 {
+	return d.need(path)
+}
 
 // CoarseMaps returns the regions that the world has a coarse map of, in the order of their paths.
 func (d *WorldDockable) CoarseMaps() []spec.Path {

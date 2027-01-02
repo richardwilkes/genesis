@@ -53,7 +53,7 @@ checklist, and [backlog.md](backlog.md) holds ideas that are not yet scheduled.
 | [38](phase-38-between.md)   | Two levels of detail between a continent's map and a region's   | done        |
 | [39](phase-39-room.md)      | A world that is opened again generates nothing over again       | done        |
 | [40](phase-40-timings.md)   | Timings of generation and of drawing from one command           | done        |
-| [41](phase-41-together.md)  | The maps of several regions generated at once                   | in progress |
+| [41](phase-41-together.md)  | The maps of several regions generated at once                   | done        |
 | [42](phase-42-refining.md)  | A mesh refined from its parent's in less time                   | not started |
 | [43](phase-43-draining.md)  | The water of a region's map worked out in less time             | not started |
 | [44](phase-44-routing.md)   | Roads and highways laid in less time                            | not started |

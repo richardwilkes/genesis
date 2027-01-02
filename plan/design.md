@@ -550,27 +550,35 @@ One workspace window, as in `../gcs/ux/workspace.go`: a navigator, a document do
   taken as it is, with no generation started for it. What is being generated when the change is made goes on if the
   change does not bear on it, with its progress shown as it was, and undoing or redoing the last change shows the maps
   there were at once. The maps of the continents and the regions that the change bears on stay, and are generated again
-  where they are once the world's own is there, one at a time: first those that a view in front calls for, then the
-  others that it keeps. The atlas thus keeps what each was made from, and a region that is renamed does not have its
-  continent generated from nothing. The map of a region waits for that of its continent.
+  where they are once the world's own is there, as many at once as below: first those that a view in front calls for,
+  then the others that it keeps. The atlas thus keeps what each was made from, and a region that is renamed does not
+  have its continent generated from nothing. The map of a region waits for that of its continent.
 - A view draws finer maps as it is zoomed in, in place of the world's coarser one. `render.Calls` says which it calls
   for: the map of each continent that the view shows any of, going by the caps of its mainland and its islands, and the
   map of each region that it shows any of once the cells of that continent's map are 3 points apart at the middle of the
   view. That is in points, so a window calls for the same maps on any display. The world's document asks for those maps
-  for a view whose tab is in front, one at a time, the continents first and of each kind the nearest to the middle of
-  the view first, or reads them from the cache. `render.Keeps` says which the view keeps: every continent's, and a
-  region's until those cells are half as far apart or the region is half of the view's width out of view, so that a view
-  moved a little way and back has no map made again. The row under the map says while any is on its way, with a bar and
-  no button to cancel.
-- A view draws the maps of continents by the overviews of their regions. Once the maps that it calls for are there, the
-  world's document has the overview of every region of each continent in view cut, one at a time and the nearest to the
-  middle of the view first, or read from the cache. A region's map is generated for that and let go again, so an
-  overview is cut only while there is room for that map under the limit below, and nothing is let go to make the room. A
-  region shifts once as its overview arrives, and the row under the map says how many are to come, with a bar and no
-  button. For "demo" that is three and a half minutes the first time a world is opened and a tenth of a second from the
-  cache after that. A picture that lacks an overview which has come since is shown until the next is drawn, so the map
-  goes on being drawn while they arrive. A city that is selected is ringed where its overview has it. A change to the
-  spec lets go the overviews that it bears on, which are cut again.
+  for a view whose tab is in front, the continents first and of each kind the nearest to the middle of the view first,
+  or reads them from the cache. `render.Keeps` says which the view keeps: every continent's, and a region's until those
+  cells are half as far apart or the region is half of the view's width out of view, so that a view moved a little way
+  and back has no map made again. The row under the map says while any is on its way, with a bar and no button to
+  cancel.
+- The open worlds generate as many maps at once between them as half of the machine's cores, counting the world's own
+  and those that overviews are cut from. The maps of regions do not depend on one another, but the stages that share
+  their own work out among the cores wait for one another past that: with 8 at once on 16 cores the 189 regions of
+  "demo" take 34.5 s where one at a time takes 201 s, and with 16 at once 29.0 s for twice the memory. The places go
+  first to the maps that the views in front call for, in the order above, and what is left to the overviews, so no
+  overview is begun while such a map waits for a place. A map that a view no longer keeps is let go while it is on its
+  way as once it is there, which stops it.
+- A view draws the maps of continents by the overviews of their regions. The world's document has the overview of every
+  region of each continent in view cut, the nearest to the middle of the view first, or read from the cache, several at
+  once in the places that the maps which the views call for leave. A region's map is generated for that and let go
+  again, so an overview is cut only while there is room for that map under the limit below, and nothing is let go to
+  make the room. One that is being cut is finished, unless no view in front shows its continent any longer, when it is
+  stopped. A region shifts once as its overview arrives, and the row under the map says how many are to come, with a bar
+  and no button. For "demo" that is 36 s the first time a world is opened, on 16 cores, where one at a time took three
+  and a half minutes, and a tenth of a second from the cache after that. A picture that lacks an overview which has come
+  since is shown until the next is drawn, so the map goes on being drawn while they arrive. A city that is selected is
+  ringed where its overview has it. A change to the spec lets go the overviews that it bears on, which are cut again.
 - Between a continent's map and a region's, a view draws a region from a coarse map of it. The world's document reads
   those that `render.CoarseCalls` gives for a view in front from its atlas or from the cache, off the UI thread and
   about 100 ms of them at a time, the nearest to the middle of the view first, and the view shows each batch as it
@@ -589,10 +597,13 @@ One workspace window, as in `../gcs/ux/workspace.go`: a navigator, a document do
   calls for goes first, and is generated again when that view is next in front. A map that a view calls for is asked for
   only if there is room for what the map above it says it will take, 216 bytes for each cell that it will have, which
   the maps that are kept and no longer called for give up first. Where there is no room, the rest of the view stays as
-  the coarser map has it. The coarse maps count toward the limit, and one is read only if there is room for 160 bytes
-  for each of its cells. Of what a view in front calls for, the maps of regions are let go before the coarse maps,
-  which take far less and leave the view with each region finer than its continent's map has it, and a continent's map
-  after both.
+  the coarser map has it. A map that is on its way counts for half as much again, which is what the largest region of
+  "demo" holds at its peak against what its finished map takes, and so does the map that an overview is cut from. Those
+  are the first to go over the limit, which stops the cutting, and no overview is begun while a map that a view calls
+  for waits for the room that those which are being cut take. The coarse maps count toward the limit, and one is read
+  only if there is room for 160 bytes for each of its cells. Of what a view in front calls for, the maps of regions are
+  let go before the coarse maps, which take far less and leave the view with each region finer than its continent's map
+  has it, and a continent's map after both.
 
 ## Reuse
 

@@ -1,6 +1,6 @@
 # Phase 41: the maps of several regions generated at once
 
-Status: in progress
+Status: done
 
 Goal: the pass that cuts the overviews of a world, and a view that calls for the maps of several regions, use the
 cores that the machine has.
@@ -33,7 +33,7 @@ rules that it goes by.
 - [x] The pass timed at each number, and the peak of memory at each.
 - [x] If it is a clear win: the world's document cuts several overviews at once, within the limit on memory.
 - [x] If it is a clear win: the maps that a view calls for, likewise.
-- [ ] Tests for what is done, and `plan/design.md`: "App".
+- [x] Tests for what is done, and `plan/design.md`: "App".
 
 ## Done when
 
@@ -98,6 +98,14 @@ Decided with Rich on 2027-01-01, with these figures:
 - The row under the map says what it did: how far along the maps that the view calls for are between them, or how many
   overviews are left.
 
+In the app on 2027-01-01, "demo" opened with nothing in the cache, timed by a throwaway headless test from when the
+world's own map was there until the view drew by all 189 overviews:
+
+| At once | Both continents | All the overviews | Most memory |
+| ------- | --------------- | ----------------- | ----------- |
+| 1       | 5.00 s          | 213 s             | 4.36 GB     |
+| 8       | 3.06 s          | 36.0 s            | 10.20 GB    |
+
 ## Notes and deviations
 
 - The command gained a part, "pass", and an option, `-together`, since the pass of phase 40 was the sum of
@@ -115,6 +123,8 @@ Decided with Rich on 2027-01-01, with these figures:
   not count.
 - An overview that is cut from a map which a view has asked for takes no place of its own, since one map is generated
   for the two.
-- Tests that leave room for exactly the maps that there are had to change. `showContinents` has one map generated at a
-  time until the continents are there, so that no overview is cut beside them, the test of the overviews runs with one
-  place, and the test that generates a world again leaves room for a map that is on its way.
+- The tests of `ux` have one map generated at a time unless a test has it otherwise, as they have no finer maps
+  shown until a test asks. Under the race detector the overviews of several regions at once come faster than a
+  picture is drawn, so a session with all of them on their way never goes quiet, and two tests failed
+  `./build.sh -a` for it as the first two commits of the app's change left them. The test that generates a world
+  again leaves room for a map that is on its way.

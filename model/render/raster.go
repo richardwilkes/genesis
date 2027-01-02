@@ -54,7 +54,9 @@ func Raster(s *Scene, look style.Style, view *View) *image.RGBA {
 		jobs[i] = func() shader { return shade(one, s.fars[i]) }
 	}
 	shades := apart(jobs)()
-	rows := func(find *finder, start, end int) {
+	// one is a sample for the rows to use, which is kept from one pixel to the next: a shader is handed it by its
+	// address, so one made for each pixel would be made on the heap.
+	rows := func(find *finder, one *sample, start, end int) {
 		for py := start; py < end; py++ {
 			// Every row starts its search afresh, so that no pixel depends on how the rows were shared out.
 			find.reset()
@@ -64,8 +66,8 @@ func Raster(s *Scene, look style.Style, view *View) *image.RGBA {
 				if !ok {
 					continue
 				}
-				if one, at, found := find.sample(p); found {
-					img.SetRGBA(px, py, shades[at](&one))
+				if at, found := find.sample(p, one); found {
+					img.SetRGBA(px, py, shades[at](one))
 				}
 			}
 		}
@@ -77,12 +79,13 @@ func Raster(s *Scene, look style.Style, view *View) *image.RGBA {
 	for range min(runtime.GOMAXPROCS(0), (view.Height+rowBand-1)/rowBand) {
 		wg.Go(func() {
 			find := newFinder(s)
+			var one sample
 			for {
 				start := int(next.Add(rowBand)) - rowBand
 				if start >= view.Height {
 					return
 				}
-				rows(find, start, min(start+rowBand, view.Height))
+				rows(find, &one, start, min(start+rowBand, view.Height))
 			}
 		})
 	}
@@ -214,15 +217,15 @@ func (f *finder) reset() {
 	}
 }
 
-// sample returns the point p as a sample of the map that it is drawn from, and that map's place among the finder's.
-// ok is false if none holds it within a whole cell.
-func (f *finder) sample(p sphere.Vec3) (s sample, at int, ok bool) {
+// sample makes s the point p as a sample of the map that it is drawn from, and returns that map's place among the
+// finder's. ok is false if none holds it within a whole cell, and s is then left as it was.
+func (f *finder) sample(p sphere.Vec3, s *sample) (at int, ok bool) {
 	if at, ok = f.locate(p); ok {
 		s.m = f.maps[at]
 		s.cells = f.cells
 		s.weights = f.weights
 	}
-	return s, at, ok
+	return at, ok
 }
 
 // locate finds p in the map that it is drawn from, and returns that map's place among the finder's. Where it was found

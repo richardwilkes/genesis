@@ -62,7 +62,7 @@ The lines:
 - [x] The time of the parts of the land and of each overlay, for the views of the ladder.
 - [x] What could be done, and what it would save.
 - [x] The colors of the biomes taken from a table, and the sea's color worked out once for a pixel.
-- [ ] One sample kept by each goroutine of the base layer, and not one made for every pixel.
+- [x] One sample kept by each goroutine of the base layer, and not one made for every pixel.
 - [ ] A pixel that is well inside the triangle of the one before it placed without a search.
 - [ ] The outline of a line that is wider than a pixel worked out with the line, beside the base layer.
 - [ ] A globe drawn with all of its pixels while it is turned: `turningPixels` and what `shown` does with it in
@@ -225,6 +225,9 @@ given two images to draw one over the other, and with the two put together into 
 The color of a biome comes from a table that has the three shares of each, a place for every value that a byte can
 hold, and the color of the open sea at a pixel is worked out once and not once for each of the pixel's cells that
 is open sea.
+
+Each goroutine of the base layer has one sample, which the search fills in for a pixel and the shader reads. One
+was made on the heap for every pixel, since it was handed to a shader that the compiler cannot see into.
 
 ## Notes and deviations
 

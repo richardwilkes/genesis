@@ -12,7 +12,10 @@ package gen
 import (
 	"cmp"
 	"math"
+	"runtime"
 	"slices"
+	"sync"
+	"sync/atomic"
 
 	"github.com/richardwilkes/genesis/model/enums/biome"
 	"github.com/richardwilkes/genesis/model/enums/road"
@@ -48,6 +51,13 @@ const (
 	// roadWater is how many times as much a kilometer costs across water as over level ground, for a stretch of a
 	// highway that has no way around.
 	roadWater = 20.0
+	// roadBands is how many bands the queue of a search has to what the step from one cell to the next costs at the
+	// least where there is no road.
+	roadBands = 16
+	// roadGap is how much further apart than they reach the rooms of two roads must be for the roads to be sought at the
+	// same time, as a multiple of what Spacing returns for the mesh. It is further than any two neighboring cells are
+	// apart, which is at most 1.1 times that.
+	roadGap = 2.0
 	// What two places have to do with each other is the product of their populations over the kilometers of road
 	// between them. The roadBusyShare of a region's ways that carry the most of that are roads rather than tracks, if
 	// they carry at least roadBusy of it, and the roadTrunkShare that carry the most are highways, if they carry at
@@ -128,7 +138,7 @@ func roads(ctx *StageCtx) error {
 	if count < 2 && len(ctx.Parent.Roads) == 0 {
 		return nil
 	}
-	router := newRoadRouter(m, ctx.Seed)
+	router := newRoadRouter(m, roadGoing(m, ctx.Seed))
 	holdHighways(ctx, router)
 	if err := ctx.Canceled(); err != nil {
 		return err
@@ -150,23 +160,25 @@ func roads(ctx *StageCtx) error {
 		people[i] = places[i].Population
 	}
 	links := roadLinks(m.Mesh, at, people)
+	wanted := make([]int32, 0, len(links))
 	for i, one := range links {
 		if !joined[pair{a: int32(one.a), b: int32(one.b)}] {
-			if cells, length := router.route(at[one.a], at[one.b]); cells != nil {
-				m.Roads = append(m.Roads, Road{
-					Cells:  cells,
-					From:   int32(one.a),
-					To:     int32(one.b),
-					Length: length,
-					Parent: None,
-				})
-			}
+			wanted = append(wanted, int32(i))
 		}
-		if i%16 == 0 {
-			if err := ctx.Canceled(); err != nil {
-				return err
-			}
-			ctx.Progress(0.2 + 0.7*float64(i)/float64(len(links)))
+	}
+	found, err := router.join(ctx, at, links, wanted, func(share float64) { ctx.Progress(0.2 + 0.7*share) })
+	if err != nil {
+		return err
+	}
+	for _, i := range wanted {
+		if found[i].cells != nil {
+			m.Roads = append(m.Roads, Road{
+				Cells:  found[i].cells,
+				From:   int32(links[i].a),
+				To:     int32(links[i].b),
+				Length: found[i].length,
+				Parent: None,
+			})
 		}
 	}
 
@@ -279,45 +291,210 @@ func roadGoing(m *Map, from seed.Seed) []float64 {
 	return going
 }
 
-// newRoadRouter returns a router for the roads of a map, with the going that the seed gives it.
-func newRoadRouter(m *Map, from seed.Seed) *roadRouter {
-	count := len(m.Mesh.Pos)
+// newRoadRouter returns a router for the roads of a map, with the going that roadGoing returns for it.
+func newRoadRouter(m *Map, going []float64) *roadRouter {
 	router := &roadRouter{
-		m:     m,
-		going: roadGoing(m, from),
-		cost:  make([]float64, count),
-		from:  make([]int32, count),
-		worn:  make([]bool, count),
+		m:      m,
+		cells:  make([]roadCell, len(m.Mesh.Pos)),
+		perKey: roadBands / (sphere.Spacing(m.Mesh.Level) * kmPerRadian),
 	}
-	for i := range router.cost {
-		router.cost[i] = math.Inf(1)
-	}
+	parallel(len(router.cells), func(start, end int) {
+		for i := start; i < end; i++ {
+			kind := m.Biome[i]
+			router.cells[i] = roadCell{
+				pos:    m.Mesh.Pos[i],
+				height: m.Elevation[i],
+				going:  going[i],
+				cost:   math.Inf(1),
+				wet:    m.Elevation[i] < 0 || m.Lake[i] != None,
+				mire:   kind == biome.Wetland || kind == biome.Ice,
+				river:  m.Flow[i] >= roadStream,
+			}
+		}
+	})
 	return router
+}
+
+// roadCell is what a router keeps of a cell, all in one place, so that a search reads one stretch of memory for each
+// cell that it comes to.
+type roadCell struct {
+	pos sphere.Vec3
+	// height is how high the cell is, and going what roadGoing returns for it.
+	height float64
+	going  float64
+	// cost is the cost of the cheapest way found to the cell, which is infinite between searches, left how far it is
+	// from the cell to where the search is making for, and from the cell before it on that way.
+	cost float64
+	left float64
+	from int32
+	// wet is whether the cell is under water, mire whether it is wetland or ice, river whether it has a river to
+	// cross, and worn whether a road already runs through it.
+	wet   bool
+	mire  bool
+	river bool
+	worn  bool
 }
 
 // roadRouter finds the ways that roads take from one cell to another.
 type roadRouter struct {
-	m *Map
-	// going holds what roadGoing returns for the map.
-	going []float64
-	// cost holds the cost of the cheapest way found to each cell, which is infinite between searches, and from the
-	// cell before it on that way.
-	cost    []float64
-	from    []int32
+	m     *Map
+	cells []roadCell
+	// own is what the searches that the router makes one at a time keep.
+	own roadSearch
+	// perKey is how many bands the queue of a search has to one of cost.
+	perKey float64
+}
+
+// roadSearch is what one search for a way keeps while it runs, which the next can use again. Searches that run at the
+// same time each have their own.
+type roadSearch struct {
 	touched []int32
-	// worn holds whether a road already runs through each cell.
-	worn  []bool
-	queue cellQueue
+	queue   bandQueue
+}
+
+// roadWay is the way that a road takes, which has no cells if there is none for it.
+type roadWay struct {
+	cells  []int32
+	length float64
+}
+
+// join returns the way of the road between the two places of each link that is wanted, at the link's index. wanted
+// holds the indexes of those links, in order, and at the cell of each place. Each road goes by the roads of the links
+// before it, as if they were laid one at a time. But a search keeps to the cells through which a road of the length
+// allowed could run, and so has nothing to do with a road that can come nowhere near them. A road is therefore sought
+// as soon as each one before it that could is laid, at the same time as others. tell is told what share of the roads
+// have been sought.
+func (r *roadRouter) join(ctx *StageCtx, at []int32, links []roadLink, wanted []int32, tell func(share float64),
+) ([]roadWay, error) {
+	ways := make([]roadWay, len(links))
+	seek := func(s *roadSearch, link int32) {
+		ways[link].cells, ways[link].length = r.seek(s, at[links[link].a], at[links[link].b])
+	}
+	noted := func(done int) error {
+		if done%16 != 0 {
+			return nil
+		}
+		tell(float64(done) / float64(len(wanted)))
+		return ctx.Canceled()
+	}
+	workers := min(runtime.GOMAXPROCS(0), len(wanted))
+	if workers <= 1 {
+		for i, link := range wanted {
+			seek(&r.own, link)
+			if err := noted(i); err != nil {
+				return nil, err
+			}
+		}
+		return ways, nil
+	}
+
+	pos := r.m.Mesh.Pos
+	rooms := make([]roadRoom, len(wanted))
+	for i, link := range wanted {
+		rooms[i] = roomFor(pos[at[links[link].a]], pos[at[links[link].b]])
+	}
+	// waiting holds how many of the roads that each road must follow have yet to be laid, and follow the roads that
+	// must follow each, both by their place among those wanted.
+	gap := roadGap * sphere.Spacing(r.m.Mesh.Level)
+	waiting := make([]int32, len(wanted))
+	follow := make([][]int32, len(wanted))
+	for later := range rooms {
+		for earlier := range later {
+			if rooms[earlier].reaches(rooms[later], gap) {
+				waiting[later]++
+				follow[earlier] = append(follow[earlier], int32(later))
+			}
+		}
+	}
+
+	// Each of the goroutines seeks the roads that it is sent and says when each is laid. Only this goroutine decides
+	// what is sent, and it has room for all of them, so none of the sends waits.
+	ready := make(chan int32, len(wanted))
+	laid := make(chan int32, len(wanted))
+	var stopped atomic.Bool
+	var seeking sync.WaitGroup
+	for range workers {
+		seeking.Go(func() {
+			var own roadSearch
+			for i := range ready {
+				if !stopped.Load() {
+					seek(&own, wanted[i])
+				}
+				laid <- i
+			}
+		})
+	}
+	sent := 0
+	for i := range wanted {
+		if waiting[i] == 0 {
+			ready <- int32(i)
+			sent++
+		}
+	}
+	var err error
+	for done := 0; done < sent; done++ {
+		i := <-laid
+		if err != nil {
+			continue
+		}
+		if err = noted(done); err != nil {
+			// The roads that are being sought are waited for, and no more are sent.
+			stopped.Store(true)
+			continue
+		}
+		for _, next := range follow[i] {
+			waiting[next]--
+			if waiting[next] == 0 {
+				ready <- next
+				sent++
+			}
+		}
+	}
+	close(ready)
+	seeking.Wait()
+	if err != nil {
+		return nil, err
+	}
+	return ways, nil
+}
+
+// roadRoom is a ball that holds every cell through which a road between two places could run.
+type roadRoom struct {
+	middle sphere.Vec3
+	// reach is how far from the middle the ball reaches, straight through the unit sphere.
+	reach float64
+}
+
+// roomFor returns the room of a road between two points. A cell that a road of the length allowed may run through is
+// no further from the two of them together than that length, and so no further from the point halfway between them
+// than half of it.
+func roomFor(a, b sphere.Vec3) roadRoom {
+	return roadRoom{middle: a.Add(b).Scale(0.5), reach: roadMost(a, b) / kmPerRadian / 2}
+}
+
+// reaches reports whether a cell of this room may be in the other room or beside a cell of it, given a gap that is
+// further than any two neighboring cells are apart.
+func (r roadRoom) reaches(other roadRoom, gap float64) bool {
+	return r.middle.Sub(other.middle).Length() <= r.reach+other.reach+gap
+}
+
+// roadMost returns how long a road between two points may be, in kilometers.
+func roadMost(a, b sphere.Vec3) float64 {
+	return roadStray*(a.AngleTo(b)*kmPerRadian) + roadMargin
 }
 
 // route returns the cells of the cheapest way for a road from cell a to cell b and its length in kilometers. If that is
 // far longer than the straight line between them, it returns a dearer way that is not, or nil if there is none.
 func (r *roadRouter) route(a, b int32) (cells []int32, length float64) {
-	straight := r.m.Mesh.Pos[a].AngleTo(r.m.Mesh.Pos[b]) * kmPerRadian
-	most := roadStray*straight + roadMargin
+	return r.seek(&r.own, a, b)
+}
+
+// seek returns what route does, for a search that may run at the same time as others.
+func (r *roadRouter) seek(s *roadSearch, a, b int32) (cells []int32, length float64) {
+	most := roadMost(r.cells[a].pos, r.cells[b].pos)
 	// The last of these finds the shortest way there is.
 	for _, haste := range []float64{0, 0.5, 0.75, 0.9, 1} {
-		cells, length = r.search(a, b, most, haste, nil, false)
+		cells, length = r.search(s, a, b, most, haste, nil, false)
 		if cells == nil {
 			return nil, 0
 		}
@@ -332,7 +509,7 @@ func (r *roadRouter) route(a, b int32) (cells []int32, length float64) {
 // along returns the cells of the cheapest way for a road from cell a to cell b that enters only cells that within
 // reports as open to it, and its length in kilometers, or nil if there is none.
 func (r *roadRouter) along(a, b int32, within func(cell int32) bool) (cells []int32, length float64) {
-	cells, length = r.search(a, b, math.Inf(1), 0, within, false)
+	cells, length = r.search(&r.own, a, b, math.Inf(1), 0, within, false)
 	r.wear(cells)
 	return cells, length
 }
@@ -340,7 +517,7 @@ func (r *roadRouter) along(a, b int32, within func(cell int32) bool) (cells []in
 // across returns what along does for a way that may cross the sea and the lakes, which cost it so much that it
 // crosses as little of them as it can.
 func (r *roadRouter) across(a, b int32, within func(cell int32) bool) (cells []int32, length float64) {
-	cells, length = r.search(a, b, math.Inf(1), 0, within, true)
+	cells, length = r.search(&r.own, a, b, math.Inf(1), 0, within, true)
 	r.wear(cells)
 	return cells, length
 }
@@ -348,91 +525,105 @@ func (r *roadRouter) across(a, b int32, within func(cell int32) bool) (cells []i
 // wear records that a road runs through the cells.
 func (r *roadRouter) wear(cells []int32) {
 	for _, cell := range cells {
-		r.worn[cell] = true
+		r.cells[cell].worn = true
 	}
 }
 
 // search returns the cells of the best way from cell a to cell b and its length in kilometers, or nil if there is none
 // that keeps to the cells through which a way of at most the given length could run. haste says what the best way is,
 // from 0 for the cheapest to 1 for the shortest. Where within is not nil, the way enters only the cells that it
-// reports as open. It crosses water only if afloat is set.
-func (r *roadRouter) search(a, b int32, most, haste float64, within func(cell int32) bool, afloat bool,
+// reports as open. It crosses water only if afloat is set. Of what the router holds, it writes only to those cells and
+// reads only them and the cells beside them.
+func (r *roadRouter) search(s *roadSearch, a, b int32, most, haste float64, within func(cell int32) bool, afloat bool,
 ) (cells []int32, length float64) {
-	m := r.m
-	mesh := m.Mesh
-	goal := mesh.Pos[b]
+	mesh := r.m.Mesh
+	all := r.cells
+	start, goal := all[a].pos, all[b].pos
 	// How far apart two points are is taken straight through the planet while searching, which is much quicker to
 	// work out than the way over its surface, never longer, and as good as the same from one cell to the next.
 	apart := func(p, q sphere.Vec3) float64 { return p.Sub(q).Length() * kmPerRadian }
-	straight := apart(mesh.Pos[a], goal)
 	// The least that a kilometer can cost, which is along a road where the going is as easy as it gets.
 	least := (1-haste)*roadWorn + haste
-	r.cost[a] = 0
-	r.touched = append(r.touched[:0], a)
-	r.queue.items = r.queue.items[:0]
-	r.queue.push(least*straight, a, 0)
-	for r.queue.len() > 0 {
-		item := r.queue.pop()
+	all[a].cost = 0
+	all[a].left = apart(start, goal)
+	s.touched = append(s.touched[:0], a)
+	s.queue.restart(least*all[a].left, r.perKey)
+	s.queue.push(least*all[a].left, a, 0)
+	for s.queue.len() > 0 {
+		item := s.queue.pop()
 		if item.cell == b {
 			break
 		}
-		// An entry that a cheaper way to its cell has overtaken is of no use. What is left to go is worked out just
-		// as it was when the entry was made, so that the two agree to the last bit.
-		here := mesh.Pos[item.cell]
-		so := r.cost[item.cell]
-		if left := apart(here, goal); item.key > so+least*left {
+		// An entry that a cheaper way to its cell has overtaken is of no use.
+		at := &all[item.cell]
+		so := at.cost
+		if item.key > so+least*at.left {
 			continue
 		}
-		for _, next := range mesh.Neighbors(item.cell) {
-			wet := m.Elevation[next] < 0 || m.Lake[next] != None
-			if (wet && !afloat) || (within != nil && !within(next)) {
+		// What it costs to reach each neighbor this way is worked out for all of them before any is compared with what
+		// it costs already, so that working out the one does not wait to hear how the comparison before it went.
+		around := mesh.Neighbors(item.cell)
+		var costs [6]float64
+		for k, next := range around {
+			to := &all[next]
+			if to.wet && !afloat {
+				costs[k] = math.Inf(1)
 				continue
 			}
-			p := mesh.Pos[next]
-			left := apart(p, goal)
-			if apart(mesh.Pos[a], p)+left > most {
-				continue
-			}
-			km := apart(here, p)
+			km := apart(at.pos, to.pos)
 			var step float64
-			if wet {
+			if to.wet {
 				step = km * roadWater
 			} else {
 				// A way that comes off the water climbs from its surface.
-				slope := math.Abs(m.Elevation[next]-max(m.Elevation[item.cell], 0)) / km / roadSteep
+				slope := math.Abs(to.height-max(at.height, 0)) / km / roadSteep
 				step = km * (1 + slope*slope)
-				if kind := m.Biome[next]; kind == biome.Wetland || kind == biome.Ice {
+				if to.mire {
 					step *= roadMire
 				}
-				if flow := m.Flow[next]; flow >= roadStream {
-					step += roadFord + roadBridge*math.Log(flow/roadStream)
+				if to.river {
+					step += roadFord + roadBridge*math.Log(r.m.Flow[next]/roadStream)
 				}
-				step *= r.going[next]
+				step *= to.going
 			}
-			if r.worn[next] && r.worn[item.cell] {
+			if to.worn && at.worn {
 				step *= roadWorn
 			}
-			step = (1-haste)*step + haste*km
-			if cost := so + step; cost < r.cost[next] {
-				if math.IsInf(r.cost[next], 1) {
-					r.touched = append(r.touched, next)
-				}
-				r.cost[next] = cost
-				r.from[next] = item.cell
-				r.queue.push(cost+least*left, next, 0)
+			costs[k] = so + ((1-haste)*step + haste*km)
+		}
+		for k, next := range around {
+			to := &all[next]
+			cost := costs[k]
+			if !(cost < to.cost) {
+				continue
 			}
+			// Whether a way may enter the cell at all is only worked out for a cell that one would, and once.
+			if math.IsInf(to.cost, 1) {
+				if within != nil && !within(next) {
+					continue
+				}
+				left := apart(to.pos, goal)
+				if apart(start, to.pos)+left > most {
+					continue
+				}
+				to.left = left
+				s.touched = append(s.touched, next)
+			}
+			to.cost = cost
+			to.from = item.cell
+			s.queue.push(cost+least*to.left, next, 0)
 		}
 	}
-	if !math.IsInf(r.cost[b], 1) {
-		for cell := b; cell != a; cell = r.from[cell] {
+	if !math.IsInf(all[b].cost, 1) {
+		for cell := b; cell != a; cell = all[cell].from {
 			cells = append(cells, cell)
-			length += mesh.Pos[cell].AngleTo(mesh.Pos[r.from[cell]]) * kmPerRadian
+			length += mesh.Pos[cell].AngleTo(mesh.Pos[all[cell].from]) * kmPerRadian
 		}
 		cells = append(cells, a)
 		slices.Reverse(cells)
 	}
-	for _, cell := range r.touched {
-		r.cost[cell] = math.Inf(1)
+	for _, cell := range s.touched {
+		all[cell].cost = math.Inf(1)
 	}
 	return cells, length
 }

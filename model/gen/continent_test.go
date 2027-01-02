@@ -1419,7 +1419,7 @@ func TestHighwaysCrossWater(t *testing.T) {
 		Cities:  make([]City, 2),
 		Roads:   []Road{{Cells: []int32{from, to}, From: 0, To: 1, Kind: road.Highway, Parent: None}},
 	}
-	m, router := levelLand(world.Refine([]int32{from, to}, 1, 3))
+	m := levelLand(world.Refine([]int32{from, to}, 1, 3))
 	m.Path = "c1/r1"
 	mesh := m.Mesh
 	// A channel cuts the land in two halfway between the cells. It is one or two cells wide, but for three or four
@@ -1439,7 +1439,7 @@ func TestHighwaysCrossWater(t *testing.T) {
 			m.Elevation[i] = -100
 		}
 	}
-	holdHighways(&StageCtx{Context: t.Context(), Map: m, Parent: continent}, router)
+	holdHighways(&StageCtx{Context: t.Context(), Map: m, Parent: continent}, levelRouter(m))
 	if len(m.Roads) != 1 {
 		t.Fatalf("the map has %d stretches of the highway", len(m.Roads))
 	}
@@ -1455,9 +1455,8 @@ func TestHighwaysCrossWater(t *testing.T) {
 	c.True(wet == 1 || wet == 2, "the stretch has %d cells under water", wet)
 }
 
-// levelLand returns a map of the mesh that is level grassland all over, and a router for the roads across it, to
-// which the going is the same everywhere.
-func levelLand(mesh *sphere.Mesh) (*Map, *roadRouter) {
+// levelLand returns a map of the mesh that is level grassland all over.
+func levelLand(mesh *sphere.Mesh) *Map {
 	count := len(mesh.Pos)
 	m := &Map{
 		Mesh:      mesh,
@@ -1466,30 +1465,27 @@ func levelLand(mesh *sphere.Mesh) (*Map, *roadRouter) {
 		Lake:      make([]int32, count),
 		Biome:     make([]biome.Biome, count),
 	}
-	router := &roadRouter{
-		m:     m,
-		going: slices.Repeat([]float64{1}, count),
-		cost:  make([]float64, count),
-		from:  make([]int32, count),
-		worn:  make([]bool, count),
-	}
 	for i := range count {
 		m.Lake[i] = None
 		m.Biome[i] = biome.Grassland
-		router.cost[i] = math.Inf(1)
 	}
-	return m, router
+	return m
+}
+
+// levelRouter returns a router for the roads across a map as it stands, with no roads yet, to which the going is the
+// same everywhere.
+func levelRouter(m *Map) *roadRouter {
+	return newRoadRouter(m, slices.Repeat([]float64{1}, len(m.Mesh.Pos)))
 }
 
 // TestRoadsGoAround checks that a road goes around a hill that stands in its way rather than over it.
 func TestRoadsGoAround(t *testing.T) {
 	c := check.New(t)
-	m, router := levelLand(sphere.NewIcosphere(5))
+	m := levelLand(sphere.NewIcosphere(5))
 	route := func() []int32 {
-		clear(router.worn)
 		// The road runs from one cell to another eight steps away.
 		const from = 100
-		cells, _ := router.route(from, int32(slices.Index(rings(m.Mesh, []int32{from}, 8), 8)))
+		cells, _ := levelRouter(m).route(from, int32(slices.Index(rings(m.Mesh, []int32{from}, 8), 8)))
 		return cells
 	}
 	flat := route()
@@ -1509,7 +1505,8 @@ func TestRoadsGoAround(t *testing.T) {
 // built the shorter way instead.
 func TestRoadsKeepToLimit(t *testing.T) {
 	c := check.New(t)
-	m, router := levelLand(sphere.NewIcosphere(5))
+	m := levelLand(sphere.NewIcosphere(5))
+	router := levelRouter(m)
 	mesh := m.Mesh
 	const from = 100
 	to := int32(slices.Index(rings(mesh, []int32{from}, 8), 8))
@@ -1538,7 +1535,8 @@ func TestRoadsWander(t *testing.T) {
 	c := check.New(t)
 	// The plain is as finely divided as a region is, and the road runs for 95 cells along a line of its mesh.
 	world := sphere.NewIcosphere(5)
-	m, router := levelLand(world.Refine([]int32{100}, 1, 7))
+	m := levelLand(world.Refine([]int32{100}, 1, 7))
+	router := levelRouter(m)
 	mesh := m.Mesh
 	from := mesh.Carried(100)
 	before, to := from, mesh.Neighbors(from)[0]
@@ -1568,12 +1566,75 @@ func TestRoadsWander(t *testing.T) {
 	c.True(longest > 0.99*apart && length < 1.01*apart, "where the going is the same everywhere, the road is %v km long",
 		length)
 
-	clear(router.worn)
-	router.going = roadGoing(m, seed.New("wander"))
+	router = newRoadRouter(m, roadGoing(m, seed.New("wander")))
 	longest, length = straight()
 	c.True(longest < apart/2, "the road runs straight for %v of the %v km between its ends", longest, apart)
 	limit := roadStray*apart + roadMargin
 	c.True(length <= limit, "the road is %v km long, where %v is allowed", length, limit)
+}
+
+// TestRoadRooms checks that the rooms of two roads reach each other whenever a cell that the search for the one may
+// change is one that the search for the other may change or read, which is what keeps the two from being sought at the
+// same time.
+func TestRoadRooms(t *testing.T) {
+	mesh := sphere.NewIcosphere(5)
+	gap := roadGap * sphere.Spacing(mesh.Level)
+	// The roads run for ten steps along one line of the mesh, each starting a step further along it than the last.
+	const length = 10
+	line := []int32{100, mesh.Neighbors(100)[0]}
+	for len(line) < 4*length {
+		last := len(line) - 1
+		around := mesh.Neighbors(line[last])
+		line = append(line, around[(slices.Index(around, line[last-1])+3)%len(around)])
+	}
+	// changes returns whether a search for a road between two cells may change each cell, which it may if a road of
+	// the length allowed could run through the cell.
+	changes := func(a, b int32) []bool {
+		most := roadMost(mesh.Pos[a], mesh.Pos[b]) / kmPerRadian
+		may := make([]bool, len(mesh.Pos))
+		for i, p := range mesh.Pos {
+			may[i] = p.Sub(mesh.Pos[a]).Length()+p.Sub(mesh.Pos[b]).Length() <= most
+		}
+		return may
+	}
+	first := changes(line[0], line[length])
+	room := roomFor(mesh.Pos[line[0]], mesh.Pos[line[length]])
+	together, apart := 0, 0
+	for start := range len(line) - length {
+		a, b := line[start], line[start+length]
+		second := changes(a, b)
+		// A search reads the cells beside those that it may change.
+		meet := false
+		for i := range mesh.Pos {
+			if !first[i] {
+				continue
+			}
+			meet = meet || second[i]
+			for _, beside := range mesh.Neighbors(int32(i)) {
+				meet = meet || second[beside]
+			}
+		}
+		reaches := room.reaches(roomFor(mesh.Pos[a], mesh.Pos[b]), gap)
+		if meet && !reaches {
+			t.Errorf("the room of a road %d steps along does not reach one that its search has cells in common with", start)
+		}
+		if reaches {
+			together++
+		} else {
+			apart++
+		}
+	}
+	if together == 0 || apart == 0 {
+		t.Errorf("%d rooms reach the first and %d do not", together, apart)
+	}
+	// Two roads whose searches may each change one cell alone have to do with each other if those cells are neighbors.
+	for i, p := range mesh.Pos {
+		for _, beside := range mesh.Neighbors(int32(i)) {
+			if q := mesh.Pos[beside]; !roomFor(p, p).reaches(roomFor(q, q), gap) {
+				t.Fatalf("the rooms of roads from cells %d and %d, which are neighbors, do not reach each other", i, beside)
+			}
+		}
+	}
 }
 
 func TestRegionNames(t *testing.T) {

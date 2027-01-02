@@ -12,11 +12,14 @@ rules that it goes by.
 - The world's map takes 0.56 s, which is what is waited for first when a world is opened and after every change to
   its parameters. Precipitation, elevation and tectonics are seven tenths of it, and partition and temperature keep
   one core busy or little more.
-- Of a continent's stages, regions takes a quarter, 1.17 s for the four of "demo", on 1.3 cores.
+- Of a continent's stages, regions took a quarter, 1.17 s for the four of "demo", on 1.3 cores. Since
+  [phase 44](phase-44-routing.md) it is the largest part of them: 1.16 s of 2.5 s.
 - Of a region's, settlements took 10 s of the 202 s, the climate 7 s and the names 3 s, and the refine stage took
   12 s beyond its mesh. Since [phase 43](phase-43-draining.md), which has the noise take half the time and shares
-  the lineage of a mesh among the cores, they take 4.8 s, 4.6 s and 0.7 s of 117 s, and the refine stage 9.1 s
-  with its mesh, which is 2.2 s of that.
+  the lineage of a mesh among the cores, and [phase 44](phase-44-routing.md), they take 4.7 s, 4.4 s and 0.7 s of
+  80 s, and the refine stage 8.7 s with its mesh, which is 2.2 s of that.
+- The going of a region's roads is worked out for every dry cell of its map, 22 s of work for the 189 on one core,
+  though a search comes to half of them. [Phase 44](phase-44-routing.md) has what was tried.
 - Nothing has yet measured what the collector costs generation, which allocates every layer of every map afresh.
 
 ## What to explore

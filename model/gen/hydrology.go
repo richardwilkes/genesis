@@ -353,7 +353,7 @@ func holdsWater(m *Map, level, bed []float64, cell int32) bool {
 // gathers in the lowest part of the basin and spreads until it loses as much as arrives. The rest of the basin stays
 // dry and drains to that lake, by the ways down that gather picks if it is not nil.
 func settleBasin(m *Map, cells []int32, bed []float64, arriving float64, runoff, loss, drained, level []float64,
-	reached []bool, open func(from, to int32) bool, leastRiver float64, gather *gatherer, queue *floodQueue,
+	reached []bool, open func(from, to int32) bool, leastRiver float64, gather *gatherer, queue *bandQueue,
 ) {
 	// Let water rise from the lowest point of the basin to find the order in which the cells would be covered.
 	lowest := cells[0]
@@ -422,7 +422,7 @@ func settleBasin(m *Map, cells []int32, bed []float64, arriving float64, runoff,
 // From a cell that beyond, which may be nil, holds others for, the water reaches those as well, as if they were its
 // neighbors.
 func flood(mesh *sphere.Mesh, height []float64, sources []int32, reached []bool, level []float64, toward []int32,
-	open func(from, to int32) bool, beyond map[int32][]int32, queue *floodQueue,
+	open func(from, to int32) bool, beyond map[int32][]int32, queue *bandQueue,
 ) []int32 {
 	var order []int32
 	reach := func(cell, from int32, key float64) {

@@ -36,23 +36,26 @@ func highways(ctx *StageCtx) error {
 		return err
 	}
 	ctx.Progress(0.2)
-	router := newRoadRouter(m, ctx.Seed)
+	wanted := make([]int32, len(links))
+	for i := range wanted {
+		wanted[i] = int32(i)
+	}
+	found, err := newRoadRouter(m, roadGoing(m, ctx.Seed)).join(ctx, at, links, wanted, func(share float64) {
+		ctx.Progress(0.2 + 0.8*share)
+	})
+	if err != nil {
+		return err
+	}
 	for i, one := range links {
-		if cells, length := router.route(at[one.a], at[one.b]); cells != nil {
+		if found[i].cells != nil {
 			m.Roads = append(m.Roads, Road{
-				Cells:  cells,
+				Cells:  found[i].cells,
 				From:   int32(one.a),
 				To:     int32(one.b),
-				Length: length,
+				Length: found[i].length,
 				Kind:   road.Highway,
 				Parent: None,
 			})
-		}
-		if i%16 == 0 {
-			if err := ctx.Canceled(); err != nil {
-				return err
-			}
-			ctx.Progress(0.2 + 0.8*float64(i)/float64(len(links)))
 		}
 	}
 	return nil

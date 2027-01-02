@@ -100,40 +100,57 @@ func (q *cellQueue) heapify() {
 	}
 }
 
-// floodBands is how many bands a floodQueue sorts its cells into.
-const floodBands = 1 << 16
+// bandLimit is the most bands that a bandQueue sorts its cells into.
+const bandLimit = 1 << 16
 
-// floodQueue is a cellQueue for a flood, which is never given a key lower than that of the cell it last gave up while
-// it holds any. It gives up the same cells in the same order as a cellQueue would, and sooner: the keys, which are
-// heights, are sorted into bands, and only the cells of the lowest band that has any are kept in order. The rest wait
-// in their own bands until the flood rises to them.
-type floodQueue struct {
-	// near holds the cells of the band that the flood has risen to, and far those of each band above it.
+// bandQueue is a cellQueue for keys that mostly rise, as those of a flood or of a search for a way do. It gives up the
+// same cells in the same order as a cellQueue would, and sooner when it holds many: the keys are sorted into bands, and
+// only the cells of the lowest band that has any are kept in order. The rest wait in their own bands until the queue
+// comes to them.
+type bandQueue struct {
+	// near holds the cells of the band that the queue has come to, and far those of each band above it.
 	near cellQueue
 	far  [][]queuedCell
 	// spare holds the slices of the bands that have been emptied, for the bands yet to be filled.
 	spare [][]queuedCell
-	// perMeter is how many bands there are to a meter of height, at is the band that near holds, and count is how
-	// many cells the queue holds.
-	perMeter float64
-	at       int
-	count    int
+	// base is the key that the first band starts at, and perKey how many bands there are to one of key. at is the band
+	// that near holds, top the highest band that has been given a cell, and count how many cells the queue holds.
+	base   float64
+	perKey float64
+	at     int
+	top    int
+	count  int
 }
 
-// newFloodQueue returns a queue for floods of land that is no higher than highest, in meters. A key may still be any
-// height.
-func newFloodQueue(highest float64) *floodQueue {
-	return &floodQueue{far: make([][]queuedCell, floodBands), perMeter: floodBands / max(highest, 1), at: -1}
+// newFloodQueue returns a queue for floods of land that is no higher than highest, in meters.
+func newFloodQueue(highest float64) *bandQueue {
+	q := &bandQueue{far: make([][]queuedCell, bandLimit)}
+	q.restart(0, bandLimit/max(highest, 1))
+	return q
 }
 
-func (q *floodQueue) len() int {
+// restart empties the queue, and has it sort the keys it is given next into bands from base up, with perKey bands to
+// one of key. A key may still be anything: one below base goes into the first band, and one past the last band into
+// the last.
+func (q *bandQueue) restart(base, perKey float64) {
+	q.near.items = q.near.items[:0]
+	for band := q.at + 1; band <= q.top; band++ {
+		if q.far[band] != nil {
+			q.spare = append(q.spare, q.far[band][:0])
+			q.far[band] = nil
+		}
+	}
+	q.base, q.perKey, q.at, q.top, q.count = base, perKey, -1, -1, 0
+}
+
+func (q *bandQueue) len() int {
 	return q.count
 }
 
-func (q *floodQueue) push(key float64, cell, tag int32) {
+func (q *bandQueue) push(key float64, cell, tag int32) {
 	band := 0
-	if scaled := key * q.perMeter; scaled >= floodBands-1 {
-		band = floodBands - 1
+	if scaled := (key - q.base) * q.perKey; scaled >= bandLimit-1 {
+		band = bandLimit - 1
 	} else if scaled > 0 {
 		band = int(scaled)
 	}
@@ -142,6 +159,9 @@ func (q *floodQueue) push(key float64, cell, tag int32) {
 		q.near.push(key, cell, tag)
 		return
 	}
+	if band >= len(q.far) {
+		q.far = append(q.far, make([][]queuedCell, band+1-len(q.far))...)
+	}
 	if q.far[band] == nil {
 		if last := len(q.spare) - 1; last >= 0 {
 			q.far[band] = q.spare[last]
@@ -149,9 +169,10 @@ func (q *floodQueue) push(key float64, cell, tag int32) {
 		}
 	}
 	q.far[band] = append(q.far[band], queuedCell{key: key, cell: cell, tag: tag})
+	q.top = max(q.top, band)
 }
 
-func (q *floodQueue) pop() queuedCell {
+func (q *bandQueue) pop() queuedCell {
 	if q.near.len() == 0 {
 		if q.near.items != nil {
 			q.spare = append(q.spare, q.near.items)

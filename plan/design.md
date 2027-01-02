@@ -9,7 +9,7 @@ The layout mirrors GCS: `early`, `model/...`, `ux`, `runmode` and `cmd/...` at t
 ```
 main.go                 entry: early.Configure, run-mode dispatch, unison.Start (pattern: ../gcs/main.go)
 early/                  app identity (pattern: ../gcs/early)
-runmode/                Mode + Factories registry (pattern: ../gcs/runmode)
+runmode/                Mode + Factories registry, and what the run modes share (pattern: ../gcs/runmode)
 cmd/enumgen/            generates *_gen.go enums from a table (pattern: ../gcs/cmd/enumgen)
 cmd/genpkg/             draws the icons and writes packaging.yml (pattern: ../gcs/cmd/genpkg)
 cmd/pack/               packages the application with unison's packager (pattern: ../gcs/cmd/pack)
@@ -23,6 +23,7 @@ model/spec              Spec file: seed + overrides, defaults, validation
 model/gen               stage pipeline + stages (one file per stage), Map data, Atlas (node tree + cache), disk Cache
 model/naming            seeded phonotactic name generator
 model/render            projections, styles, software rasterizer, vector overlays; registers the -render run mode
+model/timing            registers the -timing run mode, which times generation, the cache and drawing
 model/settings          app preferences
 model/memory            how much memory the machine has
 ux/                     workspace, navigator, document dock, map dockable, inspector, menus, actions, file types
@@ -34,7 +35,8 @@ plan/                   this plan
 AGENTS.md               formatting, comment, source and build conventions (pattern: ../gcs/AGENTS.md)
 ```
 
-Only `model/render` and `model/settings` import unison; `seed`, `noise`, `sphere`, `spec`, `gen` and `naming` do not.
+Only `model/render` and `model/settings` import unison; `seed`, `noise`, `sphere`, `spec`, `gen`, `naming` and
+`timing` do not.
 `cmd/genpkg` and `cmd/pack` use unison's packager and nothing else of it.
 Enums with stored keys and display names (level, biome, style, boundary kind, settlement type, system of units) are
 generated.
@@ -442,6 +444,44 @@ Either way, what is drawn depends on neither the cache nor the memory that the m
 coarse map that it draws from at once, which for a picture of all of "demo" is none at 2,048 pixels, 2 GB at 4,096 and
 8 GB at 8,192.
 
+`model/timing` registers a second run mode, which measures what the performance phases go by. It shares `-seed`
+with `-render` through `runmode.SeedFlag`, since a flag can be registered only once:
+
+```
+genesis -timing all|generation|cache|drawing[,...] [-seed text | file.genesis] [-regions n]
+        [-rows file] [-against file] [-keep dir] [-pictures dir]
+```
+
+- Generation: the map of the world three times, for the quickest of them, then that of each continent and of each
+  region, one at a time on an atlas with no cache. A stage is timed from the progress that the atlas reports, by the
+  clock and by the processor time of the whole program, and the second over the first is how many cores the stage
+  keeps busy. From the map of each region the overview and the coarse maps are then cut and written as the app's
+  pass over a world leaves them, and the map is let go. `-regions` takes that many regions, spread evenly over all
+  that the world has.
+- Cache: the maps of the world, of the continents and of ten of the regions are written too, and a second atlas,
+  which has the cache, reads all of it back as the app does. The report has what each kind takes in memory and on
+  disk, by the cell, and to write and to read, then what each field of a region's map takes, and what the mesh of a
+  region takes to read by itself and to refine again from the continent's.
+- Drawing: the world as a flat map and as a globe, the largest continent, and ten views about that continent's
+  largest city, from 12 km to a point down to 0.3, each a picture of 2,200 by 1,400 pixels at two to a point in the
+  Biome style. The scene of each is what the app's is once all that the view calls for has arrived: the maps that
+  `Calls` gives, a coarse map for each of `CoarseCalls` whose region has no map, and the overviews of
+  `OverviewCalls`, which the second atlas reads from the cache or generates. The report has the first picture of
+  the scene, the best of seven after it with the five overlays, the best of seven of the land alone, and what each
+  overlay adds to that by itself.
+- `-rows` writes every figure to a file, a row to each with tabs between its part, subject, measure, value and
+  unit, and with them a digest of each map and of the pixels of each picture. `-against` takes such a file from an
+  earlier run and adds each figure as it was, as it is and by how much it changed, and which maps and pictures
+  differ. `-pictures` writes the pictures as PNG files.
+- What the cache and the drawing parts use is kept in a temporary directory, which is deleted, or in the one that
+  `-keep` names, which is left for the next run. Its cache is one from `gen.OpenSharedCache`, whose files any build
+  reads that holds a map in the same form, so a run that only draws takes seconds once the directory is full. It
+  has to be deleted by hand when a change alters what is generated.
+
+`model/gen` has what this needs of it and nothing else uses: `Map.Digest`, `Map.Parts`, `Map.Refined`,
+`Overview.Size`, and `Atlas.Keep` and `Atlas.KeepCuts`, which write to a cache at once what an atlas that has one
+writes in its own time.
+
 ## App
 
 One workspace window, as in `../gcs/ux/workspace.go`: a navigator, a document dock and an inspector, side by side.
@@ -601,7 +641,11 @@ Each test pins a stated guarantee:
   there, on the mesh of its level, one read from the cache is the one that was cut, cutting an overview leaves the
   coarse maps in the cache, and a revised atlas keeps a coarse map that the change does not bear on; a cache is not
   given the map of a region that is generated only to be cut from, is given one that is asked for meanwhile, and
-  deletes what another program kept and then the maps of regions before the rest.
+  deletes what another program kept and then the maps of regions before the rest; what `Keep` and `KeepCuts` write
+  is read in place of being generated; the parts of a map take all of its memory.
+- `timing`: the report of a small world has a row for each stage of each level, for each kind of thing that the cache
+  keeps and for each view; a second run has the maps and the pictures of the first; a map whose digest is another is
+  named.
 - `render`: projection forward then inverse returns the input; a view of the flat map shows each point of the sphere
   once, the right way round, wherever it may be moved and however far it is from the equirectangular to Lambert's, is
   the one or the other to the pixel at either end, and does not jump as it is zoomed; north at the middle of a globe
@@ -634,5 +678,5 @@ needs the real UI, and never call `t.Parallel`.
 4. `./genesis`: generate, pan and zoom, switch styles, check the hover readout, edit the seed and parameters, save and
    reopen a `.genesis` file, export an image, open a region from the navigator, and hold two views of a world side by
    side.
-5. Timing: world generation at level 7 takes about two seconds.
+5. Timing: `./genesis -timing all -seed demo` gives the times that `plan/phase-40-timings.md` records.
 6. `git status` is clean at the end of each phase.

@@ -1,6 +1,6 @@
 # Phase 40: timings of generation and of drawing from one command
 
-Status: in progress
+Status: done
 
 Goal: one command gives the times and the sizes that the performance phases go by, so that each of them can say what
 it found and what it saved without first writing a test of its own.
@@ -83,7 +83,7 @@ genesis -timing all|generation|cache|drawing[,...] [-seed text | file.genesis] [
 - [x] The cache and the sizes.
 - [x] Drawing: the ladder of views.
 - [x] The figures below measured again with it, and what differs accounted for.
-- [ ] `plan/design.md`: "Command line".
+- [x] `plan/design.md`: "Command line".
 
 ## Done when
 

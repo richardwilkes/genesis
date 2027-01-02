@@ -11,7 +11,7 @@ package sphere
 
 import (
 	"math"
-	"slices"
+	"math/bits"
 )
 
 // NoVertex is the index that stands for no vertex.
@@ -85,11 +85,7 @@ func NewIcosphere(level int) *Mesh {
 			[3]int32{11, 6 + next, 6 + i},
 		)
 	}
-	m.ends = []int32{12}
-	for range level {
-		m.subdivide()
-	}
-	m.finish()
+	m.divide(level)
 	return m
 }
 
@@ -126,39 +122,12 @@ func (m *Mesh) Added(level int) (start, end int32) {
 	}
 }
 
-// subdivide splits every triangle into four, adding a vertex at the middle of each edge.
-func (m *Mesh) subdivide() {
-	middles := make(map[uint64]int32, len(m.Tris)*3/2)
-	middle := func(a, b int32) int32 {
-		if m.IDs[a] > m.IDs[b] {
-			a, b = b, a
-		}
-		key := uint64(uint32(a))<<32 | uint64(uint32(b))
-		if i, ok := middles[key]; ok {
-			return i
-		}
-		i := int32(len(m.Pos))
-		m.IDs = append(m.IDs, childID(m.IDs[a], m.IDs[b]))
-		m.Pos = append(m.Pos, m.Pos[a].Add(m.Pos[b]).Normalize())
-		m.Edge = append(m.Edge, [2]int32{a, b})
-		middles[key] = i
-		return i
-	}
-	tris := make([][3]int32, 0, len(m.Tris)*4)
-	for _, tri := range m.Tris {
-		ab := middle(tri[0], tri[1])
-		bc := middle(tri[1], tri[2])
-		ca := middle(tri[2], tri[0])
-		tris = append(tris,
-			[3]int32{tri[0], ab, ca},
-			[3]int32{tri[1], bc, ab},
-			[3]int32{tri[2], ca, bc},
-			[3]int32{ab, bc, ca},
-		)
-	}
-	m.Tris = tris
-	m.Level++
-	m.ends = append(m.ends, int32(len(m.Pos)))
+// ordered returns two vertices with the one that has the lower ID first. It does so without a branch, which would be
+// guessed wrong half the time, since an ID is as good as random.
+func (m *Mesh) ordered(a, b int32) (low, high int32) {
+	_, swap := bits.Sub64(m.IDs[b], m.IDs[a], 0)
+	flip := (a ^ b) & -int32(swap)
+	return a ^ flip, b ^ flip
 }
 
 // childID returns the ID of the vertex midway between the vertices with the given IDs, of which low is the lower.
@@ -175,85 +144,12 @@ func mix(z uint64) uint64 {
 	return z ^ z>>31
 }
 
-// turn is one step around a vertex: from one of its neighbors to the next one counter-clockwise, across a triangle.
-type turn struct {
-	from int32
-	to   int32
-	tri  int32
-}
-
-// finish derives the neighbors, areas and completeness of the cells from the triangles.
-func (m *Mesh) finish() {
-	count := len(m.Pos)
-	turns := make([][6]turn, count)
-	turnCount := make([]uint8, count)
-	triArea := make([]float64, len(m.Tris))
-	for i, tri := range m.Tris {
-		triArea[i] = m.triangleArea(tri)
-		for corner, v := range tri {
-			turns[v][turnCount[v]] = turn{from: tri[(corner+1)%3], to: tri[(corner+2)%3], tri: int32(i)}
-			turnCount[v]++
-		}
-	}
-	m.Area = make([]float64, count)
-	m.neighbors = make([][6]int32, count)
-	m.degree = make([]uint8, count)
-	m.complete = make([]bool, count)
-	for v := range count {
-		mine := turns[v][:turnCount[v]]
-		// The triangles around a whole cell form a ring, which is walked from the neighbor with the lowest ID.
-		// Otherwise they form one or more fans, each walked from the neighbor that no turn leads to.
-		var starts [6]int32
-		startCount := 0
-		for _, one := range mine {
-			if !slices.ContainsFunc(mine, func(other turn) bool { return other.to == one.from }) {
-				starts[startCount] = one.from
-				startCount++
-			}
-		}
-		if startCount == 0 && len(mine) != 0 {
-			m.complete[v] = true
-			starts[0] = mine[0].from
-			for _, one := range mine[1:] {
-				if m.IDs[one.from] < m.IDs[starts[0]] {
-					starts[0] = one.from
-				}
-			}
-			startCount = 1
-		}
-		var area float64
-		for _, at := range starts[:startCount] {
-			for range len(mine) + 1 {
-				m.neighbors[v][m.degree[v]] = at
-				m.degree[v]++
-				i := slices.IndexFunc(mine, func(other turn) bool { return other.from == at })
-				if i < 0 {
-					break
-				}
-				area += triArea[mine[i].tri] / 3
-				at = mine[i].to
-				if at == starts[0] {
-					break
-				}
-			}
-		}
-		m.Area[v] = area
-	}
-}
-
 // triangleArea returns the area of a triangle on the unit sphere. The corners are taken in ID order so that the result
 // is the same in every mesh.
 func (m *Mesh) triangleArea(tri [3]int32) float64 {
-	a, b, c := tri[0], tri[1], tri[2]
-	if m.IDs[a] > m.IDs[b] {
-		a, b = b, a
-	}
-	if m.IDs[b] > m.IDs[c] {
-		b, c = c, b
-	}
-	if m.IDs[a] > m.IDs[b] {
-		a, b = b, a
-	}
+	a, b := m.ordered(tri[0], tri[1])
+	b, c := m.ordered(b, tri[2])
+	a, b = m.ordered(a, b)
 	pa, pb, pc := m.Pos[a], m.Pos[b], m.Pos[c]
 	return 2 * math.Atan2(math.Abs(pa.Dot(pb.Cross(pc))), 1+pa.Dot(pb)+pb.Dot(pc)+pc.Dot(pa))
 }

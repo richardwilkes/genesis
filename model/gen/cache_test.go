@@ -138,7 +138,7 @@ func TestCache(t *testing.T) {
 	same(want, got)
 	// The lists of cells of the lakes and rivers that a later tier names are held again, which is little.
 	for _, path := range w.paths[:3] {
-		c.True(float64(kept.Size(path)) <= 1.01*float64(plain.Size(path)),
+		c.True(float64(kept.Size(path)) <= 1.03*float64(plain.Size(path)),
 			"the map of %q takes %d bytes from the cache and %d generated", path, kept.Size(path), plain.Size(path))
 	}
 

@@ -9,6 +9,8 @@
 
 package sphere
 
+import "math/bits"
+
 // Refine returns the part of the mesh around the given cells, subdivided the given number of further levels. The part
 // taken is every triangle that touches one of the cells or a cell within halo steps of one. The cells and their halo
 // are therefore whole in the result, as is everything inside them, while the cells just beyond the halo form an
@@ -17,11 +19,11 @@ package sphere
 // The result starts with the vertices carried over from this mesh, in the order they have here, which Source maps
 // back to it. Every vertex has the ID and position it would have in a whole sphere of the same level.
 func (m *Mesh) Refine(cells []int32, halo, levels int) *Mesh {
-	selected := make([]bool, len(m.Pos))
+	selected := newMarks(len(m.Pos))
 	frontier := make([]int32, 0, len(cells))
 	for _, cell := range cells {
-		if !selected[cell] {
-			selected[cell] = true
+		if !selected.has(cell) {
+			selected.add(cell)
 			frontier = append(frontier, cell)
 		}
 	}
@@ -29,8 +31,8 @@ func (m *Mesh) Refine(cells []int32, halo, levels int) *Mesh {
 		var next []int32
 		for _, cell := range frontier {
 			for _, neighbor := range m.Neighbors(cell) {
-				if !selected[neighbor] {
-					selected[neighbor] = true
+				if !selected.has(neighbor) {
+					selected.add(neighbor)
 					next = append(next, neighbor)
 				}
 			}
@@ -38,36 +40,67 @@ func (m *Mesh) Refine(cells []int32, halo, levels int) *Mesh {
 		frontier = next
 	}
 
-	keep := make([]bool, len(m.Pos))
-	var tris [][3]int32
-	for _, tri := range m.Tris {
-		if selected[tri[0]] || selected[tri[1]] || selected[tri[2]] {
-			keep[tri[0]] = true
-			keep[tri[1]] = true
-			keep[tri[2]] = true
-			tris = append(tris, tri)
+	tris := gather(len(m.Tris), func(from, to int) [][3]int32 {
+		var found [][3]int32
+		for _, tri := range m.Tris[from:to] {
+			if selected.has(tri[0]) || selected.has(tri[1]) || selected.has(tri[2]) {
+				found = append(found, tri)
+			}
+		}
+		return found
+	})
+	keep := newMarks(len(m.Pos))
+	for _, tri := range tris {
+		keep.add(tri[0])
+		keep.add(tri[1])
+		keep.add(tri[2])
+	}
+	// earlier holds how many of the vertices that are kept come before those of each word of the marks, which with
+	// the word gives the index that a vertex has among them.
+	earlier := make([]int32, len(keep))
+	count := 0
+	for i, word := range keep {
+		earlier[i] = int32(count)
+		count += bits.OnesCount64(word)
+	}
+	p := &Mesh{
+		IDs:       make([]uint64, 0, count),
+		Pos:       make([]Vec3, 0, count),
+		Edge:      make([][2]int32, 0, count),
+		Tris:      tris,
+		Source:    make([]int32, 0, count),
+		Level:     m.Level,
+		baseLevel: m.Level,
+	}
+	for i, word := range keep {
+		for ; word != 0; word &= word - 1 {
+			source := int32(i<<6 | bits.TrailingZeros64(word))
+			p.Source = append(p.Source, source)
+			p.IDs = append(p.IDs, m.IDs[source])
+			p.Pos = append(p.Pos, m.Pos[source])
+			p.Edge = append(p.Edge, [2]int32{NoVertex, NoVertex})
 		}
 	}
-	p := &Mesh{Level: m.Level, baseLevel: m.Level}
-	index := make([]int32, len(m.Pos))
-	for i, kept := range keep {
-		if !kept {
-			continue
+	for i := range tris {
+		for k, v := range tris[i] {
+			tris[i][k] = earlier[v>>6] + int32(bits.OnesCount64(keep[v>>6]&(1<<(v&63)-1)))
 		}
-		index[i] = int32(len(p.Source))
-		p.Source = append(p.Source, int32(i))
-		p.IDs = append(p.IDs, m.IDs[i])
-		p.Pos = append(p.Pos, m.Pos[i])
-		p.Edge = append(p.Edge, [2]int32{NoVertex, NoVertex})
 	}
-	for i, tri := range tris {
-		tris[i] = [3]int32{index[tri[0]], index[tri[1]], index[tri[2]]}
-	}
-	p.Tris = tris
-	p.ends = []int32{int32(len(p.Pos))}
-	for range levels {
-		p.subdivide()
-	}
-	p.finish()
+	p.divide(levels)
 	return p
+}
+
+// marks is a set of the indexes of a mesh's vertices.
+type marks []uint64
+
+func newMarks(count int) marks {
+	return make(marks, (count+63)/64)
+}
+
+func (s marks) has(i int32) bool {
+	return s[i>>6]>>(i&63)&1 != 0
+}
+
+func (s marks) add(i int32) {
+	s[i>>6] |= 1 << (i & 63)
 }

@@ -10,6 +10,9 @@
 package sphere_test
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"runtime"
 	"slices"
 	"testing"
 
@@ -92,6 +95,65 @@ func TestRefine(t *testing.T) {
 	}
 	finer := patch.Refine(inner, 0, 1)
 	c.True(requireMatchesWhole(t, finer, sphere.NewIcosphere(5)) >= len(inner))
+}
+
+// pinned holds, for each processor architecture, the digest of each mesh that TestSubdivisionIsPinned makes. The
+// architectures may differ in the last bit of an area, such as where one of them fuses a multiply into an add.
+var pinned = map[string]map[string]string{
+	"arm64": {
+		"icosahedron":                    "55ac4ce87d3ad64d",
+		"whole sphere":                   "191660cba93bf178",
+		"patch, not divided":             "0376bad6b1bee06c",
+		"patch, one level":               "778e1dc26290c121",
+		"patch, three levels":            "ba203ff1f8d6c63c",
+		"cell in two parts, not divided": "861e892caa5fac6d",
+		"cell in two parts, two levels":  "086456e1726e4c20",
+	},
+}
+
+// TestSubdivisionIsPinned fails when a mesh comes out other than it did: a vertex or a triangle at another index, a
+// cell's neighbors from another start, or its area summed in another order. All that is generated goes by those, so
+// if the change is meant, record the new digests here and treat it as a change to what is generated.
+func TestSubdivisionIsPinned(t *testing.T) {
+	c := check.New(t)
+	whole := sphere.NewIcosphere(6)
+	center := sphere.FromLatLon(50, -20)
+	var patch []int32
+	for i, pos := range whole.Pos {
+		if pos.AngleTo(center) < 0.3 {
+			patch = append(patch, int32(i))
+		}
+	}
+	// Two cells on either side of a third, which is then on the rim with a part of its cell on each side.
+	around := whole.Neighbors(2000)
+	pair := []int32{around[0], around[3]}
+	for _, one := range []struct {
+		mesh func() *sphere.Mesh
+		name string
+	}{
+		{name: "icosahedron", mesh: func() *sphere.Mesh { return sphere.NewIcosphere(0) }},
+		{name: "whole sphere", mesh: func() *sphere.Mesh { return sphere.NewIcosphere(6) }},
+		{name: "patch, not divided", mesh: func() *sphere.Mesh { return whole.Refine(patch, 1, 0) }},
+		{name: "patch, one level", mesh: func() *sphere.Mesh { return whole.Refine(patch, 1, 1) }},
+		{name: "patch, three levels", mesh: func() *sphere.Mesh { return whole.Refine(patch, 1, 3) }},
+		{name: "cell in two parts, not divided", mesh: func() *sphere.Mesh { return whole.Refine(pair, 0, 0) }},
+		{name: "cell in two parts, two levels", mesh: func() *sphere.Mesh { return whole.Refine(pair, 0, 2) }},
+	} {
+		digest := func() string {
+			hash := sha256.New()
+			c.NoError(one.mesh().Save(hash))
+			return hex.EncodeToString(hash.Sum(nil)[:8])
+		}
+		got := digest()
+		if want, ok := pinned[runtime.GOARCH]; ok {
+			c.Equal(want[one.name], got, one.name)
+		}
+		// How the work is shared out between goroutines makes no difference.
+		previous := runtime.GOMAXPROCS(1)
+		alone := digest()
+		runtime.GOMAXPROCS(previous)
+		c.Equal(got, alone, one.name)
+	}
 }
 
 func TestLineage(t *testing.T) {

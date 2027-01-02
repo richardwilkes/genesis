@@ -33,7 +33,7 @@ rules that it goes by.
 ## Tasks
 
 - [x] The time of each part of `Refine`, for the regions of "demo".
-- [ ] What is a clear win, done, with the mesh of every continent and region of "demo" shown to be the same.
+- [x] What is a clear win, done, with the mesh of every continent and region of "demo" shown to be the same.
 - [ ] The figures of [phase 40](phase-40-timings.md) for the mesh, measured again.
 - [ ] `plan/design.md`: "Sphere mesh and refinement".
 
@@ -81,7 +81,78 @@ three times from some 20,000 cells of a continent's 1.26 M. `Refine` ran on one 
 - The areas are what is left that one core cannot do sooner: some 18 ms of the 62, of which 7 are the arctangent.
   They are the same areas only if they are worked out in the same way.
 
+## What was done
+
+- `subdivide` goes by how the triangles meet, which is worked out once for the triangles that a mesh starts with and
+  follows for each level from the one before. A vertex is added by the earlier of the two triangles of its edge,
+  which is the order that the hash map gave.
+- `finish` derives the cells from the triangles as they were before the last level, as above, and a cell on the rim
+  from the sides that have no triangle beyond them.
+- Nothing branches on an ID.
+- The triangles of the part are picked out abreast, and the vertices that are kept are held as bits, a word to 64.
+- The new vertices, the triangles, the areas and the cells of each level are shared among the cores. A mesh is the
+  same however they are shared, which the test pins.
+- A mesh has no more room than it fills. One that is refined had 5 bytes a cell to spare.
+
+The same test then had `Refine` as it was and as it is make each mesh, which were the same in every part to the
+last bit: the 4 continents, the 189 regions at each of one, two and three levels, and the whole sphere at levels 0
+to 7. On all 16 cores:
+
+| Mesh                            | Cells, mean | Was, mean | Is, mean | Was, largest | Is, largest |
+| ------------------------------- | ----------- | --------- | -------- | ------------ | ----------- |
+| A continent's                   | 1.26 M      | 170 ms    | 11.8 ms  | 272 ms       | 18.1 ms     |
+| A region's coarse, of level 11  | 80,561      | 12.0 ms   | 2.30 ms  | 26.7 ms      | 4.99 ms     |
+| A region's coarse, of level 12  | 320,596     | 40.3 ms   | 4.04 ms  | 107 ms       | 9.25 ms     |
+| A region's                      | 1.28 M      | 172 ms    | 11.7 ms  | 500 ms       | 31.0 ms     |
+
+Where the time of a region's mesh goes, which is 2.2 s for all 189, from a run in which the mean was 11.6 ms:
+
+| Part of `Refine` as it is                           | Mean    |
+| --------------------------------------------------- | ------- |
+| The cells and their halo                            | 0.13 ms |
+| The part of the continent's mesh                    | 0.83 ms |
+| How its triangles meet                              | 0.82 ms |
+| The vertices of the three levels                    | 1.39 ms |
+| Their triangles, and how those meet                 | 1.04 ms |
+| The areas of the triangles                          | 2.55 ms |
+| The slices of the cells, and the cells walked       | 2.98 ms |
+| The cells of the vertices that the last level added | 1.72 ms |
+| The cells on the rim                                | 0.13 ms |
+
+A patch of 1.27 M cells, divided three times from a sphere of level 9, by the number of cores. As it was, it took
+173 ms on any number.
+
+| Cores | 1       | 2       | 4       | 8       | 16      |
+| ----- | ------- | ------- | ------- | ------- | ------- |
+| Time  | 63.0 ms | 34.4 ms | 20.2 ms | 12.6 ms | 11.1 ms |
+
+## What was looked at and left
+
+- Every level at once, on a lattice. A level at a time now takes 2.4 ms of the 11.6 for all three, and it is what
+  puts the vertices in the order that they have.
+- The neighbors and the areas had as the vertices are made. That is what is done for the vertices of the last
+  level. Those of the levels before still have their cells walked, since it is the last level that says which
+  triangles a cell has.
+- The triangles of the continent's mesh found from the cells, and not by looking at each. It needs the triangles
+  around each vertex of every mesh that is refined from, 24 bytes a cell, to save 0.8 ms.
+- The slices that are only used while a mesh is made, kept for the next. Making them costs nothing that shows.
+- The areas by another formula, which would be other areas.
+
 ## Notes and deviations
 
+- The subdivision moved to a file of its own, `model/sphere/subdivide.go`.
+- `TestSubdivisionIsPinned` holds the digest of seven meshes as `Refine` and `NewIcosphere` made them before this
+  phase, for arm64 alone, as `TestGoldenWorld` holds its own: a part of a sphere with a rim that is not divided,
+  divided once and three times, one with a cell that is in two parts on the rim, and the whole sphere. Each is made
+  again on one core. The code was broken in seven ways that leave a mesh whole but other than it was, and the test
+  failed for each: the fans of a cell in the other order, which only the cell in two parts shows, a ring from
+  another neighbor or walked the other way, an area summed backward, on the rim and off it, the vertices numbered
+  from the later triangle, and the ends of an edge not in the order of their IDs.
+- A side is held as the index of its triangle times four and its corner, in 32 bits, so a mesh has under 2^29
+  triangles, which is 268 M cells. A map of that many would take over 50 GB.
+- `TestCache` allowed a map that is read from the cache 1% more memory than the same map generated, for the lists
+  of a lake's and a river's cells that it holds twice. It now allows 3%. The map of the test's continent takes 1.9%
+  more read than generated, and it was the room that a refined mesh had to spare that hid it: as generated it took
+  4,115,110 bytes and now takes 4,032,662, against 4,109,554 read. For a region of "demo" the difference is 0.15%.
 - The time of each part of `Refine` is not a figure of the command. It was had from a copy of the old code and from
   timers in the new, neither of which was kept.

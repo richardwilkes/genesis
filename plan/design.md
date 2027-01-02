@@ -315,6 +315,7 @@ backlog.
   it took. Its queue sorts the cells by height into 65,536 bands, from the sea to the highest land of the map, and
   keeps only those of the lowest band that has any in order, by height and then by index. The order in which a flood
   takes its cells is the order in which the flows are summed, so a queue must give them up in that order exactly.
+  The search for a road takes its cells from the same kind of queue, in bands of what the way so far costs.
 - Regions: each grows from one place over the land around it until it meets its neighbors, by distances that count high
   ground, climbs, lakes and the crossing of a large river as further than they are, so that the borders settle on ridges
   and rivers. The largest is `r1`. Islands too small for a region of their own join the nearest. A region has a cap for
@@ -364,6 +365,14 @@ backlog.
   it may go further afield, and if no way over land is short enough for a road it crosses the water among those
   cells, where there is the least of it. The region's roads join the highways, two cities that a highway already
   joins get no other road, and a stretch of a highway is a highway whatever it carries.
+- The roads of a region and the highways of a continent are laid in the order of their links, and each goes by
+  those laid before it. But a search keeps to the cells through which a road of the length allowed could run, which
+  lie within a ball about the point halfway between the road's ends, and of any other cell it reads only those beside
+  them. A road therefore has nothing to do with one whose ball is further from its own than any two neighboring cells
+  are apart. Each road is sought as soon as every road before it whose ball reaches its own has been laid, at the same
+  time as others, which gives the roads that seeking and laying each in turn would. A search keeps what it reads of
+  a cell in one record, and works out what each neighbor of a cell would cost to reach before it compares any of
+  them with what that neighbor costs already.
 
 ## Rendering
 

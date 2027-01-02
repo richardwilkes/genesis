@@ -1,6 +1,6 @@
 # Phase 44: roads and highways laid in less time
 
-Status: in progress
+Status: done
 
 Goal: the roads of a region and the highways of a continent take a fraction of the time that they do, and run where
 they ran.
@@ -33,7 +33,7 @@ rules that it goes by.
 - [x] The searches of the regions and the continents of "demo" counted and timed.
 - [x] What could be done about them, and what it would save.
 - [x] What is a clear win, done, with the roads of "demo" shown to be the same.
-- [ ] `plan/design.md`: "Continent and region stages".
+- [x] `plan/design.md`: "Continent and region stages".
 
 ## Done when
 

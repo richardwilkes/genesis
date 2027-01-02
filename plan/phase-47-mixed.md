@@ -1,6 +1,6 @@
 # Phase 47: lines drawn sooner on the flat map between its projections
 
-Status: in progress
+Status: done
 
 Goal: a picture of the flat map takes no longer where the map is between the equirectangular and Lambert's than it
 does to either side.
@@ -34,7 +34,7 @@ rules that it goes by, and [phase 31](phase-31-flat.md), which made the flat map
 - [x] The steps counted, for the rivers and the roads of the two views.
 - [x] What could be done, and what it would save.
 - [x] What is a clear win, done, with the pictures of the ladder compared before and after.
-- [ ] `plan/design.md`: "Rendering".
+- [x] `plan/design.md`: "Rendering".
 
 ## Done when
 

@@ -422,11 +422,19 @@ backlog.
   view shows 60% of both or less, so that what is there has its true shape at any latitude. Between the two, the point
   shown at a position is the one in the direction of the weighted mean of the points that the two have there. That is
   direct, so the base layer costs little more than the equirectangular's. Where a point falls is found by steps: from
-  between where the two have it, from where Lambert's has it as the share falls from 1 when that fails, and for the
-  overlays from where the last point fell. The mix cannot start in a wider view, where it would fold near a pole and
-  show some of the world twice, and it uses only the part of the plane that such a view can reach. How far a view can be
-  moved grows with the share, from the edges of the equirectangular to anywhere, and stops short of the fold past a
-  pole, so that the map never jumps as it is zoomed.
+  between where the two have it, and from where Lambert's has it as the share falls from 1 when that fails. The mix
+  cannot start in a wider view, where it would fold near a pole and show some of the world twice, and it uses only the
+  part of the plane that such a view can reach. How far a view can be moved grows with the share, from the edges of the
+  equirectangular to anywhere, and stops short of the fold past a pole, so that the map never jumps as it is zoomed.
+- The overlays look for a million points in such a view, so a projection between the two has a chart for them, worked
+  out in about a millisecond when it is first asked where a point falls: where the steps put the points that Lambert's
+  has at the corners of a grid of 64 cells each way over its plane, and a little way beyond the part of the plane that
+  is used. Lambert's has a point's place directly, and a cubic each way through the sixteen corners around that gives
+  its place on the map. The chart is tried against the steps midway along each side of each cell, where such a cubic is
+  furthest out, and an overlay takes a point from it wherever that shows it to be within a hundredth of a pixel. Near
+  Lambert's that is everywhere. Near the equirectangular it is not about a pole, and there, as anywhere that the chart
+  is not good enough, a point is found by steps from where the last such point fell. A picture of such a view then
+  takes what one of the equirectangular or of Lambert's does.
 - Base layer: an own software rasterizer fills an RGBA buffer pixel by pixel. It inverts the projection, finds the mesh
   triangle that holds the point by walking from the previous pixel's cell, and colors it with continuous values
   interpolated, the coastline at the interpolated sea-level contour, and hillshade. Outside a patch it falls back to

@@ -669,13 +669,14 @@ One workspace window, as in `../gcs/ux/workspace.go`: a navigator, a document do
   for goes first, and is generated again when that view is next in front. A map that a view calls for is asked for only
   if there is room for what the map above it says it will take, 216 bytes for each cell that a continent's will have and
   148 for each of a region's, which the maps that are kept and no longer called for give up first. Where there is no
-  room, the rest of the view stays as the coarser map has it. A map that is on its way counts for half as much again,
-  which is what the largest region of "demo" holds at its peak against what its finished map takes, and so does the map
-  that an overview is cut from. Those are the first to go over the limit, which stops the cutting, and no overview is
-  begun while a map that a view calls for waits for the room that those which are being cut take. The coarse maps count
-  toward the limit, and one is read only if there is room for 160 bytes for each of its cells. Of what a view in front
-  calls for, the maps of regions are let go before the coarse maps, which take far less and leave the view with each
-  region finer than its continent's map has it, and a continent's map after both.
+  room, the rest of the view stays as the coarser map has it. A continent's map that is on its way counts for half as
+  much again, and a region's for two and a quarter times as much, which is what the largest region of "demo" holds at
+  its peak against what its finished map takes once it has given up its seasons, and so does the map that an overview is
+  cut from. Those are the first to go over the limit, which stops the cutting, and no overview is begun while a map that
+  a view calls for waits for the room that those which are being cut take. The coarse maps count toward the limit, and
+  one is read only if there is room for 160 bytes for each of its cells. Of what a view in front calls for, the maps of
+  regions are let go before the coarse maps, which take far less and leave the view with each region finer than its
+  continent's map has it, and a continent's map after both.
 
 ## Reuse
 

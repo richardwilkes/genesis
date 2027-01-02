@@ -56,7 +56,7 @@ Asked for by Rich on 2027-01-02, when the phase began:
 - [x] What is a clear win, done: the checksum of a file worked out in parts, among the cores.
 - [x] What was chosen, done: the mesh left out of every map's file and made again when it is read.
 - [x] What was chosen, done: the seasons of a region's map left in a file, for the atlas to give when asked.
-- [ ] The estimate of what a map takes, which the limit on memory goes by, brought up to date.
+- [x] The estimate of what a map takes, which the limit on memory goes by, brought up to date.
 - [ ] `plan/design.md`: "Pipeline and atlas", and "Sphere mesh and refinement" if the mesh changes.
 
 ## Done when
@@ -355,6 +355,16 @@ with the seasons that the atlas gives for it, and all 194 maps are the same to t
 | c2/r10 | 1.64 M | 384                              | 387 | 203.2          | 139.1 |
 | c1/r57 | 1.15 M | 444                              | 475 | 203.2          | 139.2 |
 
+### What the limit on memory goes by
+
+- A region's map is taken to need 148 bytes for each cell that its continent's map says it will have, where it
+  was 216: the 139.5 that it takes, and as much to spare as the 216 had over 203.5. A continent's stays at 216,
+  since its map is what it was, 215.4 bytes a cell.
+- A region that is on its way counts for two and a quarter times that, 333 bytes a cell, where it counted for half
+  as much again, 324. What it holds while it is generated has not changed, as the table above has it, so what it
+  counts for has not either. A continent that is on its way counts for half as much again, as before.
+- A coarse map is still taken to need 160 bytes a cell. It takes 127.8, which this phase did not change.
+
 ## Notes and deviations
 
 - Rich added two things to explore when he began the phase: compression, and a slice to each field. Both are under
@@ -389,3 +399,5 @@ with the seasons that the atlas gives for it, and all 194 maps are the same to t
 - The estimate of what a region's map takes went from 216 to 148 bytes a cell with this, since `TestChildSizes`
   holds the estimate to within a quarter of what a map takes. A continent's stays at 216.
 - The mark that starts a map's file went to 4, and a file of seasons starts with a mark of its own.
+- `TestMapsAreGeneratedSeveralAtOnce` holds what a region on its way counts for. With a region counted as a
+  continent is, the test fails.

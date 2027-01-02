@@ -46,7 +46,7 @@ func (d *WorldDockable) awaited(path spec.Path) bool {
 func (d *WorldDockable) holding(path spec.Path) int64 {
 	node := d.nodes[path]
 	if node.size == 0 && node.generator.current != nil {
-		return whileGenerated(d.need(path))
+		return whileGenerated(path.Level(), d.need(path))
 	}
 	return node.size
 }

@@ -176,7 +176,7 @@ func (v *worldView) ask(room func(need int64) bool, running *int) {
 		}
 		// One that an overview is being cut from is on its way, and has its room.
 		cutting := d.cuts[path] != nil
-		if !cutting && !room(whileGenerated(need)) {
+		if !cutting && !room(whileGenerated(path.Level(), need)) {
 			return
 		}
 		d.wantNode(path)
@@ -249,7 +249,7 @@ func (v *worldView) askCut(room func(need int64) bool, running *int) {
 			if need == 0 {
 				continue
 			}
-			if !room(whileGenerated(need)) {
+			if !room(whileGenerated(call.Path.Level(), need)) {
 				return
 			}
 		}
@@ -272,7 +272,7 @@ func (v *worldView) askCut(room func(need int64) bool, running *int) {
 			if need == 0 {
 				continue
 			}
-			if !room(whileGenerated(need)) {
+			if !room(whileGenerated(path.Level(), need)) {
 				return
 			}
 		}

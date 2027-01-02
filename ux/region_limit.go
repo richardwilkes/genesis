@@ -33,9 +33,13 @@ var regionLimit = max(int64(memory.Physical()/2), minRegionLimit)
 // from: as many as half of the cores, past which the stages that share their own work out wait for one another.
 var atOnce = max(runtime.GOMAXPROCS(0)/2, 1)
 
-// whileGenerated returns how much memory a map is taken to hold while it is generated, given what it is taken to need
-// once it has been: half as much again.
-func whileGenerated(need int64) int64 {
+// whileGenerated returns how much memory the map of a node of the given level is taken to hold while it is generated,
+// given what it is taken to need once it has been: half as much again for a continent's, and two and a quarter times
+// as much for a region's, which has its seasons until its land is made and not after.
+func whileGenerated(of level.Level, need int64) int64 {
+	if of == level.Region {
+		return need * 9 / 4
+	}
 	return need + need/2
 }
 
@@ -160,7 +164,7 @@ func limitRegions() bool {
 		for _, path := range slices.Sorted(maps.Keys(world.cuts)) {
 			if world.nodes[path] == nil {
 				running++
-				size := whileGenerated(world.need(path))
+				size := whileGenerated(path.Level(), world.need(path))
 				total += size
 				cuts = append(cuts, cut{world: world, one: world.cuts[path], path: path, size: size})
 			}
@@ -238,7 +242,7 @@ func limitRegions() bool {
 		}
 		for path := range one.world.cuts {
 			if path.Parent() == one.path && one.world.nodes[path] == nil {
-				total -= whileGenerated(one.world.need(path))
+				total -= whileGenerated(path.Level(), one.world.need(path))
 				running--
 			}
 		}

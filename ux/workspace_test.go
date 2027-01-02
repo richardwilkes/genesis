@@ -1404,9 +1404,12 @@ func TestMapsAreGeneratedSeveralAtOnce(t *testing.T) {
 	world := d.World()
 	view := d.MapView()
 	// onWay returns what the map of a node counts for while it is generated, which is half as much again as it is
-	// taken to need. It is for the UI thread.
+	// taken to need for a continent and two and a quarter times as much for a region. It is for the UI thread.
 	onWay := func(path spec.Path) int64 {
 		need := world.Need(path)
+		if path.Level() == level.Region {
+			return need * 9 / 4
+		}
 		return need + need/2
 	}
 	sorted := func(paths []spec.Path) []spec.Path { return slices.Sorted(slices.Values(paths)) }

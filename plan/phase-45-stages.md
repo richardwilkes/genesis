@@ -38,7 +38,7 @@ rules that it goes by.
 ## Tasks
 
 - [x] The time of each part of the stages above, and the collector's share.
-- [ ] What could be done about each, and what it would save.
+- [x] What could be done about each, and what it would save.
 - [ ] What is a clear win, done, with the maps of "demo" shown to be the same.
 - [ ] `plan/design.md`, where what was done changes it.
 
@@ -170,6 +170,32 @@ The regions stage of a continent's map, all 4, and the stages of the world's map
 - Where `parallel` is called for little work it costs nothing that shows. The least is the 4 or 6 things that
   partition and elevation share out, and the 576 steps above were the only place where what it takes to start 16
   goroutines was a large part of what they did.
+
+## What could be done about each
+
+| What could be done                                                | What it saves                                   |
+| ----------------------------------------------------------------- | ----------------------------------------------- |
+| The lineage worked out once for refine, the climate and the water | 2 of the 7: 0.9 s of 79 s, 8 s of 281 s of work |
+| The settlements work it out once                                  | Another: 0.45 s, 4 s of work                    |
+| The names ask for the lineage of a few cells alone                | Another: 0.57 s of the 0.67 s of the stage      |
+| The roads hold their highways by the settlements' lineage         | Another: 0.4 s, for 36 bytes a cell held longer |
+| The cells with a say kept for the cells that follow in a triangle | 37 ns a cell: 18 s of work, 1.6 s by the clock  |
+| A derived layer worked out only at the cells with a say           | 0.49 s of the climate's 4.35 s                  |
+| What refine keeps of the continent's cells, for those with a say  | 0.4 s of refine's 8.6 s                         |
+| The people summed and evened out over the cells about the region  | 0.6 s of the settlements' 4.6 s, 3 s of work    |
+| `parallel` hands out ranges in turn                               | A tenth of refine, climate and settlements      |
+| The same in the mesh package                                      | A fifth of the mesh and of the lineage          |
+| The searches of the world's stages from a queue in bands          | 150 ms of the world's 516 ms                    |
+| The cells sorted by the digits of their values                    | 37 ms of it                                     |
+| The seasons' moisture carried together, with no copy              | 60 to 80 ms of it                               |
+| The regions grown from a queue in bands                           | A fifth of that: 100 ms of a continent's 2.4 s  |
+| The extents of the regions worked out at once                     | 280 ms of it                                    |
+| The collector told to run less often                              | Nothing: it loses time and takes memory         |
+| The going worked out only where a road could run                  | 0.8 s of the roads' 21 s, 8 s of 65 s of work   |
+| The lineage kept from one tier to the next                        | 0.4 s of 69 s, for memory held between tiers    |
+| The people about each cell summed among the cores                 | 0.9 s, were the sums not in another order       |
+| A search of the world run beside the noise that follows it        | 18 ms of the world's 232 ms                     |
+| The largest site found as the sites about a city are marked down  | 40 ms of a continent's 1.9 s                    |
 
 ## Notes and deviations
 

@@ -448,8 +448,8 @@ coarse map that it draws from at once, which for a picture of all of "demo" is n
 with `-render` through `runmode.SeedFlag`, since a flag can be registered only once:
 
 ```
-genesis -timing all|generation|cache|drawing[,...] [-seed text | file.genesis] [-regions n]
-        [-rows file] [-against file] [-keep dir] [-pictures dir]
+genesis -timing all|generation|cache|drawing|pass[,...] [-seed text | file.genesis] [-regions n]
+        [-together n[,...]] [-rows file] [-against file] [-keep dir] [-pictures dir]
 ```
 
 - Generation: the map of the world three times, for the quickest of them, then that of each continent and of each
@@ -469,6 +469,11 @@ genesis -timing all|generation|cache|drawing[,...] [-seed text | file.genesis] [
   `OverviewCalls`, which the second atlas reads from the cache or generates. The report has the first picture of
   the scene, the best of seven after it with the five overlays, the best of seven of the land alone, and what each
   overlay adds to that by itself.
+- The pass, which "all" leaves out: the pass that the app makes over the regions of a world, on an atlas with a
+  cache of its own, which gives the overview of each region from as many goroutines as `-together` says, once for
+  each number that it lists. The report has the time of each pass, how many cores it kept busy, the most memory
+  that the program held during it, and how long each stage took by the clock, which grows as the stages wait for
+  one another.
 - `-rows` writes every figure to a file, a row to each with tabs between its part, subject, measure, value and
   unit, and with them a digest of each map and of the pixels of each picture. `-against` takes such a file from an
   earlier run and adds each figure as it was, as it is and by how much it changed, and which maps and pictures

@@ -1,6 +1,6 @@
 # Phase 41: the maps of several regions generated at once
 
-Status: not started
+Status: in progress
 
 Goal: the pass that cuts the overviews of a world, and a view that calls for the maps of several regions, use the
 cores that the machine has.
@@ -30,7 +30,7 @@ rules that it goes by.
 
 ## Tasks
 
-- [ ] The pass timed at each number, and the peak of memory at each.
+- [x] The pass timed at each number, and the peak of memory at each.
 - [ ] If it is a clear win: the world's document cuts several overviews at once, within the limit on memory.
 - [ ] If it is a clear win: the maps that a view calls for, likewise.
 - [ ] Tests for what is done, and `plan/design.md`: "App".
@@ -43,6 +43,51 @@ rules that it goes by.
   what is nearest the middle of the view is begun first, and that a view which moves on stops what it no longer
   calls for.
 
+## What was found
+
+On 2027-01-01, with `./genesis -timing pass -seed demo -together 1,2,4,8,16`. The pass part of the command is new
+with this phase. It has an atlas with a cache of its own give the overview of each region, as the app's pass does,
+from as many goroutines as it is told, and looks every 10 ms at the memory that the program holds. "Over the start"
+is over what it held with the maps of the world and of the continents, which was 1.1 GB.
+
+| At once | Time   | Times as fast | Cores | Most memory | Over the start |
+| ------- | ------ | ------------- | ----- | ----------- | -------------- |
+| 1       | 201 s  | 1.00          | 1.7   | 4.00 GB     | 2.90 GB        |
+| 2       | 105 s  | 1.90          | 3.4   | 5.53 GB     | 4.43 GB        |
+| 4       | 56.6 s | 3.55          | 6.5   | 7.86 GB     | 6.75 GB        |
+| 8       | 34.5 s | 5.82          | 11.8  | 11.19 GB    | 10.09 GB       |
+| 16      | 29.0 s | 6.92          | 14.9  | 20.69 GB    | 19.58 GB       |
+
+How long the stages took by the clock, all 189 regions together, which is more the longer they wait for a core:
+
+| Stage       | 1 at once | 2 at once | 4 at once | 8 at once | 16 at once |
+| ----------- | --------- | --------- | --------- | --------- | ---------- |
+| hydrology   | 70.9 s    | 73.5 s    | 77.5 s    | 87.1 s    | 107 s      |
+| roads       | 62.7 s    | 65.0 s    | 68.7 s    | 79.2 s    | 112 s      |
+| refine      | 44.2 s    | 48.3 s    | 53.6 s    | 69.8 s    | 139 s      |
+| settlements | 10.2 s    | 10.6 s    | 11.3 s    | 15.8 s    | 33.8 s     |
+| climate     | 7.19 s    | 7.78 s    | 8.97 s    | 15.4 s    | 46.9 s     |
+| names       | 3.37 s    | 3.47 s    | 3.63 s    | 4.36 s    | 6.08 s     |
+| biomes      | 1.31 s    | 1.37 s    | 1.46 s    | 2.11 s    | 4.57 s     |
+
+- Up to 8 at once, which is half of the cores, the stages take little longer and the pass is nearly as many times
+  as fast as there are regions at once. Past that the stages that share their own work out wait for one another:
+  refining and the climate take three and six times as long with 16 at once, and the pass gains 5 s for twice the
+  memory.
+- The memory is what the program holds, which includes what it has yet to clear away. With the collector kept close
+  behind (`GOGC=10`), the largest region, of 3.38 M cells, holds 1.09 GB at its peak while it is generated, against
+  the 0.70 GB of its finished map: half as much again.
+
+Decided with Rich on 2027-01-01, with these figures:
+
+- The app generates as many regions at once as half of the cores, within the limit on memory of phase 11, against
+  which each that is on its way counts for one and a half times what its finished map is taken to need.
+- The maps that a view calls for are generated at once too, from the same count, and ahead of the pass: they take
+  the places that are free, the nearest to the middle of the view first, and no overview is begun while a map waits
+  for a place. An overview that is being cut is finished, unless its continent has left the view, when it is
+  stopped.
+
 ## Notes and deviations
 
-None yet.
+- The command gained a part, "pass", and an option, `-together`, since the pass of phase 40 was the sum of
+  generating a region and cutting from it, one at a time. "all" leaves the part out.

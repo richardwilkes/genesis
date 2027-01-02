@@ -43,8 +43,8 @@ func rowsOf(t *testing.T, file string) map[string]string {
 }
 
 // TestTiming checks that the report of a small world has a row for each stage of each level, for each kind of thing
-// that the cache keeps and for each view, that a second run has the maps and the pictures of the first, and that a
-// comparison names a map whose digest is another.
+// that the cache keeps, for each view and for a pass with each number of regions at once, that a second run has the
+// maps and the pictures of the first, and that a comparison names a map whose digest is another.
 func TestTiming(t *testing.T) {
 	c := check.New(t)
 	dir := t.TempDir()
@@ -57,7 +57,9 @@ func TestTiming(t *testing.T) {
 	c.NoError(s.Save(file))
 	first := filepath.Join(dir, "first.tsv")
 	pictures := filepath.Join(dir, "pictures")
-	opts := timing.Options{Parts: "all", Rows: first, Pictures: pictures, Regions: 3, Width: 220, Height: 140, Repeats: 1}
+	opts := timing.Options{
+		Parts: "all,pass", Together: "1,2", Rows: first, Pictures: pictures, Regions: 3, Width: 220, Height: 140, Repeats: 1,
+	}
 	var out bytes.Buffer
 	c.NoError(timing.Run(t.Context(), &opts, []string{file}, &out))
 	rows := rowsOf(t, first)
@@ -103,6 +105,10 @@ func TestTiming(t *testing.T) {
 		for _, measure := range []string{"first", "again", "land", "coast", "rivers", "regions", "roads", "cities", "picture"} {
 			c.NotEqual("", rows["drawing\t"+view+"\t"+measure], "%s: %s", view, measure)
 		}
+	}
+	for _, together := range []string{"1", "2"} {
+		c.NotEqual("", rows["pass\tregions, "+together+" at once\ttime"], together)
+		c.NotEqual("", rows["pass\tregions, "+together+" at once\tmemory: most"], together)
 	}
 	written, err := os.ReadDir(pictures)
 	c.NoError(err)

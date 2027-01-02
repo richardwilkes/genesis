@@ -37,6 +37,7 @@ const (
 	partGeneration = "generation"
 	partCache      = "cache"
 	partDrawing    = "drawing"
+	partPass       = "pass"
 	partAll        = "all"
 )
 
@@ -52,8 +53,12 @@ const (
 type Options struct {
 	// Log is where a line is written as each part of the work starts, which may be nil.
 	Log io.Writer
-	// Parts holds the parts to run, separated by commas: "generation", "cache" and "drawing", or "all" for all three.
+	// Parts holds the parts to run, separated by commas: "generation", "cache" and "drawing", or "all" for all three,
+	// and "pass", which "all" leaves out.
 	Parts string
+	// Together holds how many regions the pass part generates at once, and more than one such number, separated by
+	// commas, for a pass with each. None is taken to be one.
+	Together string
 	// Seed is the seed of the world to generate, when no spec file is given.
 	Seed string
 	// Rows is the path of a file to write the figures to as rows, which is empty for none.
@@ -82,7 +87,8 @@ func newTimingRunMode(flagSet *flag.FlagSet) runmode.Mode {
 		flagSet = flag.CommandLine
 	}
 	var opts Options
-	flagSet.StringVar(&opts.Parts, "timing", "", i18n.Text("Report how long a world takes to generate and to draw and what its maps take in memory and on disk, and exit. The value is a `list` of the parts to run, separated by commas: generation, cache, drawing, or all. The world is the one in the %s file named on the command line, or the one -seed generates", spec.Extension))
+	flagSet.StringVar(&opts.Parts, "timing", "", i18n.Text("Report how long a world takes to generate and to draw and what its maps take in memory and on disk, and exit. The value is a `list` of the parts to run, separated by commas: generation, cache, drawing, or all for those three, and pass, for the pass that the app makes over the regions of a world. The world is the one in the %s file named on the command line, or the one -seed generates", spec.Extension))
+	flagSet.StringVar(&opts.Together, "together", "", i18n.Text("Have the pass part of -timing generate this `number` of regions at once, or make a pass with each of several numbers, separated by commas"))
 	seed := runmode.SeedFlag(flagSet)
 	flagSet.IntVar(&opts.Regions, "regions", 0, i18n.Text("Have -timing take this `number` of regions, spread evenly over those that the world has, in place of every one"))
 	flagSet.StringVar(&opts.Rows, "rows", "", i18n.Text("The `file` that -timing writes its figures to, a row to a figure with tabs between its columns, along with a digest of each map and picture"))
@@ -112,6 +118,7 @@ type parts struct {
 	generation bool
 	cache      bool
 	drawing    bool
+	pass       bool
 }
 
 // partsOf returns the parts that a list names.
@@ -120,16 +127,18 @@ func partsOf(list string) (parts, error) {
 	for name := range strings.SplitSeq(list, ",") {
 		switch strings.TrimSpace(name) {
 		case partAll:
-			which = parts{generation: true, cache: true, drawing: true}
+			which.generation, which.cache, which.drawing = true, true, true
 		case partGeneration:
 			which.generation = true
 		case partCache:
 			which.cache = true
 		case partDrawing:
 			which.drawing = true
+		case partPass:
+			which.pass = true
 		default:
-			return which, errs.New(i18n.Text("unknown part %q: the parts are %s, %s, %s and %s", strings.TrimSpace(name),
-				partGeneration, partCache, partDrawing, partAll))
+			return which, errs.New(i18n.Text("unknown part %q: the parts are %s, %s, %s, %s and %s", strings.TrimSpace(name),
+				partGeneration, partCache, partDrawing, partPass, partAll))
 		}
 	}
 	return which, nil
@@ -167,6 +176,10 @@ func Run(ctx context.Context, opts *Options, files []string, out io.Writer) (err
 	}
 	if opts.Regions < 0 {
 		return errs.New(i18n.Text("the number of regions must not be negative"))
+	}
+	together, err := togetherOf(opts.Together)
+	if err != nil {
+		return err
 	}
 	t := &timing{ctx: ctx, opts: opts, report: report{out: out}, digests: opts.Rows != "" || opts.Against != ""}
 	switch {
@@ -220,6 +233,11 @@ func Run(ctx context.Context, opts *Options, files []string, out io.Writer) (err
 	}
 	if which.drawing {
 		if err = t.draw(); err != nil {
+			return err
+		}
+	}
+	if which.pass {
+		if err = t.passes(together); err != nil {
 			return err
 		}
 	}

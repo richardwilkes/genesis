@@ -52,8 +52,10 @@ Asked for by Rich on 2027-01-02, when the phase began:
 
 - [x] What each of these saves for "demo", in bytes a cell, and what it costs in time to generate, to read and to
       draw.
-- [ ] The choices that trade one thing for another put to Rich with those figures.
-- [ ] What is a clear win, or chosen, done.
+- [x] The choices that trade one thing for another put to Rich with those figures.
+- [ ] What is a clear win, done: the checksum of a file worked out in parts, among the cores.
+- [ ] What was chosen, done: the mesh left out of every map's file and made again when it is read.
+- [ ] What was chosen, done: the seasons of a region's map left in a file, for the atlas to give when asked.
 - [ ] The estimate of what a map takes, which the limit on memory goes by, brought up to date.
 - [ ] `plan/design.md`: "Pipeline and atlas", and "Sphere mesh and refinement" if the mesh changes.
 
@@ -122,12 +124,12 @@ without waiting for the disk, as the cache writes it.
   more, four times what reading and summing it is, or some 50 ms of one core for each region that is read: a
   twentieth of the work of generating the region. On all 16 cores, and then on one:
 
-| The mesh of           | Cells   | Read and summed | Its work | Made again | Its work | On one core, read | Made again |
-| --------------------- | ------- | --------------- | -------- | ---------- | -------- | ----------------- | ---------- |
-| The world             | 163,842 | 1.5 ms          | 2.3 ms   | 1.4 ms     | 8.8 ms   | 1.9 ms            | 7.0 ms     |
-| A continent, of four  | 1.26 M  | 8.6 ms          | 20 ms    | 8.0 ms     | 74 ms    | 16 ms             | 57 ms      |
-| A region, of the ten  | 1.47 M  | 9.7 ms          | 23 ms    | 9.3 ms     | 89 ms    | 19 ms             | 70 ms      |
-| The largest region    | 3.38 M  | 21 ms           | 53 ms    | 20 ms      | 206 ms   | 45 ms             | 162 ms     |
+| The mesh of          | Cells   | Read and summed | Its work | Made again | Its work | One core, read | Made again |
+| -------------------- | ------- | --------------- | -------- | ---------- | -------- | -------------- | ---------- |
+| The world            | 163,842 | 1.5 ms          | 2.3 ms   | 1.4 ms     | 8.8 ms   | 1.9 ms         | 7.0 ms     |
+| A continent, of four | 1.26 M  | 8.6 ms          | 20 ms    | 8.0 ms     | 74 ms    | 16 ms          | 57 ms      |
+| A region, of the ten | 1.47 M  | 9.7 ms          | 23 ms    | 9.3 ms     | 89 ms    | 19 ms          | 70 ms      |
+| The largest region   | 3.38 M  | 21 ms           | 53 ms    | 20 ms      | 206 ms   | 45 ms          | 162 ms     |
 
 ### The disk, and a file that is compressed
 
@@ -251,6 +253,21 @@ with the record 112 bytes of every layer of a cell, in nanoseconds a cell:
 
 The first is a clear win. The next five are what [phase 40](phase-40-timings.md) has put to Rich: each trades one
 thing for another, or makes other maps. The rest save less than a tenth, or lose.
+
+## What Rich chose
+
+On 2027-01-02, through the dialog, with the figures above:
+
+- The mesh is left out of the file of every map, the world's and the continents' with the regions', and made again
+  when a map is read. He first took it on condition that making a mesh again takes no time to speak of, and asked
+  for that to be told. Given the table of its work under "Most of a file's time is its checksum", he judged it of
+  no account.
+- The seasons of a region's map stay in a file and are no part of the map in memory. The atlas gives them when
+  something asks, from the file, or by generating them again if the file is gone. The world's map and the
+  continents' keep theirs, which the stages of the maps below them read. Mapping the files was the other way
+  offered.
+- The layers stay in 64 bits, so no map changes. It can be taken up later.
+- One commit to a task, on main.
 
 ## Notes and deviations
 

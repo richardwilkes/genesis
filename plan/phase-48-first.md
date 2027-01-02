@@ -1,6 +1,6 @@
 # Phase 48: the first picture of a new map drawn sooner
 
-Status: not started
+Status: in progress
 
 Goal: a view that is given maps which have not been drawn before shows them in little more than the time of any
 other picture.
@@ -29,9 +29,10 @@ rules that it goes by.
 - What a scene works out afresh when one map is added to it, which is every time a coarse map or an overview
   arrives.
 
+
 ## Tasks
 
-- [ ] The time of each part of making a map and a scene ready, for the three views above.
+- [x] The time of each part of making a map and a scene ready, for the three views above.
 - [ ] What could be done, and what it would save.
 - [ ] What is a clear win, done, with the pictures compared before and after.
 - [ ] `plan/design.md`: "Rendering", and "App" if maps are made ready as they arrive.
@@ -42,6 +43,84 @@ rules that it goes by.
 - The time of the first picture in the three views is recorded here, before and after, with the time from a map's
   arriving to its being shown if that is what changed.
 - The pictures are the same.
+
+
+## What was found
+
+On 2027-01-02, with timers put into a copy of the program that was not kept, and `./genesis -timing drawing -seed
+demo`. Phases 42 to 47 had taken time off the pictures since phase 40 measured the figures under "Why": as this
+phase began, the first picture took 511, 330 and 260 ms in the three views, against 139, 109 and 98 ms for one after
+it.
+
+What is kept with a map, each part worked out for all of a view's new maps, one part after another with nothing else
+running: the 57 coarse maps of level 11, the 25 of level 12 and the maps of the 10 regions, and those of the four
+continents, which the first picture of the world draws. In milliseconds:
+
+| What is kept with a map                       | 57 of level 11 | 25 of level 12 | 10 regions | 4 continents | Cores |
+| --------------------------------------------- | -------------- | -------------- | ---------- | ------------ | ----- |
+| How each cell is lit                          | 345            | 191            | 126        | 13           | all   |
+| Of that, the slopes of its continent's map    | 317            | 141            | 53         |              | all   |
+| Of that, where each cell lies among the first | 11             | 17             | 25         |              | all   |
+| Its lakes as a layer                          | 2.9            | 5.6            | 7.8        | 2.5          | one   |
+| Its coast and the shores of its lakes         | 69             | 145            | 199        | 104          | one   |
+| The most water that a cell carries            |                |                | 7.3        | 2.3          | one   |
+| How far it reaches over its parent's cells    | 291            | 153            | 54         | 17           | one   |
+| The triangle that each cell started in        |                |                | 77         | 26           | one   |
+| Its borders as lines                          |                |                |            | 42           | one   |
+| Its roads as lines                            |                |                | 3.5        | 1.2          | one   |
+| The caps of its rivers                        |                |                | 4.8        | 3.1          | one   |
+| All                                           | 708            | 495            | 479        | 210          |       |
+| To a map                                      | 12.4           | 19.8           | 47.9       | 52.6         |       |
+
+- The light of a region's map, coarse or not, leans on the slopes of its continent's map. Those were worked out at
+  every cell of the continent's map, each time that a map below it was first drawn: 5.6 ms a map, and most of what
+  the first picture took over another.
+- How far a map reaches takes 5 ms whatever its level. It goes by the cells of the continent's map that the mesh
+  started with, and looked each of the six beside a cell up among them by a search.
+- Only what a view shows is made ready already. Each part is worked out when a picture first asks for it, and a
+  coarse map, which has no rivers and no roads, is never asked for theirs.
+
+The first picture by the clock, in milliseconds. "Again" is the picture after it:
+
+| View                | First | Shading the maps | The rows of the base layer | The overlays drawn | Again |
+| ------------------- | ----- | ---------------- | -------------------------- | ------------------ | ----- |
+| 9.9 km, 57 new maps | 505   | 362              | 74                         | 67                 | 146   |
+| 4.9 km, 25 new maps | 321   | 209              | 59                         | 51                 | 114   |
+| 2.4 km, 10 new maps | 263   | 159              | 56                         | 46                 | 103   |
+
+- All that the first picture takes over another is the shading of its maps, which is their light. They were shaded
+  one after another, each shared out among the cores, before the first row was drawn.
+- The rest is worked out beside that, each map on a goroutine of its own, and is done by the time that the rows are:
+  the rows and the overlays take what they do in any picture.
+
+What a scene works out, which it does afresh each time that a map or an overview arrives, since that makes a new
+scene:
+
+- Which of the maps below a map hold each of its cells: 4 to 6.5 ms on one core for a continent's, once the reach of
+  each map below it is known, and every row waits for it.
+- Which map draws each of the triangles that a map started with: 0.6 to 0.9 ms a map, on the goroutine that
+  outlines the map's coast.
+- The rivers of a continent as its overviews have them: 17 to 22 ms on the goroutine that draws them. The biomes
+  that the overviews have take 0.1 to 0.3 ms.
+- The first picture of a new scene whose maps had all been drawn took 17 to 38 ms more than the one after it: 142
+  against 112 ms at 7 km, 125 against 87 at 3.5 km and 72 against 47 at 0.3 km. With all of the above worked out
+  beforehand it took within 8 ms of the other.
+- That work is 60 ms of one core, which 16 would do in 4 ms. But it was the rows that took longer, 81 ms against 57
+  at 7 km. They were shared out in 16 equal parts, one to a goroutine, so a core that has some of a scene's work to
+  do as well holds up a sixteenth of the image, and the picture waits for the last part.
+- A collection forced before the first picture changed nothing.
+
+In the app, the coarse maps that a zoom step calls for were read one at a time, about 100 ms of them and then a
+picture. Reading the 57 of level 11 takes 170 ms and the 25 of level 12 takes 146 ms, which is 3 and 5.8 ms a map.
+[Phase 40](phase-40-timings.md) had 13 and 42 ms: the meshes have been refined in less time since phase 42.
+
+| Read at once | 57 of level 11 | 25 of level 12 |
+| ------------ | -------------- | -------------- |
+| 1            | 170 ms         | 146 ms         |
+| 2            | 92 ms          | 87 ms          |
+| 4            | 57 ms          | 63 ms          |
+| 8            | 49 ms          | 63 ms          |
+| 16           | 47 ms          | 63 ms          |
 
 ## Notes and deviations
 

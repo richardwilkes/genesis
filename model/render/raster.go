@@ -156,8 +156,10 @@ type finder struct {
 	scene *Scene
 	// maps holds the scene's maps, the last of which all the rest are below.
 	maps []*gen.Map
-	// near holds the cell of each map that held the last point found in it, or sphere.NoVertex.
-	near []int32
+	// near holds the cell of each map that held the last point found in it, or sphere.NoVertex, and fixes the triangle
+	// that the point was in.
+	near  []int32
+	fixes []sphere.Fix
 	// shared holds, for each map whose triangles the maps below it share out, what was last worked out of which of
 	// them a point is drawn from.
 	shared []sharing
@@ -191,6 +193,7 @@ func newFinder(s *Scene) *finder {
 		scene:  s,
 		maps:   s.maps,
 		near:   make([]int32, len(s.maps)),
+		fixes:  make([]sphere.Fix, len(s.maps)),
 		shared: make([]sharing, len(s.maps)),
 		above:  s.above,
 		below:  s.below,
@@ -207,6 +210,7 @@ func newFinder(s *Scene) *finder {
 func (f *finder) reset() {
 	for i := range f.near {
 		f.near[i] = sphere.NoVertex
+		f.fixes[i].Forget()
 		f.shared[i] = sharing{between: [3]int32{sphere.NoVertex, sphere.NoVertex, sphere.NoVertex}, by: -1}
 	}
 	last := len(f.maps) - 1
@@ -256,7 +260,7 @@ func (f *finder) leads(i int) bool {
 // top finds p in the map that all the rest are below.
 func (f *finder) top(p sphere.Vec3) (at int, ok bool) {
 	at = len(f.maps) - 1
-	cells, weights, ok := f.maps[at].Mesh.Locate(p, f.near[at])
+	cells, weights, ok := f.maps[at].Mesh.LocateNear(p, f.near[at], &f.fixes[at])
 	if ok {
 		f.near[at] = cells[0]
 		f.cells, f.weights = cells, weights
@@ -285,7 +289,7 @@ func (f *finder) under(above int, p sphere.Vec3) (at int, ok bool) {
 // that map holds it, and otherwise in whichever other map it is drawn from.
 func (f *finder) only(i int, p sphere.Vec3) (at int, ok bool) {
 	if f.near[i] != sphere.NoVertex {
-		if cells, weights, found := f.maps[i].Mesh.Locate(p, f.near[i]); found {
+		if cells, weights, found := f.maps[i].Mesh.LocateNear(p, f.near[i], &f.fixes[i]); found {
 			f.near[i] = cells[0]
 			f.cells, f.weights = cells, weights
 			return i, true
@@ -306,7 +310,7 @@ func (f *finder) only(i int, p sphere.Vec3) (at int, ok bool) {
 func (f *finder) enter(i int, p sphere.Vec3) int {
 	mesh := f.maps[i].Mesh
 	if start := mesh.Carried(f.cells[0]); start != sphere.NoVertex {
-		if cells, weights, found := mesh.Locate(p, start); found {
+		if cells, weights, found := mesh.LocateNear(p, start, &f.fixes[i]); found {
 			f.near[i] = cells[0]
 			f.cells, f.weights = cells, weights
 			return i
@@ -372,7 +376,7 @@ func (f *finder) drawn(above int, p sphere.Vec3) bool {
 	shared := &f.shared[above]
 	mesh := f.maps[shared.by].Mesh
 	if start := f.near[shared.by]; start != sphere.NoVertex {
-		if cells, weights, ok := mesh.Locate(p, start); ok {
+		if cells, weights, ok := mesh.LocateNear(p, start, &f.fixes[shared.by]); ok {
 			f.near[shared.by] = cells[0]
 			f.cells, f.weights = cells, weights
 			return true
@@ -386,7 +390,7 @@ func (f *finder) drawn(above int, p sphere.Vec3) bool {
 		}
 	}
 	if start := mesh.Carried(corner); start != sphere.NoVertex {
-		if cells, weights, ok := mesh.Locate(p, start); ok {
+		if cells, weights, ok := mesh.LocateNear(p, start, &f.fixes[shared.by]); ok {
 			f.near[shared.by] = cells[0]
 			f.cells, f.weights = cells, weights
 			return true

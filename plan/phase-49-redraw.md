@@ -63,7 +63,7 @@ The lines:
 - [x] What could be done, and what it would save.
 - [x] The colors of the biomes taken from a table, and the sea's color worked out once for a pixel.
 - [x] One sample kept by each goroutine of the base layer, and not one made for every pixel.
-- [ ] A pixel that is well inside the triangle of the one before it placed without a search.
+- [x] A pixel that is well inside the triangle of the one before it placed without a search.
 - [ ] The outline of a line that is wider than a pixel worked out with the line, beside the base layer.
 - [ ] A globe drawn with all of its pixels while it is turned: `turningPixels` and what `shown` does with it in
       `ux/map_view.go` gone. If the times do not allow it, they are put to Rich, as "What Rich has ruled" has it.
@@ -228,6 +228,12 @@ is open sea.
 
 Each goroutine of the base layer has one sample, which the search fills in for a pixel and the shader reads. One
 was made on the heap for every pixel, since it was handed to a shader that the compiler cannot see into.
+
+A pixel that is well inside the triangle which held the pixel before it in the same mesh is placed there with no
+search: `sphere.Mesh.LocateNear` keeps the triangle and the normals of its sides in a `sphere.Fix`, and three dot
+products say which side of each a point is on. A point that is not clearly inside is looked for as it was. The
+cells come back in the order and with the weights that `Locate` gives, to the last bit. A row still starts its
+search afresh.
 
 ## Notes and deviations
 

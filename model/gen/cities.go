@@ -116,7 +116,7 @@ func cities(ctx *StageCtx) error {
 	}
 
 	// The people within reach of a place are those of the world's cells around it.
-	lineage := mesh.Lineage()
+	lineage := ctx.lineage()
 	around := make([]float64, len(ctx.Parent.Mesh.Pos))
 	ground := make([]float64, len(around))
 	for i := range count {

@@ -20,41 +20,67 @@ type descent struct {
 	parent  *sphere.Mesh
 	mesh    *sphere.Mesh
 	lineage *sphere.Lineage
-	// involved holds the parent's cells that have a say in a cell of the mesh: those carried over and their neighbors.
+	// involved holds the parent's cells that have a say in a cell of the mesh: those carried over, in the order that
+	// the mesh has them, and then those of their neighbors that were not. A cell that was carried over is therefore
+	// at its index in the mesh.
 	involved []int32
 	// slot holds each parent cell's index in involved, or None.
 	slot []int32
-	// reach holds, for each involved cell, the square of the distance its say reaches, which is as far as the nearest
-	// of its neighbors.
+	// beside holds, for each cell carried over, the indexes in involved of its neighbors in the parent's mesh, in the
+	// order that it has them there, with None after the last.
+	beside [][6]int32
+	// pos holds where each involved cell is, and reach the square of the distance its say reaches, which is as far as
+	// the nearest of its neighbors.
+	pos   []sphere.Vec3
 	reach []float64
 }
 
-func newDescent(parent, mesh *sphere.Mesh) *descent {
+// layer gives a value for each cell of a map, by the cell's index.
+type layer func(cell int32) float64
+
+// whole returns the layer that a value for every cell makes.
+func whole(values []float64) layer {
+	return func(cell int32) float64 { return values[cell] }
+}
+
+// newDescent returns what brings the layers of a map with the mesh parent down to the cells of mesh, which was
+// refined from it and has the given lineage.
+func newDescent(parent, mesh *sphere.Mesh, lineage *sphere.Lineage) *descent {
 	d := &descent{
-		parent:  parent,
-		mesh:    mesh,
-		lineage: mesh.Lineage(),
-		slot:    make([]int32, len(parent.Pos)),
+		parent:   parent,
+		mesh:     mesh,
+		lineage:  lineage,
+		involved: slices.Grow(slices.Clone(mesh.Source), len(mesh.Source)/4),
+		slot:     make([]int32, len(parent.Pos)),
+		beside:   make([][6]int32, len(mesh.Source)),
 	}
 	for i := range d.slot {
 		d.slot[i] = None
 	}
-	involve := func(cell int32) {
-		if d.slot[cell] == None {
-			d.slot[cell] = int32(len(d.involved))
-			d.involved = append(d.involved, cell)
+	for i, source := range mesh.Source {
+		d.slot[source] = int32(i)
+	}
+	for i, source := range mesh.Source {
+		beside := &d.beside[i]
+		for k := range beside {
+			beside[k] = None
+		}
+		for k, neighbor := range parent.Neighbors(source) {
+			at := d.slot[neighbor]
+			if at == None {
+				at = int32(len(d.involved))
+				d.slot[neighbor] = at
+				d.involved = append(d.involved, neighbor)
+			}
+			beside[k] = at
 		}
 	}
-	for _, source := range mesh.Source {
-		involve(source)
-		for _, neighbor := range parent.Neighbors(source) {
-			involve(neighbor)
-		}
-	}
+	d.pos = make([]sphere.Vec3, len(d.involved))
 	d.reach = make([]float64, len(d.involved))
 	parallel(len(d.involved), func(start, end int) {
 		for i := start; i < end; i++ {
 			cell := d.involved[i]
+			d.pos[i] = parent.Pos[cell]
 			for k, neighbor := range parent.Neighbors(cell) {
 				offset := parent.Pos[neighbor].Sub(parent.Pos[cell])
 				if distance := offset.Dot(offset); k == 0 || distance < d.reach[i] {
@@ -66,75 +92,98 @@ func newDescent(parent, mesh *sphere.Mesh) *descent {
 	return d
 }
 
-// weigh returns the value at a cell of the mesh of a layer that has one value for each of the parent's cells, taken
-// straight from the corners of the parent's triangle that holds the cell. Unlike bring, it puts creases along the
-// parent's edges, so it is for layers that are used rather than seen.
-func (d *descent) weigh(layer []float64, cell int) float64 {
-	var value float64
-	for k, corner := range d.lineage.Corners[cell] {
-		if corner != sphere.NoVertex {
-			value += d.lineage.Weights[cell][k] * layer[d.mesh.Source[corner]]
-		}
-	}
-	return value
+// plane is the plane that best fits a layer around one of the parent's cells: its value there and how fast the layer
+// rises from there in each direction.
+type plane struct {
+	value float64
+	slope sphere.Vec3
 }
 
-// bring returns each of the layers, which have one value for each of the parent's cells, as a layer of the mesh. A
-// cell that was carried over keeps its value. The rest blend the planes that best fit the layer around each parent
-// cell near them, which leaves no crease along the parent's edges.
-func (d *descent) bring(layers ...[]float64) [][]float64 {
-	// The plane around a parent cell is its value and how fast the layer rises from there in each direction.
-	slopes := make([][]sphere.Vec3, len(layers))
-	for i, layer := range layers {
-		slopes[i] = make([]sphere.Vec3, len(d.involved))
-		parallel(len(d.involved), func(start, end int) {
-			for k := start; k < end; k++ {
-				cell := d.involved[k]
-				east, north := sphere.Tangent(d.parent.Pos[cell])
-				eastward, northward := d.parent.Gradient(layer, cell)
-				slopes[i][k] = east.Scale(eastward).Add(north.Scale(northward))
-			}
-		})
+// nearby is the involved cells with a say in the cells of the mesh that have the given corners: the corners and
+// their neighbors, each once, in the order that the corners and then the parent's mesh have them.
+type nearby struct {
+	corners [3]int32
+	slots   [21]int32
+	count   int
+}
+
+// add gives an involved cell a say, unless it has one.
+func (n *nearby) add(slot int32) {
+	if !slices.Contains(n.slots[:n.count], slot) {
+		n.slots[n.count] = slot
+		n.count++
 	}
-	brought := make([][]float64, len(layers))
+}
+
+// bring returns each of the layers of the parent's map as a layer of the mesh. A cell that was carried over keeps its
+// value. The rest blend the planes that best fit the layer around each parent cell near them, which leaves no crease
+// along the parent's edges. A layer is asked only for its values at the involved cells and at their neighbors.
+func (d *descent) bring(layers ...layer) [][]float64 {
+	// The planes of an involved cell are together, one for each layer.
+	each := len(layers)
+	planes := make([]plane, each*len(d.involved))
+	parallel(len(d.involved), func(start, end int) {
+		for k := start; k < end; k++ {
+			cell := d.involved[k]
+			east, north := sphere.Tangent(d.pos[k])
+			for i, one := range layers {
+				eastward, northward := d.parent.GradientOf(one, cell)
+				planes[k*each+i] = plane{value: one(cell), slope: east.Scale(eastward).Add(north.Scale(northward))}
+			}
+		}
+	})
+	brought := make([][]float64, each)
 	for i := range brought {
 		brought[i] = make([]float64, len(d.mesh.Pos))
 	}
 	parallel(len(d.mesh.Pos), func(start, end int) {
-		sums := make([]float64, len(layers))
+		sums := make([]float64, each)
+		// The cells that follow one another mostly lie in the same triangle of the parent's, or on one of its sides,
+		// so those with a say in the last few are kept.
+		var kept [4]nearby
+		for i := range kept {
+			kept[i].corners[0] = sphere.NoVertex
+		}
+		oldest := 0
 		for cell := start; cell < end; cell++ {
 			corners := d.lineage.Corners[cell]
 			if corners[1] == sphere.NoVertex {
-				for i, layer := range layers {
-					brought[i][cell] = layer[d.mesh.Source[corners[0]]]
+				at := int(corners[0]) * each
+				for i := range brought {
+					brought[i][cell] = planes[at+i].value
 				}
 				continue
 			}
-			// Those with a say are among the corners of the parent's triangle and their neighbors.
-			var near [21]int32
-			count := 0
-			for _, corner := range corners {
-				if corner == sphere.NoVertex {
+			var near *nearby
+			for i := range kept {
+				if kept[i].corners == corners {
+					near = &kept[i]
 					break
 				}
-				source := d.mesh.Source[corner]
-				if !slices.Contains(near[:count], source) {
-					near[count] = source
-					count++
-				}
-				for _, neighbor := range d.parent.Neighbors(source) {
-					if !slices.Contains(near[:count], neighbor) {
-						near[count] = neighbor
-						count++
+			}
+			if near == nil {
+				near = &kept[oldest]
+				oldest = (oldest + 1) % len(kept)
+				near.corners = corners
+				near.count = 0
+				for _, corner := range corners {
+					if corner == sphere.NoVertex {
+						break
+					}
+					near.add(corner)
+					for _, neighbor := range d.beside[corner] {
+						if neighbor == None {
+							break
+						}
+						near.add(neighbor)
 					}
 				}
 			}
 			clear(sums)
 			var total float64
 			p := d.mesh.Pos[cell]
-			for _, one := range near[:count] {
-				k := d.slot[one]
-				offset := p.Sub(d.parent.Pos[one])
+			for _, k := range near.slots[:near.count] {
+				offset := p.Sub(d.pos[k])
 				share := 1 - offset.Dot(offset)/d.reach[k]
 				if share <= 0 {
 					continue
@@ -142,16 +191,22 @@ func (d *descent) bring(layers ...[]float64) [][]float64 {
 				// A say that falls smoothly to nothing at the edge of its reach.
 				share *= share
 				total += share
-				for i, layer := range layers {
-					sums[i] += share * (layer[one] + slopes[i][k].Dot(offset))
+				for i, one := range planes[int(k)*each : int(k)*each+each] {
+					sums[i] += share * (one.value + one.slope.Dot(offset))
 				}
 			}
-			for i, layer := range layers {
+			for i := range brought {
 				if total > 0 {
 					brought[i][cell] = sums[i] / total
-				} else {
-					brought[i][cell] = d.weigh(layer, cell)
+					continue
 				}
+				var value float64
+				for k, corner := range corners {
+					if corner != sphere.NoVertex {
+						value += d.lineage.Weights[cell][k] * planes[int(corner)*each+i].value
+					}
+				}
+				brought[i][cell] = value
 			}
 		}
 	})

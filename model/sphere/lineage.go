@@ -78,6 +78,39 @@ func (m *Mesh) Lineage() *Lineage {
 	return l
 }
 
+// LineageOf returns what Lineage has of one vertex, for what wants it of few.
+func (m *Mesh) LineageOf(vertex int32) (corners [3]int32, weights [3]float64) {
+	corners = [3]int32{NoVertex, NoVertex, NoVertex}
+	if m.Edge[vertex][0] == NoVertex {
+		corners[0] = vertex
+		weights[0] = 1
+		return corners, weights
+	}
+	used := 0
+	for _, end := range m.Edge[vertex] {
+		theirs, shares := m.LineageOf(end)
+		for k, corner := range theirs {
+			if corner == NoVertex {
+				break
+			}
+			at := slices.Index(corners[:used], corner)
+			if at < 0 {
+				at = used
+				corners[at] = corner
+				used++
+			}
+			weights[at] += float64(shares[k] / 2)
+		}
+	}
+	for a := 1; a < used; a++ {
+		for b := a; b > 0 && corners[b] < corners[b-1]; b-- {
+			corners[b], corners[b-1] = corners[b-1], corners[b]
+			weights[b], weights[b-1] = weights[b-1], weights[b]
+		}
+	}
+	return corners, weights
+}
+
 // Roots returns the triangles that the mesh started with, as vertex indexes, and how many of the triangles in Tris each
 // of them has become. Tris holds those of the first of them, then those of the second, and so on.
 func (m *Mesh) Roots() (roots [][3]int32, each int) {

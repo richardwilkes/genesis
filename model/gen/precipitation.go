@@ -94,32 +94,63 @@ func precipitation(ctx *StageCtx) error {
 		}
 	})
 
+	// The seasons have nothing to do with one another, so each step is taken for all of them at once, which gives the
+	// cores more to do between one step and the next.
+	type air struct {
+		warmth      []float64
+		wind        []sphere.Vec3
+		capacity    []float64
+		drop        []float64
+		returned    []float64
+		given       []float64
+		upwind      [][6]float64
+		carried     []float64
+		moisture    []float64
+		next        []float64
+		rain        []float64
+		fallen      []float64
+		convergence float64
+	}
 	var raw [SeasonCount][]float64
-	for season := range raw {
-		if err := ctx.Canceled(); err != nil {
-			return err
+	var seasons [SeasonCount]air
+	parallel(SeasonCount, func(start, end int) {
+		for season := start; season < end; season++ {
+			seasons[season] = air{
+				warmth:      seasonWarmth(m, season),
+				wind:        m.Wind[season],
+				capacity:    make([]float64, count),
+				drop:        make([]float64, count),
+				returned:    make([]float64, count),
+				given:       make([]float64, count),
+				upwind:      make([][6]float64, count),
+				carried:     make([]float64, count),
+				moisture:    make([]float64, count),
+				next:        make([]float64, count),
+				rain:        make([]float64, count),
+				fallen:      make([]float64, count),
+				convergence: convergenceShift * sunSeason[season] * m.Params.AxialTiltDeg,
+			}
+			raw[season] = make([]float64, count)
 		}
-		warmth := seasonWarmth(m, season)
-		convergence := convergenceShift * sunSeason[season] * m.Params.AxialTiltDeg
-		wind := m.Wind[season]
-		capacity := make([]float64, count)
-		drop := make([]float64, count)
-		returned := make([]float64, count)
-		given := make([]float64, count)
-		upwind := make([][6]float64, count)
-		carried := make([]float64, count)
-		parallel(count, func(start, end int) {
+	})
+	if err := ctx.Canceled(); err != nil {
+		return err
+	}
+	parallel(count, func(start, end int) {
+		for season := range seasons {
+			one := &seasons[season]
+			wind := one.wind
 			for i := start; i < end; i++ {
 				p := mesh.Pos[i]
 				t := m.Temperature[season][i]
 				// Warm air can hold more moisture than cold. In still air that is twice as much for every 10 degrees,
 				// but storms carry warm, moist air into cold places, which evens the difference out.
-				capacity[i] = math.Exp2(t / capacityDoubling)
+				one.capacity[i] = math.Exp2(t / capacityDoubling)
 				if m.Elevation[i] >= 0 {
-					returned[i] = recycling * smoothstep((t+5)/15)
+					one.returned[i] = recycling * smoothstep((t+5)/15)
 				}
 
-				relative := math.Abs(beltLatitude(math.Asin(p.Z)*180/math.Pi, convergence))
+				relative := math.Abs(beltLatitude(math.Asin(p.Z)*180/math.Pi, one.convergence))
 				tropic := tropicRate * math.Exp(-relative*relative/(tropicWidth*tropicWidth))
 				front := relative - frontLatitude
 				if front > 0 {
@@ -129,11 +160,11 @@ func precipitation(ctx *StageCtx) error {
 				}
 				rate := dryRate + frontRate*math.Exp(-front*front)
 				if m.Elevation[i] > 0 {
-					rate += landConvection*tropic + heatRate*min(max(warmth[i]/10, 0), 1.5)
+					rate += landConvection*tropic + heatRate*min(max(one.warmth[i]/10, 0), 1.5)
 				} else {
 					rate += tropic
 					// The sea gives up moisture less readily than the air's capacity for it grows with warmth.
-					given[i] = math.Exp2(t/evaporationDoubling) / capacity[i]
+					one.given[i] = math.Exp2(t/evaporationDoubling) / one.capacity[i]
 				}
 				east, north := sphere.Tangent(p)
 				climb := wind[i].Dot(east)*slopeEast[i] + wind[i].Dot(north)*slopeNorth[i]
@@ -142,7 +173,7 @@ func precipitation(ctx *StageCtx) error {
 				} else {
 					rate /= 1 - sinkRate*climb
 				}
-				drop[i] = perStep(rate)
+				one.drop[i] = perStep(rate)
 
 				// Air arrives from the neighbors that lie upwind, in proportion to how directly upwind they are.
 				speed := wind[i].Length()
@@ -150,72 +181,71 @@ func precipitation(ctx *StageCtx) error {
 				for k, neighbor := range mesh.Neighbors(int32(i)) {
 					toward := mesh.Pos[neighbor].Sub(p)
 					if from := -wind[i].Dot(toward.Normalize()); from > 0 {
-						upwind[i][k] = from
+						one.upwind[i][k] = from
 						total += from
 					}
 				}
 				if total > 0 {
 					// Even a light wind brings air from somewhere else.
-					carried[i] = min(0.3+1.5*speed, 1)
-					for k := range upwind[i] {
-						upwind[i][k] /= total
+					one.carried[i] = min(0.3+1.5*speed, 1)
+					for k := range one.upwind[i] {
+						one.upwind[i][k] /= total
 					}
 				}
 			}
-		})
+		}
+	})
 
-		moisture := make([]float64, count)
-		next := make([]float64, count)
-		rain := make([]float64, count)
-		fallen := make([]float64, count)
-		gain := perStep(evaporation)
-		blend := perStep(mixing)
-		for step := range carry + measure {
-			if err := ctx.Canceled(); err != nil {
-				return err
-			}
-			parallel(count, func(start, end int) {
+	gain := perStep(evaporation)
+	blend := perStep(mixing)
+	for step := range carry + measure {
+		if err := ctx.Canceled(); err != nil {
+			return err
+		}
+		measured := step >= carry
+		parallel(count, func(start, end int) {
+			for season := range seasons {
+				one := &seasons[season]
+				moisture := one.moisture
 				for i := start; i < end; i++ {
 					neighbors := mesh.Neighbors(int32(i))
 					var arriving, around float64
 					for k, neighbor := range neighbors {
-						arriving += upwind[i][k] * moisture[neighbor]
+						arriving += one.upwind[i][k] * moisture[neighbor]
 						around += moisture[neighbor]
 					}
-					held := moisture[i] + carried[i]*(arriving-moisture[i])
+					held := moisture[i] + one.carried[i]*(arriving-moisture[i])
 					held += blend * (around/float64(len(neighbors)) - held)
 					if m.Elevation[i] < 0 {
 						// Sea ice keeps most of the water from the air.
-						taken := gain * given[i] * (capacity[i] - held)
+						taken := gain * one.given[i] * (one.capacity[i] - held)
 						if m.Temperature[season][i] < -2 {
 							taken *= 0.2
 						}
 						held += max(taken, 0)
 					} else {
-						held += returned[i] * rain[i]
+						held += one.returned[i] * one.rain[i]
 					}
-					falling := drop[i] * held
+					falling := one.drop[i] * held
 					held -= falling
-					if held > capacity[i] {
-						falling += held - capacity[i]
-						held = capacity[i]
+					if held > one.capacity[i] {
+						falling += held - one.capacity[i]
+						held = one.capacity[i]
 					}
-					next[i] = held
-					fallen[i] = falling
-				}
-			})
-			moisture, next = next, moisture
-			copy(rain, fallen)
-			if step >= carry {
-				if raw[season] == nil {
-					raw[season] = make([]float64, count)
-				}
-				for i, falling := range fallen {
-					raw[season][i] += falling
+					one.next[i] = held
+					one.fallen[i] = falling
+					if measured {
+						raw[season][i] += falling
+					}
 				}
 			}
+		})
+		for season := range seasons {
+			one := &seasons[season]
+			one.moisture, one.next = one.next, one.moisture
+			one.rain, one.fallen = one.fallen, one.rain
 		}
-		ctx.Progress(float64(season+1) / SeasonCount)
+		ctx.Progress(float64(step+1) / float64(carry+measure))
 	}
 
 	// The model's units are arbitrary, so the result is scaled to give the world the precipitation it should have.

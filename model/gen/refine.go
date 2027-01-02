@@ -42,12 +42,6 @@ const (
 	openDetail  = "open"
 )
 
-// sibling is one of the nodes that a parent's map divides into: its ID and the parent's cells that are its own.
-type sibling struct {
-	id    string
-	cells []int32
-}
-
 // refineContinent makes the mesh of a continent's map, which is the part of the world's mesh the continent and the
 // sea around it cover, refined to the continent mesh level, and gives its cells their heights.
 func refineContinent(ctx *StageCtx) error {
@@ -57,11 +51,11 @@ func refineContinent(ctx *StageCtx) error {
 	if i < 0 {
 		return errs.New(i18n.Text("the world has no %q", string(m.Path)))
 	}
-	siblings := make([]sibling, len(all))
+	ids := make([]string, len(all))
 	for k := range all {
-		siblings[k] = sibling{id: all[k].ID, cells: all[k].Cells}
+		ids[k] = all[k].ID
 	}
-	return refine(ctx, siblings, i, m.Params.ContinentMeshLevel-ctx.Parent.Mesh.Level)
+	return refine(ctx, ids, ctx.Parent.Continent, i, all[i].Cells, m.Params.ContinentMeshLevel-ctx.Parent.Mesh.Level)
 }
 
 // refineRegion makes the mesh of a region's map, which is the part of its continent's mesh the region and the land and
@@ -73,80 +67,68 @@ func refineRegion(ctx *StageCtx) error {
 	if i < 0 {
 		return errs.New(i18n.Text("the continent has no %q", string(m.Path)))
 	}
-	siblings := make([]sibling, len(all))
+	ids := make([]string, len(all))
 	for k := range all {
-		siblings[k] = sibling{id: all[k].ID, cells: all[k].Cells}
+		ids[k] = all[k].ID
 	}
-	return refine(ctx, siblings, i, m.Params.RegionMeshLevel-ctx.Parent.Mesh.Level)
+	return refine(ctx, ids, ctx.Parent.Region, i, all[i].Cells, m.Params.RegionMeshLevel-ctx.Parent.Mesh.Level)
 }
 
 // refine makes the mesh of a node's map from the cells of its parent's that are its own and a halo of the cells around
 // them, subdivided the given number of levels, and gives its cells their heights. The node is the one at own among the
-// siblings that the parent's map divides into. The heights are the parent's, brought down without creases, with detail
-// too fine for the parent's mesh added. A cell carried over from the parent keeps the height it has there. The detail
-// is rougher where the parent's relief is.
+// siblings that the parent's map divides into, which have the given IDs, and whose holds the sibling that each of the
+// parent's cells is part of, or None. The heights are the parent's, brought down without creases, with detail too
+// fine for the parent's mesh added. A cell carried over from the parent keeps the height it has there. The detail is
+// rougher where the parent's relief is.
 //
 // The detail around each of the parent's cells comes from the seed of the sibling whose cell it is, or that the cell
 // lies beside, so a cell has the same height in the map of every sibling that has it: where two siblings meet, the
 // detail of the one gives way to that of the other. Only in the outermost ring of the halo does a map differ, where
 // the detail fades out so that the map meets its parent's at its edge.
-func refine(ctx *StageCtx, siblings []sibling, own, levels int) error {
+func refine(ctx *StageCtx, ids []string, whose []int32, own int, cells []int32, levels int) error {
 	m := ctx.Map
 	parent := ctx.Parent
-	m.Mesh = parent.Mesh.Refine(siblings[own].cells, patchHalo, levels)
+	m.Mesh = parent.Mesh.Refine(cells, patchHalo, levels)
 	mesh := m.Mesh
 	if err := ctx.Canceled(); err != nil {
 		return err
 	}
 	ctx.Progress(0.4)
 
-	down := newDescent(parent.Mesh, mesh)
-	owner := make([]int32, len(parent.Mesh.Pos))
-	for i := range owner {
-		owner[i] = None
-	}
-	for k := range siblings {
-		for _, cell := range siblings[k].cells {
-			owner[cell] = int32(k)
-		}
-	}
-	// A cell that is no sibling's takes after the first of its neighbors that is one's, so that the detail of a
-	// sibling runs on over its shores.
-	type shore struct {
-		cell  int32
-		owner int32
-	}
-	var shores []shore
-	for _, cell := range down.involved {
-		if owner[cell] != None {
+	lineage := ctx.lineage()
+	down := ctx.descent()
+	// What follows is kept for the involved cells alone, a map being a small part of its parent's. A cell that is no
+	// sibling's takes after the first of its neighbors that is one's, so that the detail of a sibling runs on over its
+	// shores.
+	owner := make([]int32, len(down.involved))
+	for k, cell := range down.involved {
+		owner[k] = whose[cell]
+		if owner[k] != None {
 			continue
 		}
 		for _, neighbor := range parent.Mesh.Neighbors(cell) {
-			if owner[neighbor] != None {
-				shores = append(shores, shore{cell: cell, owner: owner[neighbor]})
+			if whose[neighbor] != None {
+				owner[k] = whose[neighbor]
 				break
 			}
 		}
 	}
-	for _, one := range shores {
-		owner[one.cell] = one.owner
-	}
 	// The source of the detail of each sibling that has a say in the map follows that of the cells that take after
 	// none, which is the same for all of them.
-	needed := make([]bool, len(siblings))
-	for _, cell := range down.involved {
-		if owner[cell] != None {
-			needed[owner[cell]] = true
+	needed := make([]bool, len(ids))
+	for _, one := range owner {
+		if one != None {
+			needed[one] = true
 		}
 	}
-	sources := make([]noise.Noise, 1+len(siblings))
+	sources := make([]noise.Noise, 1+len(ids))
 	sources[0] = noise.New(parent.Seed.Derive(refineStage).Derive(openDetail))
-	for k := range siblings {
+	for k, id := range ids {
 		switch {
 		case k == own:
 			sources[1+k] = noise.New(ctx.Seed)
 		case needed[k]:
-			sources[1+k] = noise.New(ctx.NodeSeed(m.Path.Parent().Child(siblings[k].id)).Derive(refineStage))
+			sources[1+k] = noise.New(ctx.NodeSeed(m.Path.Parent().Child(id)).Derive(refineStage))
 		}
 	}
 	fractal := noise.Fractal{
@@ -159,39 +141,45 @@ func refine(ctx *StageCtx, siblings []sibling, own, levels int) error {
 		return sources[1+whose].FBM(fractal, p.X, p.Y, p.Z)
 	}
 
-	// How strong the detail is at each of the parent's cells that has a say. The detail there is taken off before
-	// the heights are brought down, and all of it put back afterward, so that what is added is only what the parent's
-	// mesh could not show.
+	// How strong the detail is at each involved cell, and the parent's height there less the detail. It is taken off
+	// before the heights are brought down, and all of it put back afterward, so that what is added is only what the
+	// parent's mesh could not show.
 	level := detailBase * math.Pow(detailFiner, float64(parent.Mesh.Level-detailLevel))
-	strength := make([]float64, len(parent.Mesh.Pos))
-	base := slices.Clone(parent.Elevation)
+	strength := make([]float64, len(down.involved))
+	lowered := make([]float64, len(down.involved))
 	parallel(len(down.involved), func(start, end int) {
 		for k := start; k < end; k++ {
 			cell := down.involved[k]
 			east, north := parent.Mesh.Gradient(parent.Elevation, cell)
 			relief := math.Hypot(east, north) * math.Sqrt(down.reach[k])
-			strength[cell] = min(level+detailRelief*relief, detailLimit)
-			base[cell] -= strength[cell] * from(owner[cell], parent.Mesh.Pos[cell])
+			strength[k] = min(level+detailRelief*relief, detailLimit)
+			lowered[k] = parent.Elevation[cell] - strength[k]*from(owner[k], parent.Mesh.Pos[cell])
 		}
 	})
+	base := func(cell int32) float64 {
+		if k := down.slot[cell]; k != None {
+			return lowered[k]
+		}
+		return parent.Elevation[cell]
+	}
 	// The detail at a cell is that of each sibling with one of the parent's cells around it, by how near that cell is.
-	// Where it is of more than one, it is made as rough as that of one alone would be.
+	// Where it is of more than one, it is made as rough as that of one alone would be. A cell that was carried over
+	// is at its own index among the involved.
 	detail := func(cell int) float64 {
 		var whose [3]int32
 		var shares [3]float64
 		count := 0
-		for k, corner := range down.lineage.Corners[cell] {
+		for k, corner := range lineage.Corners[cell] {
 			if corner == sphere.NoVertex {
 				continue
 			}
-			source := mesh.Source[corner]
-			i := slices.Index(whose[:count], owner[source])
+			i := slices.Index(whose[:count], owner[corner])
 			if i < 0 {
 				i = count
-				whose[i] = owner[source]
+				whose[i] = owner[corner]
 				count++
 			}
-			shares[i] += down.lineage.Weights[cell][k] * strength[source]
+			shares[i] += lineage.Weights[cell][k] * strength[corner]
 		}
 		p := mesh.Pos[cell]
 		if count == 1 {
@@ -209,14 +197,28 @@ func refine(ctx *StageCtx, siblings []sibling, own, levels int) error {
 		return sum * total / math.Sqrt(squares)
 	}
 
-	ring := rings(parent.Mesh, siblings[own].cells, patchHalo)
-	fade := make([]float64, len(parent.Mesh.Pos))
-	for cell, steps := range ring {
-		if steps >= 0 && steps < patchHalo {
-			fade[cell] = 1
+	// The detail is whole at the cells carried over that are within the halo's last ring, and fades out across it.
+	fade := make([]float64, len(mesh.Source))
+	var ring, next []int32
+	for _, cell := range cells {
+		if at := down.slot[cell]; fade[at] == 0 {
+			fade[at] = 1
+			ring = append(ring, at)
 		}
 	}
-	brought := down.bring(base, parent.Elevation)
+	for step := 1; step < patchHalo; step++ {
+		next = next[:0]
+		for _, at := range ring {
+			for _, neighbor := range down.beside[at] {
+				if neighbor != None && fade[neighbor] == 0 {
+					fade[neighbor] = 1
+					next = append(next, neighbor)
+				}
+			}
+		}
+		ring, next = next, ring
+	}
+	brought := down.bring(base, whole(parent.Elevation))
 	m.Elevation = brought[0]
 	plain := brought[1]
 	if err := ctx.Canceled(); err != nil {
@@ -229,7 +231,12 @@ func refine(ctx *StageCtx, siblings []sibling, own, levels int) error {
 				m.Elevation[i] = parent.Elevation[mesh.Source[i]]
 				continue
 			}
-			kept := down.weigh(fade, i)
+			var kept float64
+			for k, corner := range lineage.Corners[i] {
+				if corner != sphere.NoVertex {
+					kept += lineage.Weights[i][k] * fade[corner]
+				}
+			}
 			if kept == 0 {
 				m.Elevation[i] = plain[i]
 				continue
@@ -239,35 +246,6 @@ func refine(ctx *StageCtx, siblings []sibling, own, levels int) error {
 	})
 	drainPuddles(m)
 	return ctx.Canceled()
-}
-
-// rings returns how many steps each cell of the mesh is from the nearest of the given cells, for those within limit
-// steps, and -1 for the rest.
-func rings(mesh *sphere.Mesh, cells []int32, limit int) []int8 {
-	ring := make([]int8, len(mesh.Pos))
-	for i := range ring {
-		ring[i] = -1
-	}
-	frontier := make([]int32, 0, len(cells))
-	for _, cell := range cells {
-		if ring[cell] < 0 {
-			ring[cell] = 0
-			frontier = append(frontier, cell)
-		}
-	}
-	for step := 1; step <= limit; step++ {
-		var next []int32
-		for _, cell := range frontier {
-			for _, neighbor := range mesh.Neighbors(cell) {
-				if ring[neighbor] < 0 {
-					ring[neighbor] = int8(step)
-					next = append(next, neighbor)
-				}
-			}
-		}
-		frontier = next
-	}
-	return ring
 }
 
 // drainPuddles raises to sea level the cells below it that the detail did not join to the sea, or that a course has cut

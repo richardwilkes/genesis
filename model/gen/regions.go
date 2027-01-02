@@ -45,6 +45,8 @@ const (
 	regionRounds = 3
 	// seatsDone is how much of the stage's work is done once those places are found.
 	seatsDone = 0.3
+	// spreadBands is how many bands the queue of spread has to the kilometers between two neighboring cells.
+	spreadBands = 64
 )
 
 // Region is a part of a continent, bounded by the sea and by the ridges and large rivers that part it from its
@@ -91,7 +93,7 @@ func regions(ctx *StageCtx) error {
 	// A cell of the land is of the continent that the nearest of the world's cells of land around it is of. Where the
 	// world has only sea around it, it is of the continent that the nearest cell settled that way is of, or of this
 	// one if there is no such cell in its part of the map.
-	lineage := mesh.Lineage()
+	lineage := ctx.lineage()
 	holder := make([]int32, count)
 	parallel(count, func(start, end int) {
 		for i := start; i < end; i++ {
@@ -178,10 +180,12 @@ func regions(ctx *StageCtx) error {
 			region.Area += mesh.Area[i]
 		}
 	}
-	for i := range m.Regions {
-		region := &m.Regions[i]
-		region.Extent = extent(mesh, region.Cells, sphere.Cap{Center: region.Center, Radius: region.Radius})
-	}
+	parallel(len(m.Regions), func(start, end int) {
+		for i := start; i < end; i++ {
+			region := &m.Regions[i]
+			region.Extent = extent(mesh, region.Cells, sphere.Cap{Center: region.Center, Radius: region.Radius})
+		}
+	})
 	order := make([]int32, len(m.Regions))
 	for i := range order {
 		order[i] = int32(i)
@@ -247,7 +251,8 @@ func spread(mesh *sphere.Mesh, seeds []int32, within func(cell int32) bool, cost
 		region[i] = None
 		nearest[i] = math.Inf(1)
 	}
-	var queue cellQueue
+	var queue bandQueue
+	queue.restart(0, spreadBands/(sphere.Spacing(mesh.Level)*kmPerRadian))
 	for i, seed := range seeds {
 		nearest[seed] = 0
 		queue.push(0, seed, int32(i))

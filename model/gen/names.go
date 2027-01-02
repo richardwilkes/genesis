@@ -269,14 +269,13 @@ func nameRegion(ctx *StageCtx) error {
 		return err
 	}
 
-	home := regionHome(m, int32(at))
 	lakes := ctx.Seed.Derive("lake")
 	for i := range m.Lakes {
 		lake := &m.Lakes[i]
 		switch {
 		case lake.Parent != None:
 			lake.Name = parent.Lakes[lake.Parent].Name
-		case home[lake.Cells[0]] != None:
+		case onRegion(m, int32(at), lake.Cells[0]):
 			lake.Name = namer.name(lakes.DeriveN(mesh.IDs[lake.Cells[0]]))
 		}
 	}
@@ -289,7 +288,7 @@ func nameRegion(ctx *StageCtx) error {
 		case river.Parent != None && !kept[river.Parent]:
 			kept[river.Parent] = true
 			river.Name = parent.Rivers[river.Parent].Name
-		case home[river.Cells[0]] != None:
+		case onRegion(m, int32(at), river.Cells[0]):
 			river.Name = namer.name(rivers.DeriveN(mesh.IDs[river.Cells[0]]))
 		}
 	}

@@ -39,7 +39,7 @@ rules that it goes by.
 
 - [x] The time of each part of the stages above, and the collector's share.
 - [x] What could be done about each, and what it would save.
-- [ ] What is a clear win, done, with the maps of "demo" shown to be the same.
+- [x] What is a clear win, done, with the maps of "demo" shown to be the same.
 - [ ] `plan/design.md`, where what was done changes it.
 
 ## Done when
@@ -197,6 +197,223 @@ The regions stage of a continent's map, all 4, and the stages of the world's map
 | A search of the world run beside the noise that follows it        | 18 ms of the world's 232 ms                     |
 | The largest site found as the sites about a city are marked down  | 40 ms of a continent's 1.9 s                    |
 
+## What was done
+
+- `parallel`, in `gen` and in `sphere`, splits its indexes into eight ranges for each core, and a goroutine takes
+  the next that is left once it is done with one. A loop that is shared out now keeps 13 to 15 cores busy.
+- `StageCtx` has the lineage of the map's mesh and the descent from the parent's map for the stages of a tier, each
+  worked out when it is first asked for. Refine, the climate and the water share them, and the settlements work
+  the lineage out once where they did twice. The water lets them go before its flood, and the roads and the
+  highways before their searches, so that the flood and the searches hold nothing that they did not before. The
+  lineage of a region's mesh is now worked out three times, by refine, by the settlements and by the roads for the
+  highways that they hold, and that of a continent's three times where it was five.
+- `sphere.Mesh.LineageOf` gives the lineage of one vertex by itself, from the vertices that it lies between. The
+  names stage asks it for the few lakes and rivers that the region's map has of its own, in place of working out
+  which cell of the continent's every cell is by.
+- `descent` keeps what it reads by the involved cells alone, those carried over first, so that a corner of a cell
+  is its own place among them: where each is, what is beside it, and for each layer its value and its slope there.
+  `bring` keeps the cells with a say for the last four sets of corners that it came to, and takes a layer as a
+  function, which it asks only about the involved cells and the ones beside them. The climate's derived layers
+  are such functions and are no longer made.
+- `refine` takes whose each of the parent's cells is from the parent's map, which has it as a layer, and keeps how
+  strong the detail is, the lowered heights and how much of the detail is kept for the involved cells alone.
+- `settlements` sums the people about each cell that was carried over, and `smoothCarried` evens them out over
+  those cells and the two rings around them. A pass brings nothing further than a ring, so that is what the
+  whole continent smoothed gives at those cells, to the last bit.
+- `distanceFrom` and `growPlates` take their cells from a `bandQueue`, and put a cell in it only with a distance no
+  greater than the least that it is waiting with. `spread` takes its cells from one too. Each gives up its cells in
+  the order that the heap did.
+- `highestFirst` sorts the cells for `levelAbove` by the digits of their values, 16 bits at a time.
+- `precipitation` carries the moisture of all four seasons in each step, swaps the rain of a step with that of the
+  step before in place of copying it, and sums what is measured as it falls.
+- The extents of a continent's regions, and of the world's continents, are worked out among the cores.
+
+The parts again, by the same timers, for the 189 regions one at a time:
+
+| Part of a region's stage                       | Was    | Is     | Work, was | Is     |
+| ---------------------------------------------- | ------ | ------ | --------- | ------ |
+| refine: the mesh                               | 2.18 s | 1.67 s | 14.5 s    | 15.2 s |
+| refine: the lineage of the mesh                | 0.45 s | 0.36 s | 4.06 s    | 4.09 s |
+| refine: the continent's cells with a say       | 0.13 s | 0.12 s |           |        |
+| refine: whose each is, the strength, the halo  | 0.51 s | 0.10 s |           |        |
+| refine: two layers brought down                | 1.92 s | 0.85 s | 21.2 s    | 11.9 s |
+| refine: the detail added                       | 2.83 s | 2.29 s | 33.6 s    | 33.9 s |
+| refine: the puddles raised                     | 0.59 s | 0.59 s |           |        |
+| refine                                         | 8.62 s | 5.97 s | 75.4 s    | 66.7 s |
+| climate: the continent's layers at sea level   | 0.49 s |        |           |        |
+| climate: the lineage and the cells with a say  | 0.59 s |        |           |        |
+| climate: nine layers brought down              | 2.81 s | 1.39 s | 29.8 s    | 18.8 s |
+| climate: the layers fitted to the land         | 0.46 s | 0.35 s |           |        |
+| climate                                        | 4.35 s | 1.75 s | 39.4 s    | 23.5 s |
+| settlements: the lineage of the mesh           | 0.91 s | 0.38 s |           |        |
+| settlements: the continent's cell each is by   | 0.11 s | 0.09 s |           |        |
+| settlements: what the land feeds               | 0.64 s | 0.40 s |           |        |
+| settlements: the people about each cell        | 1.11 s | 0.91 s |           |        |
+| settlements: those evened out                  | 0.37 s | 0.13 s |           |        |
+| settlements: what each site is worth           | 0.76 s | 0.57 s |           |        |
+| settlements: the best sites, the places chosen | 0.71 s | 0.70 s |           |        |
+| settlements                                    | 4.63 s | 3.17 s | 26.9 s    | 20.7 s |
+| names                                          | 0.67 s | 0.09 s | 5.13 s    | 0.09 s |
+
+Bringing layers down takes 41 ns a cell before a layer is touched where it took 78 ns, and 4.1 ns for each layer
+where it took 4.6 ns. The detail and the mesh are the work that they were and are done sooner, by cores that no
+longer wait. The regions' maps took 281 s of work in all by these timers and take 254 s.
+
+| Part of a continent's regions stage or of the world's map | Was      | Is      |
+| --------------------------------------------------------- | -------- | ------- |
+| regions: the regions grown                                | 509 ms   | 398 ms  |
+| regions: their cells and their extents                    | 335 ms   | 55 ms   |
+| regions: how far each cell counts for                     | 21 ms    | 17 ms   |
+| regions: the rest                                         | 202 ms   | 200 ms  |
+| regions, 4 continents                                     | 1,067 ms | 670 ms  |
+| tectonics: the plates grown                               | 45.7 ms  | 15.9 ms |
+| tectonics: how far each cell is from the edge of a plate  | 42.5 ms  | 16.8 ms |
+| tectonics: the level above which it is continental        | 14.1 ms  | 1.7 ms  |
+| tectonics                                                 | 115 ms   | 45 ms   |
+| elevation: how far each cell is from the crust's margin   | 46.4 ms  | 18.9 ms |
+| elevation: how far from each kind of boundary             | 22.8 ms  | 9.7 ms  |
+| elevation: the heights                                    | 16.1 ms  | 12.6 ms |
+| elevation: sea level, twice                               | 28.5 ms  | 3.4 ms  |
+| elevation                                                 | 115 ms   | 46 ms   |
+| temperature: how far each cell is from the sea            | 46.0 ms  | 18.1 ms |
+| temperature                                               | 50 ms    | 21 ms   |
+| precipitation: the rates of each season                   | 18.4 ms  | 8.3 ms  |
+| precipitation: the moisture carried, with the rain summed | 140 ms   | 70 ms   |
+| precipitation                                             | 160 ms   | 80 ms   |
+| partition: how far each cell is from a mainland           | 44.4 ms  | 14.9 ms |
+| partition: the middles and the extents                    | 13.3 ms  | 6.3 ms  |
+| partition                                                 | 59 ms    | 23 ms   |
+
+The figures of [phase 40](phase-40-timings.md), with `./genesis -timing generation -seed demo` by the build before
+and the build after, the second run against the rows of the first. All 194 maps were the same to the last bit.
+
+| Figure                         | Was    | Is     | Cores, was | Is   |
+| ------------------------------ | ------ | ------ | ---------- | ---- |
+| The world's map                | 516 ms | 233 ms | 3.3        | 6.6  |
+| The 4 continents               | 2.42 s | 1.91 s | 3.0        | 3.7  |
+| The 189 regions, one at a time | 79.3 s | 70.1 s | 3.5        | 3.5  |
+| A region, mean                 | 420 ms | 371 ms |            |      |
+| A region, at the most          | 1.31 s | 1.20 s |            |      |
+| World: precipitation           | 152 ms | 78 ms  | 6.2        | 12.5 |
+| World: elevation               | 115 ms | 45 ms  | 2.6        | 5.0  |
+| World: tectonics               | 113 ms | 41 ms  | 2.1        | 4.1  |
+| World: partition               | 60 ms  | 23 ms  | 1.0        | 1.5  |
+| World: temperature             | 48 ms  | 22 ms  | 1.5        | 2.1  |
+| World: winds                   | 16 ms  | 14 ms  | 4.2        | 4.9  |
+| Continents: regions            | 1.09 s | 694 ms | 1.3        | 2.0  |
+| Continents: hydrology          | 485 ms | 486 ms | 1.4        | 1.3  |
+| Continents: highways           | 357 ms | 362 ms | 4.2        | 4.7  |
+| Continents: refine             | 199 ms | 152 ms | 8.6        | 10.1 |
+| Continents: cities             | 175 ms | 158 ms | 5.7        | 7.3  |
+| Continents: climate            | 87 ms  | 41 ms  | 10.4       | 13.7 |
+| Regions: hydrology             | 36.9 s | 35.9 s | 1.7        | 1.7  |
+| Regions: roads                 | 22.6 s | 22.0 s | 3.0        | 3.2  |
+| Regions: refine                | 8.74 s | 5.97 s | 8.6        | 11.2 |
+| Regions: settlements           | 4.69 s | 3.22 s | 5.7        | 6.4  |
+| Regions: climate               | 4.40 s | 1.76 s | 8.8        | 13.4 |
+| Regions: biomes                | 1.26 s | 1.18 s | 2.8        | 3.1  |
+| Regions: names                 | 674 ms | 98 ms  | 7.4        | 1.0  |
+
+The four stages of a region that the phase is about took 18.5 s and take 11.0 s. The hydrology and the roads,
+which are five sixths of what the regions now take, are those of phases 43 and 44.
+
+The work, as against the time by the clock: the same command with `-regions 48` and `GOMAXPROCS=1`, by both builds.
+All 53 maps were the same.
+
+| On one core, 48 regions | Was    | Is     |
+| ----------------------- | ------ | ------ |
+| The world's map         | 1.46 s | 1.15 s |
+| The 4 continents        | 6.08 s | 5.65 s |
+| The 48 regions          | 62.1 s | 54.1 s |
+| Regions: refine         | 16.7 s | 14.5 s |
+| Regions: hydrology      | 14.8 s | 14.6 s |
+| Regions: roads          | 14.6 s | 14.9 s |
+| Regions: climate        | 8.36 s | 4.97 s |
+| Regions: settlements    | 5.85 s | 4.42 s |
+| Regions: names          | 1.07 s | 22 ms  |
+| Continents: regions     | 1.36 s | 1.29 s |
+| Continents: refine      | 1.33 s | 1.19 s |
+| Continents: climate     | 659 ms | 421 ms |
+| World: precipitation    | 777 ms | 646 ms |
+| World: elevation        | 268 ms | 203 ms |
+| World: tectonics        | 212 ms | 150 ms |
+| World: partition        | 60 ms  | 31 ms  |
+| World: temperature      | 66 ms  | 41 ms  |
+
+So an eighth of the work of a region's map is gone, and a fifth of the world's. The rest of what the clock shows
+for the world's map and the continents' is their loops shared among more of the cores.
+
+The pass that cuts the overview of every region, with `./genesis -timing pass -seed demo -together 8,1`, by both
+builds:
+
+| At once | Was    | Is     | Most memory, was | Is       | Most in values, was | Is       |
+| ------- | ------ | ------ | ---------------- | -------- | ------------------- | -------- |
+| 8       | 21.1 s | 18.6 s | 12.41 GB         | 12.36 GB | 12.09 GB            | 12.30 GB |
+| 1       | 80.3 s | 71.1 s | 3.89 GB          | 3.85 GB  | 3.60 GB             | 3.74 GB  |
+
+With 16 at once the pass takes 19.1 s and 20.68 GB, where [phase 44](phase-44-routing.md) has 21.9 s and 20.03 GB.
+The most that the program holds is within what two runs of one build differ by. The most in its values is 0.1 to
+0.2 GB more, which with one map at a time is what had yet to be collected and not what was in use: with the
+collector told to run ten times as often, `GOGC=10`, which leaves little uncollected, the same passes give
+
+| At once, `GOGC=10` | Was, two runs    | Is      | Most in values, was | Is      |
+| ------------------ | ---------------- | ------- | ------------------- | ------- |
+| 8                  | 7.46 GB, 7.34 GB | 7.67 GB | 7.02 GB, 7.00 GB    | 7.32 GB |
+| 1                  | 2.43 GB, 2.38 GB | 2.38 GB | 2.27 GB, 2.19 GB    | 2.15 GB |
+
+One map at a time holds no more than it did. Eight at once held 0.3 GB more at the worst moment of that run, 4%,
+and nothing holds more for a map than it did. What is likely is that more of the eight are in their flood or
+their searches at one time, since the stages that were made shorter are the ones that take the least memory.
+
+## What was looked at and left
+
+- The collector: see "What was found". Nothing is to be had from it, and `GOGC` is left alone.
+- The going of a region's roads worked out only where a road could run. Told by the continent's cells that lie
+  within the room of a road or along a highway, with room to spare for what is not known until the searches run,
+  64% of the dry cells of 24 regions are where one could. That is 0.8 s of the 21 s that the roads take by the
+  clock, 4% of the stage, and 8 s of its 65 s of work. A cell that was left out and that a search then read would
+  give other roads, with nothing to say so.
+- The lineage kept from the terrain's tier to the tier of the places, which would leave one working out where
+  there are two. The tiers of a map are made by goroutines of their own, each of which may be stopped, so something
+  would have to let the lineage go whenever the tier after it is not made.
+- The roads holding their highways by the lineage that the settlements worked out, which was done and taken out
+  again. It has the lineage held while the going of every cell is worked out: the roads took 21.3 s and 21.5 s
+  with it in two runs where they take 22.0 s, and the pass with one region at a time held 4.12 GB and 4.04 GB
+  against 3.85 GB, with 3.79 GB and 3.85 GB in its values against 3.74 GB. Likewise a continent's regions work the
+  lineage out again, 11 ms for the four, in place of its being kept through the flood.
+- The people about each of the continent's cells, summed on one core: 0.9 s of the settlements' 3.2 s. A sum goes
+  by the order of what is added, which for a cell of the continent's is the order of the region's cells about it,
+  so sharing them out would give other sums. The best site about each cell and the choosing of the places, 0.3 s
+  and 0.4 s on one core, are likewise what is left of the stage.
+- The puddles that refine raises, 0.59 s on one core, and the wetlands of the biomes stage, 0.6 s of its 1.2 s:
+  both follow the cells of a stretch of water or of wet ground from one to the next.
+- The detail that refine adds, 2.3 s by the clock and 34 s of work, is the noise at each cell, three octaves of it
+  and the same again where two siblings meet. [Phase 43](phase-43-draining.md) made the noise take half the time.
+- Growing the regions of a continent, 400 ms of the 690 ms that the stage now takes. Half of what is left is
+  the queue and the rest is the memory of the cells beside each one, as for a road before
+  [phase 44](phase-44-routing.md) kept what a search reads of a cell in one record: an eighth, if the same held.
+- The two searches of the world's stages that could run while the cores work out the noise beside them, 18 ms of
+  232 ms, and the largest site of a continent found in the pass that marks down the sites about a city, 40 ms of
+  1.9 s.
+- A continent's cities, 150 ms, and its hydrology and highways, which phases 43 and 44 looked at.
+
 ## Notes and deviations
 
-None yet.
+- The lineage of a region's mesh was worked out seven times, where "What to explore" has six: the roads stage
+  worked it out as well, for the highways that it holds.
+- `parallel` was changed in `sphere` as in `gen`, though the mesh was [phase 42](phase-42-refining.md)'s: what
+  holds the one up held up the other.
+- Whose each of the parent's cells is was a list of the cells of each sibling, which `refine` wrote out over the
+  parent's cells. The parent's map has it as a layer, `Continent` or `Region`, so `refine` reads that, and the
+  `sibling` type is gone.
+- The bands of a queue are 16 to the distance between two cells for a distance and for the plates, and 64 to the
+  distance between two regions' places for the regions, by trial: with 4 the regions were grown in 6% less time,
+  and with 64 in a fifth less.
+- A search that puts a cell in its queue only with the least distance that it waits with gives the cells up in the
+  order that it did, since a cell that waits with a greater one is passed over when it comes up. A distance that is
+  equal is still put in, so that which of two cells at one distance comes first is as it was.
+- The tests hold what is new to what it took the place of: `TestSmoothCarried` to `smooth` over the whole of the
+  parent's mesh, `TestHighestFirst` to a stable sort, `TestLineage` has `LineageOf` give what `Lineage` does, and
+  the test of `Gradient` has `GradientOf` give the same. `rings` and the weights of a cell's corners were moved to
+  the tests that still use them.
+- The time of each part of a stage is not a figure of the command. It was had from timers that were not kept.

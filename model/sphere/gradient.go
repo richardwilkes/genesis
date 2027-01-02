@@ -44,3 +44,28 @@ func (m *Mesh) Gradient(values []float64, i int32) (east, north float64) {
 	}
 	return (float64(ev*nn) - float64(nv*en)) / det, (float64(nv*ee) - float64(ev*en)) / det
 }
+
+// GradientOf returns what Gradient does, for a layer whose value at each cell is what value returns for it. It is for
+// a layer that is wanted at few of the mesh's cells.
+func (m *Mesh) GradientOf(value func(cell int32) float64, i int32) (east, north float64) {
+	p := m.Pos[i]
+	eastward, northward := Tangent(p)
+	own := value(i)
+	var ee, en, nn, ev, nv float64
+	for _, neighbor := range m.Neighbors(i) {
+		offset := m.Pos[neighbor].Sub(p)
+		e := offset.Dot(eastward)
+		n := offset.Dot(northward)
+		rise := value(neighbor) - own
+		ee += float64(e * e)
+		en += float64(e * n)
+		nn += float64(n * n)
+		ev += float64(e * rise)
+		nv += float64(n * rise)
+	}
+	det := float64(ee*nn) - float64(en*en)
+	if det == 0 {
+		return 0, 0
+	}
+	return (float64(ev*nn) - float64(nv*en)) / det, (float64(nv*ee) - float64(ev*en)) / det
+}

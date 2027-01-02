@@ -169,6 +169,10 @@ func TestLineage(t *testing.T) {
 	for i := range int32(len(patch.Pos)) {
 		corners := lineage.Corners[i]
 		weights := lineage.Weights[i]
+		// One vertex asked for by itself has the same.
+		theirs, shares := patch.LineageOf(i)
+		c.Equal(corners, theirs)
+		c.Equal(weights, shares)
 		var at sphere.Vec3
 		var total float64
 		used := 0

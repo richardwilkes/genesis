@@ -27,6 +27,9 @@ const (
 	// boundaryShare is the share of the plates' relative motion that must be toward or away from each other for a
 	// boundary to count as convergent or divergent rather than transform.
 	boundaryShare = 0.4
+	// plateBands is how many bands the queue that grows the plates has to what a plate takes to grow from one cell
+	// to the next, where the going is neither easy nor hard.
+	plateBands = 16
 )
 
 // tectonics divides the world into plates, gives each a motion and a share of continental crust, and classes the
@@ -118,8 +121,16 @@ func growPlates(ctx *StageCtx, rates []float64) {
 	for i := range m.Plate {
 		m.Plate[i] = -1
 	}
-	var queue cellQueue
+	// soonest holds the least that each cell is waiting in the queue with. A plate that would come to it later than
+	// that would be passed over when the queue came to it, so it is not put in the queue at all.
+	soonest := make([]float64, len(mesh.Pos))
+	for i := range soonest {
+		soonest[i] = math.Inf(1)
+	}
+	var queue bandQueue
+	queue.restart(0, plateBands/sphere.Spacing(mesh.Level))
 	for i := range m.Plates {
+		soonest[m.Plates[i].Origin] = 0
 		queue.push(0, m.Plates[i].Origin, int32(i))
 	}
 	for queue.len() > 0 {
@@ -132,7 +143,10 @@ func growPlates(ctx *StageCtx, rates []float64) {
 			if m.Plate[neighbor] < 0 {
 				step := mesh.Pos[item.cell].Sub(mesh.Pos[neighbor]).Length()
 				step *= (resistance[item.cell] + resistance[neighbor]) / 2 / rates[item.tag]
-				queue.push(item.key+step, neighbor, item.tag)
+				if key := item.key + step; key <= soonest[neighbor] {
+					soonest[neighbor] = key
+					queue.push(key, neighbor, item.tag)
+				}
 			}
 		}
 	}

@@ -14,13 +14,16 @@ import (
 	"runtime"
 	"slices"
 	"sync"
+	"sync/atomic"
 )
 
 const (
 	// noSide is the side that stands for none.
 	noSide = -1
-	// grain is the least number of indexes that parallel gives a goroutine.
+	// grain is the least number of indexes that shares and parallel give a goroutine, and turns how many ranges
+	// parallel splits the indexes into for each goroutine that takes them.
 	grain = 4096
+	turns = 8
 )
 
 // after and before hold the corner of a triangle that follows each and the one that comes before it.
@@ -409,9 +412,31 @@ func abreast(bounds []int, fn func(share, from, to int)) {
 	wg.Wait()
 }
 
-// parallel shares out the indexes [0, n) and calls fn with each range, as abreast does.
+// parallel splits the indexes [0, n) into contiguous ranges and calls fn with each, on as many goroutines as shares
+// has ranges for them, returning once all have finished. A goroutine takes the next range that is left once it is
+// done with one, so that a core which is slower than the others holds up no more than a range. What fn computes for
+// an index must not depend on what it computes for any other.
 func parallel(n int, fn func(from, to int)) {
-	abreast(shares(n), func(_, from, to int) { fn(from, to) })
+	workers := max(min(runtime.GOMAXPROCS(0), n/grain), 1)
+	if workers == 1 {
+		fn(0, n)
+		return
+	}
+	size := max(n/(workers*turns), grain/turns)
+	var next atomic.Int64
+	var wg sync.WaitGroup
+	for range workers {
+		wg.Go(func() {
+			for {
+				from := int(next.Add(int64(size))) - size
+				if from >= n {
+					return
+				}
+				fn(from, min(from+size, n))
+			}
+		})
+	}
+	wg.Wait()
 }
 
 // gather is parallel for a fn that returns what it found in its range, in the order of the indexes. It returns what

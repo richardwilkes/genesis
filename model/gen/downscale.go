@@ -28,21 +28,17 @@ func downscale(ctx *StageCtx) error {
 	mesh := m.Mesh
 	count := len(mesh.Pos)
 
-	// The land as the parent's map has it, which is what its temperatures are for.
-	ground := make([]float64, len(parent.Elevation))
-	for i, height := range parent.Elevation {
-		ground[i] = max(height, 0)
-	}
-	layers := make([][]float64, 0, 1+2*SeasonCount)
+	// The land as the parent's map has it, which is what its temperatures are for, and those as they would be at sea
+	// level.
+	ground := func(cell int32) float64 { return max(parent.Elevation[cell], 0) }
+	layers := make([]layer, 0, 1+2*SeasonCount)
 	layers = append(layers, ground)
 	for season := range SeasonCount {
-		seaLevel := make([]float64, len(ground))
-		for i, t := range parent.Temperature[season] {
-			seaLevel[i] = t + lapsePerMeter*ground[i]
-		}
-		layers = append(layers, seaLevel, parent.Precipitation[season])
+		warmth := parent.Temperature[season]
+		seaLevel := func(cell int32) float64 { return warmth[cell] + lapsePerMeter*ground(cell) }
+		layers = append(layers, seaLevel, whole(parent.Precipitation[season]))
 	}
-	brought := newDescent(parent.Mesh, mesh).bring(layers...)
+	brought := ctx.descent().bring(layers...)
 	if err := ctx.Canceled(); err != nil {
 		return err
 	}

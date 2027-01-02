@@ -101,16 +101,17 @@ func settlements(ctx *StageCtx) error {
 		return errs.New(i18n.Text("the continent has no %q", string(m.Path)))
 	}
 	region := &parent.Regions[at]
-	lineage := mesh.Lineage()
-	home := regionHome(m, int32(at))
+	lineage := ctx.lineage()
+	home := regionHome(m, int32(at), lineage)
 	feeds, worth := habitat(m, func(cell int) bool { return home[cell] != None })
 	if err := ctx.Canceled(); err != nil {
 		return err
 	}
 	ctx.Progress(0.3)
 
-	// The people within reach of a place are those of the continent's cells around it.
-	around := make([]float64, len(parent.Mesh.Pos))
+	// The people within reach of a place are those of the continent's cells around it. Only the cells that the map
+	// carried over have any of its people, and each of those is at its own index in the map's mesh.
+	around := make([]float64, len(mesh.Source))
 	ground := make([]float64, len(around))
 	for i := range count {
 		for k, corner := range lineage.Corners[i] {
@@ -118,8 +119,8 @@ func settlements(ctx *StageCtx) error {
 				break
 			}
 			share := lineage.Weights[i][k] * mesh.Area[i]
-			around[mesh.Source[corner]] += share * feeds[i]
-			ground[mesh.Source[corner]] += share
+			around[corner] += share * feeds[i]
+			ground[corner] += share
 		}
 	}
 	for i, area := range ground {
@@ -127,7 +128,7 @@ func settlements(ctx *StageCtx) error {
 			around[i] /= area
 		}
 	}
-	around = smooth(parent.Mesh, around, settleReach)
+	around = smoothCarried(parent.Mesh, mesh, around, settleReach)
 	chance := noise.New(ctx.Seed)
 	parallel(count, func(start, end int) {
 		for i := start; i < end; i++ {
@@ -139,7 +140,7 @@ func settlements(ctx *StageCtx) error {
 				if corner == sphere.NoVertex {
 					break
 				}
-				near += lineage.Weights[i][k] * around[mesh.Source[corner]]
+				near += lineage.Weights[i][k] * around[corner]
 			}
 			p := mesh.Pos[i].Scale(kmPerRadian / settleChanceWidth)
 			worth[i] *= near * math.Exp(settleChance*chance.At(p.X, p.Y, p.Z))
@@ -355,10 +356,9 @@ func apart(people float64) float64 {
 
 // regionHome returns, for each cell of a region's map that is on the region's land, the cell of the continent's map
 // that it is nearest to, and None for a cell that is another region's, in the sea or at the edge of the map. at is
-// the region's index in the continent's Regions.
-func regionHome(m *Map, at int32) []int32 {
+// the region's index in the continent's Regions, and lineage the lineage of the map's mesh.
+func regionHome(m *Map, at int32, lineage *sphere.Lineage) []int32 {
 	mesh := m.Mesh
-	lineage := mesh.Lineage()
 	home := make([]int32, len(mesh.Pos))
 	parallel(len(home), func(start, end int) {
 		for i := start; i < end; i++ {
@@ -372,4 +372,22 @@ func regionHome(m *Map, at int32) []int32 {
 		}
 	})
 	return home
+}
+
+// onRegion returns whether a cell of a region's map is on the region's land, which is to say whether regionHome has
+// a cell of the continent's map for it. It is for a stage that asks it of few cells.
+func onRegion(m *Map, at, cell int32) bool {
+	if m.Elevation[cell] < 0 || !m.Mesh.Complete(cell) {
+		return false
+	}
+	corners, weights := m.Mesh.LineageOf(cell)
+	var most float64
+	nearest := int32(None)
+	for k, corner := range corners {
+		if corner != sphere.NoVertex && weights[k] > most {
+			most = weights[k]
+			nearest = m.Mesh.Source[corner]
+		}
+	}
+	return m.Parent.Region[nearest] == at
 }

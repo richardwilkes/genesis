@@ -108,7 +108,7 @@ func pin(ctx *StageCtx, how pinning) *pins {
 	parent := ctx.Parent
 	mesh := m.Mesh
 	count := len(mesh.Pos)
-	lineage := mesh.Lineage()
+	lineage := ctx.lineage()
 	p := &pins{
 		gate:  make([]int32, count),
 		trunk: make([]int32, count),
@@ -946,6 +946,9 @@ func (r *courseRouter) route(s *search, a, b int32, top, bottom float64) []int32
 func drainPinned(ctx *StageCtx) error {
 	how := pinnings[ctx.Map.Path.Level()]
 	fixed := pin(ctx, how)
+	// The flood takes much memory and wants nothing of what the tier's stages have worked out but what the pins hold.
+	// A later stage that wants it works it out again.
+	ctx.letGo()
 	if err := ctx.Canceled(); err != nil {
 		return err
 	}

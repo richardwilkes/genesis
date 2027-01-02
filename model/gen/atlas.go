@@ -658,6 +658,7 @@ func (a *Atlas) generate(ctx context.Context, one *making, stages []Stage, at ti
 	if at == terrainTier && one.parent == nil {
 		m.Mesh = sphere.NewIcosphere(m.Params.WorldMeshLevel)
 	}
+	kept := &workings{}
 	for i, stage := range stages {
 		if stage.tier != at {
 			continue
@@ -679,6 +680,7 @@ func (a *Atlas) generate(ctx context.Context, one *making, stages []Stage, at ti
 			report: func(fraction float64) {
 				one.tell(stage.Name, (float64(i)+fraction)/float64(len(stages)))
 			},
+			kept: kept,
 		}
 		stageCtx.Progress(0)
 		if one.err = stage.Run(stageCtx); one.err != nil {

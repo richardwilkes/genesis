@@ -35,5 +35,8 @@ func TestGradient(t *testing.T) {
 		east, north := m.Gradient(values, i)
 		c.True(math.Abs(east-1000*along.Dot(eastward)) < 8, "cell %d rises %v to the east", i, east)
 		c.True(math.Abs(north-1000*along.Dot(northward)) < 8, "cell %d rises %v to the north", i, north)
+		// A layer that is given as a function has the same slope, to the last bit.
+		alsoEast, alsoNorth := m.GradientOf(func(cell int32) float64 { return values[cell] }, i)
+		c.True(east == alsoEast && north == alsoNorth, "cell %d", i)
 	}
 }

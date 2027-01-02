@@ -15,11 +15,13 @@ import (
 	"runtime"
 	"strconv"
 	"sync"
+	"sync/atomic"
 
 	"github.com/richardwilkes/genesis/model/enums/level"
 	"github.com/richardwilkes/genesis/model/enums/settlement"
 	"github.com/richardwilkes/genesis/model/seed"
 	"github.com/richardwilkes/genesis/model/spec"
+	"github.com/richardwilkes/genesis/model/sphere"
 )
 
 // Version identifies the generation algorithms. It is raised whenever a change to them alters what a spec generates,
@@ -72,6 +74,44 @@ type StageCtx struct {
 	// note is called with each thing a stage is told of the spec. It may be nil.
 	note   func(told)
 	report func(fraction float64)
+	// kept is what the stages of the map's tier share of what they work out. It is made when it is first wanted.
+	kept *workings
+}
+
+// workings is what a stage of a map works out that a later stage of the same tier wants as well. It is let go once
+// the tier is done.
+type workings struct {
+	lineage *sphere.Lineage
+	descent *descent
+}
+
+// lineage returns the lineage of the map's mesh, which the stages of a tier work out once between them.
+func (c *StageCtx) lineage() *sphere.Lineage {
+	if c.kept == nil {
+		c.kept = &workings{}
+	}
+	if c.kept.lineage == nil {
+		c.kept.lineage = c.Map.Mesh.Lineage()
+	}
+	return c.kept.lineage
+}
+
+// descent returns what brings the layers of the parent's map down to the map's mesh, which the stages of a tier work
+// out once between them.
+func (c *StageCtx) descent() *descent {
+	lineage := c.lineage()
+	if c.kept.descent == nil {
+		c.kept.descent = newDescent(c.Parent.Mesh, c.Map.Mesh, lineage)
+	}
+	return c.kept.descent
+}
+
+// letGo has the tier keep nothing of what its stages have worked out so far, so that a stage which wants it after
+// that works it out again. It is for a stage that wants no more of it and has work ahead that takes much memory.
+func (c *StageCtx) letGo() {
+	if c.kept != nil {
+		*c.kept = workings{}
+	}
 }
 
 // question is a kind of thing that the spec says of a node.
@@ -244,18 +284,33 @@ var pinnings = map[level.Level]pinning{
 	level.Region:    {rivers: riverLimits{flow: 5, basin: 200}, course: 0, edge: true, carry: true},
 }
 
-// parallel splits the indexes [0, n) into contiguous ranges and calls fn with each range on a goroutine of its own,
-// returning once all have finished. What fn computes for an index must not depend on what it computes for any other,
-// so that the way the indexes are split cannot change the result.
+// parallelTurns is how many ranges parallel splits the indexes into for each goroutine that takes them.
+const parallelTurns = 8
+
+// parallel splits the indexes [0, n) into contiguous ranges and calls fn with each range, on as many goroutines as
+// there are cores, returning once all have finished. A goroutine takes the next range that is left once it is done
+// with one, so that a core which is slower than the others, or busy with something else, holds up no more than a
+// range. What fn computes for an index must not depend on what it computes for any other, so that the way the indexes
+// are split cannot change the result.
 func parallel(n int, fn func(start, end int)) {
 	workers := min(runtime.GOMAXPROCS(0), n)
 	if workers <= 1 {
 		fn(0, n)
 		return
 	}
+	size := max(n/(workers*parallelTurns), 1)
+	var next atomic.Int64
 	var wg sync.WaitGroup
-	for i := range workers {
-		wg.Go(func() { fn(i*n/workers, (i+1)*n/workers) })
+	for range workers {
+		wg.Go(func() {
+			for {
+				start := int(next.Add(int64(size))) - size
+				if start >= n {
+					return
+				}
+				fn(start, min(start+size, n))
+			}
+		})
 	}
 	wg.Wait()
 }

@@ -730,6 +730,34 @@ func TestBiomes(t *testing.T) {
 	}
 }
 
+// TestHighestFirst checks that the cells whose values are the same come in rising order, a zero of either sign among
+// them, whichever digits of their values differ.
+func TestHighestFirst(t *testing.T) {
+	c := check.New(t)
+	rnd := seed.New("order").Rand()
+	values := []float64{0, math.Copysign(0, -1), math.Inf(1), math.Inf(-1), 0, -1e-300, 1e-300, math.Copysign(0, -1)}
+	for len(values) < 5000 {
+		// A few values many times over, and as many that differ only in their last digits.
+		values = append(values, float64(rnd.Intn(40)-20)/8, 1e6+float64(rnd.Intn(1000))*1e-9, -rnd.Float64())
+	}
+	want := make([]int32, len(values))
+	for i := range want {
+		want[i] = int32(i)
+	}
+	slices.SortStableFunc(want, func(a, b int32) int {
+		switch {
+		case values[a] > values[b]:
+			return -1
+		case values[a] < values[b]:
+			return 1
+		default:
+			return 0
+		}
+	})
+	c.Equal(want, highestFirst(values))
+	c.Equal([]int32{}, highestFirst(nil))
+}
+
 func TestPartition(t *testing.T) {
 	c := check.New(t)
 	// Every cell of the land is in one continent, and no cell of the sea is in any.

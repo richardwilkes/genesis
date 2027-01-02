@@ -212,7 +212,12 @@ func partition(ctx *StageCtx) error {
 				continent.Radius = max(continent.Radius, continent.Center.AngleTo(mesh.Pos[cell]))
 			}
 		}
-		continent.Extent = extent(mesh, continent.Cells, sphere.Cap{Center: continent.Center, Radius: continent.Radius})
 	}
+	parallel(len(m.Continents), func(start, end int) {
+		for i := start; i < end; i++ {
+			continent := &m.Continents[i]
+			continent.Extent = extent(mesh, continent.Cells, sphere.Cap{Center: continent.Center, Radius: continent.Radius})
+		}
+	})
 	return nil
 }

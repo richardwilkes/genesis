@@ -72,9 +72,9 @@ func TestRefine(t *testing.T) {
 			// Where none of the parent's cells around a cell is within the halo's last ring, the detail has faded out:
 			// the height is what the parent's heights alone give, unless the cell is in a hollow by the sea that was
 			// raised to sea level.
-			plain := newDescent(parent.Mesh, mesh).bring(parent.Elevation)[0]
-			ring := rings(parent.Mesh, given(t, m), patchHalo)
 			lineage := mesh.Lineage()
+			plain := newDescent(parent.Mesh, mesh, lineage).bring(whole(parent.Elevation))[0]
+			ring := rings(parent.Mesh, given(t, m), patchHalo)
 			faded := 0
 			for i := len(mesh.Source); i < len(mesh.Pos); i++ {
 				if slices.ContainsFunc(lineage.Corners[i][:], func(corner int32) bool {
@@ -1472,6 +1472,60 @@ func levelLand(mesh *sphere.Mesh) *Map {
 	return m
 }
 
+// TestSmoothCarried checks that a layer which only the cells carried over have anything of is smoothed at those cells
+// as it is when the whole of the parent's map is, to the last bit.
+func TestSmoothCarried(t *testing.T) {
+	c := check.New(t)
+	parent := sphere.NewIcosphere(5)
+	mesh := parent.Refine([]int32{40, 41, 900}, 1, 1)
+	rnd := seed.New("smooth").Rand()
+	values := make([]float64, len(mesh.Source))
+	all := make([]float64, len(parent.Pos))
+	for i, source := range mesh.Source {
+		values[i] = rnd.Float64()
+		all[source] = values[i]
+	}
+	for passes := range 5 {
+		want := smooth(parent, slices.Clone(all), passes)
+		got := smoothCarried(parent, mesh, values, passes)
+		for i, source := range mesh.Source {
+			if got[i] != want[source] {
+				t.Fatalf("after %d passes cell %d has %v, and %v with the whole map smoothed", passes, i, got[i], want[source])
+			}
+		}
+		c.Equal(len(values), len(got))
+	}
+}
+
+// rings returns how many steps each cell of the mesh is from the nearest of the given cells, for those within limit
+// steps, and -1 for the rest.
+func rings(mesh *sphere.Mesh, cells []int32, limit int) []int8 {
+	ring := make([]int8, len(mesh.Pos))
+	for i := range ring {
+		ring[i] = -1
+	}
+	frontier := make([]int32, 0, len(cells))
+	for _, cell := range cells {
+		if ring[cell] < 0 {
+			ring[cell] = 0
+			frontier = append(frontier, cell)
+		}
+	}
+	for step := 1; step <= limit; step++ {
+		var next []int32
+		for _, cell := range frontier {
+			for _, neighbor := range mesh.Neighbors(cell) {
+				if ring[neighbor] < 0 {
+					ring[neighbor] = int8(step)
+					next = append(next, neighbor)
+				}
+			}
+		}
+		frontier = next
+	}
+	return ring
+}
+
 // levelRouter returns a router for the roads across a map as it stands, with no roads yet, to which the going is the
 // same everywhere.
 func levelRouter(m *Map) *roadRouter {
@@ -1700,7 +1754,7 @@ func TestRegionNames(t *testing.T) {
 	}
 	// A lake or a river that the continent's map has is called what it is there. Of the rest, one that starts on the
 	// region's land has a name of its own, and one that starts elsewhere has none.
-	home := regionHome(m, int32(at))
+	home := regionHome(m, int32(at), m.Mesh.Lineage())
 	kept, own, nameless := 0, 0, 0
 	for i := range m.Lakes {
 		lake := &m.Lakes[i]

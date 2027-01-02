@@ -51,10 +51,15 @@ func madeUpWorld(t *testing.T, rain float64, height func(p sphere.Vec3) float64)
 func refineMadeUp(t *testing.T, parent *Map, cells []int32, seedText string) *StageCtx {
 	t.Helper()
 	m := &Map{Parent: parent, Path: "c1", Mesh: parent.Mesh.Refine(cells, 0, 3)}
-	down := newDescent(parent.Mesh, m.Mesh)
+	// The heights are the parent's, taken straight from the corners of the parent's triangle that holds each cell.
+	lineage := m.Mesh.Lineage()
 	m.Elevation = make([]float64, len(m.Mesh.Pos))
 	for i := range m.Elevation {
-		m.Elevation[i] = down.weigh(parent.Elevation, i)
+		for k, corner := range lineage.Corners[i] {
+			if corner != sphere.NoVertex {
+				m.Elevation[i] += lineage.Weights[i][k] * parent.Elevation[m.Mesh.Source[corner]]
+			}
+		}
 	}
 	ctx := &StageCtx{Context: t.Context(), Map: m, Parent: parent, Seed: seed.New(seedText)}
 	if err := downscale(ctx); err != nil {

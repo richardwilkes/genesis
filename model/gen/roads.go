@@ -138,6 +138,8 @@ func roads(ctx *StageCtx) error {
 	if count < 2 && len(ctx.Parent.Roads) == 0 {
 		return nil
 	}
+	// What follows wants nothing of what the tier's stages have worked out, and takes much memory.
+	ctx.letGo()
 	router := newRoadRouter(m, roadGoing(m, ctx.Seed))
 	holdHighways(ctx, router)
 	if err := ctx.Canceled(); err != nil {

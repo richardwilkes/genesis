@@ -40,6 +40,8 @@ func highways(ctx *StageCtx) error {
 	for i := range wanted {
 		wanted[i] = int32(i)
 	}
+	// The searches that follow want nothing of what the tier's stages have worked out, and take much memory.
+	ctx.letGo()
 	found, err := newRoadRouter(m, roadGoing(m, ctx.Seed)).join(ctx, at, links, wanted, func(share float64) {
 		ctx.Progress(0.2 + 0.8*share)
 	})

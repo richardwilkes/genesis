@@ -82,7 +82,7 @@ genesis -timing all|generation|cache|drawing[,...] [-seed text | file.genesis] [
 - [x] Generation: the stages of each level, the regions one at a time and the pass over all of them.
 - [x] The cache and the sizes.
 - [x] Drawing: the ladder of views.
-- [ ] The figures below measured again with it, and what differs accounted for.
+- [x] The figures below measured again with it, and what differs accounted for.
 - [ ] `plan/design.md`: "Command line".
 
 ## Done when
@@ -94,117 +94,170 @@ genesis -timing all|generation|cache|drawing[,...] [-seed text | file.genesis] [
 
 ## What was measured
 
-On 2027-01-01, before phase 39, by tests that were not kept. The world "demo" has 4 continents and 189 regions, at
-mesh levels 7, 10 and 13.
+On 2027-01-01, with `./genesis -timing all -seed demo -rows`, twice over. The figures are those of the first run,
+and "The spread between runs" says how far the second was from them. The world "demo" has 4 continents and 189
+regions, at mesh levels 7, 10 and 13. A run takes 5 minutes 40 seconds and 14.4 GB of memory at the most, and one
+that only draws, from a directory that `-keep` has filled, takes 55 seconds.
 
 ### Generation
 
-One map at a time, with no cache.
+One map at a time, with no cache. The world's is the quickest of three.
 
-| Level      | Maps | Cells of each                 | Time of each                                       | All    |
-| ---------- | ---- | ----------------------------- | -------------------------------------------------- | ------ |
-| World      | 1    | 163,842                       | 0.56 s                                             | 0.56 s |
-| Continents | 4    | 0.62 M to 1.97 M              | 0.44 s to 2.23 s                                   | 4.7 s  |
-| Regions    | 189  | 0.16 M to 3.38 M, mean 1.28 M | mean 1.07 s, nine in ten under 1.83 s, most 2.99 s | 202 s  |
+| Level      | Maps | Fewest cells | Mean    | Most   | Least time | Mean   | Nine in ten | Most   | All    |
+| ---------- | ---- | ------------ | ------- | ------ | ---------- | ------ | ----------- | ------ | ------ |
+| World      | 1    |              | 163,842 |        |            | 547 ms |             |        | 547 ms |
+| Continents | 4    | 615,528      | 1.26 M  | 1.97 M | 439 ms     | 1.19 s | 2.25 s      | 2.25 s | 4.77 s |
+| Regions    | 189  | 161,821      | 1.28 M  | 3.38 M | 119 ms     | 1.06 s | 1.83 s      | 2.98 s | 200 s  |
 
-The stages, with how many cores each keeps busy, which is its processor time over its time by the clock:
+The stages, with how many cores each keeps busy, which is its processor time over its time by the clock. "The rest"
+is what passes outside any stage, which for the world is the making of its mesh.
 
-| World stage   | Time   | Share | Cores |
-| ------------- | ------ | ----- | ----- |
-| precipitation | 156 ms | 28%   | 6.0   |
-| elevation     | 123 ms | 22%   | 3.0   |
-| tectonics     | 119 ms | 21%   | 2.2   |
-| partition     | 62 ms  | 11%   | 1.0   |
-| temperature   | 52 ms  | 9%    | 1.5   |
-| the rest      | 47 ms  | 8%    |       |
+| World stage   | Time    | Share | Cores |
+| ------------- | ------- | ----- | ----- |
+| precipitation | 152 ms  | 28%   | 6.1   |
+| elevation     | 120 ms  | 22%   | 3.1   |
+| tectonics     | 118 ms  | 21%   | 2.3   |
+| partition     | 60 ms   | 11%   | 1.0   |
+| temperature   | 50 ms   | 9%    | 1.6   |
+| winds         | 15 ms   | 3%    | 4.1   |
+| hydrology     | 10 ms   | 2%    | 1.0   |
+| names         | 0.58 ms | 0%    | 1.0   |
+| biomes        | 0.34 ms | 0%    | 4.4   |
+| the rest      | 21 ms   | 4%    |       |
+| all           | 547 ms  | 100%  | 3.3   |
 
-| Continent stage, all 4 | Time     | Share | Cores |
-| ---------------------- | -------- | ----- | ----- |
-| highways               | 1,500 ms | 32%   | 1.5   |
-| regions                | 1,170 ms | 25%   | 1.3   |
-| refine                 | 929 ms   | 20%   | 2.6   |
-| hydrology              | 746 ms   | 16%   | 1.0   |
-| cities                 | 234 ms   | 5%    | 4.3   |
-| climate, biomes, names | 165 ms   | 3%    |       |
+| Continent stage, all 4 | Time    | Share | Cores |
+| ---------------------- | ------- | ----- | ----- |
+| highways               | 1.49 s  | 31%   | 1.5   |
+| regions                | 1.17 s  | 24%   | 1.3   |
+| refine                 | 961 ms  | 20%   | 2.6   |
+| hydrology              | 749 ms  | 16%   | 1.0   |
+| cities                 | 242 ms  | 5%    | 4.2   |
+| climate                | 142 ms  | 3%    | 5.7   |
+| biomes                 | 18 ms   | 0%    | 3.5   |
+| names                  | 6.0 ms  | 0%    | 1.0   |
+| all                    | 4.77 s  | 100%  | 1.9   |
 
 | Region stage, all 189 | Time   | Share | Cores |
 | --------------------- | ------ | ----- | ----- |
-| hydrology             | 71.4 s | 35%   | 1.0   |
-| roads                 | 63.3 s | 31%   | 1.4   |
-| refine                | 45.2 s | 22%   | 2.6   |
-| settlements           | 10.4 s | 5%    | 2.5   |
-| climate               | 7.1 s  | 4%    | 5.3   |
-| names                 | 3.4 s  | 2%    | 1.3   |
-| biomes                | 1.3 s  | 1%    | 2.9   |
+| hydrology             | 70.9 s | 35%   | 1.0   |
+| roads                 | 62.6 s | 31%   | 1.4   |
+| refine                | 44.5 s | 22%   | 2.6   |
+| settlements           | 10.2 s | 5%    | 2.6   |
+| climate               | 7.08 s | 4%    | 5.4   |
+| names                 | 3.32 s | 2%    | 1.3   |
+| biomes                | 1.30 s | 1%    | 2.8   |
+| all                   | 200 s  | 100%  | 1.7   |
 
-All 189 regions keep 1.7 of the 16 cores busy between them. Cutting the overview and both coarse maps from a region's
-map takes 1 ms, and writing them 3 ms.
-
-### The mesh of a region
-
-Over the 189 regions, each way checked to give the same mesh:
-
-| How the mesh is had                           | Bytes a cell on disk | Mean   | Largest, 3.4 M cells |
-| --------------------------------------------- | -------------------- | ------ | -------------------- |
-| Read as it is kept now                        | 98                   | 6.7 ms | 18 ms                |
-| Read without what `finish` derives, then that | 64                   | 103 ms | 280 ms               |
-| Refined again from the continent's            | 0                    | 176 ms | 535 ms               |
-
-Refining takes 33 s of the 202 s that the regions take, on one core, and 99 ms of the 176 is `finish`.
+All 189 regions keep 1.7 of the 16 cores busy between them. The overview and both coarse maps of a region take
+0.64 ms to cut from its map and 2.9 ms to write, on average, so the pass that the app makes over the regions of a
+world takes the 200 s and 0.7 s more.
 
 ### The cache and the sizes
 
-| Read from the cache      | Mean   | Most   |
-| ------------------------ | ------ | ------ |
-| The world's map          | 10 ms  |        |
-| A continent's map        | 51 ms  | 79 ms  |
-| A region's map, of 10    | 49 ms  | 86 ms  |
-| A coarse map of level 12 | 55 ms  | 111 ms |
-| A coarse map of level 11 | 14 ms  | 29 ms  |
-| An overview              | 0.4 ms | 1.3 ms |
+What the cache keeps, on average. The maps of regions are ten, spread evenly over the 189. Each was read on an atlas
+of its own from files that had just been written, which the system still held in memory.
 
-A region's map takes about 216 bytes a cell, in memory and on disk alike:
+| Kept                   | Count | Cells   | In memory | A cell | On disk  | A cell | To cut  | To write | Most   | To read | Most   |
+| ---------------------- | ----- | ------- | --------- | ------ | -------- | ------ | ------- | -------- | ------ | ------- | ------ |
+| World's map            | 1     | 163,842 | 51.1 MB   | 327.3  | 51.1 MB  | 327.1  |         | 10 ms    | 10 ms  | 8.1 ms  | 8.1 ms |
+| Continent's map        | 4     | 1.26 M  | 258.9 MB  | 215.4  | 258.8 MB | 215.3  |         | 48 ms    | 77 ms  | 40 ms   | 63 ms  |
+| Region's map           | 10    | 1.47 M  | 285.0 MB  | 203.5  | 285.0 MB | 203.4  |         | 52 ms    | 117 ms | 44 ms   | 96 ms  |
+| Coarse map of level 11 | 189   | 80,561  | 10.2 MB   | 132.7  | 2.2 MB   | 29.1   | 0.00 ms | 0.59 ms  | 1.5 ms | 13 ms   | 30 ms  |
+| Coarse map of level 12 | 189   | 320,596 | 40.4 MB   | 132.3  | 8.9 MB   | 29.0   | 0.00 ms | 1.6 ms   | 4.3 ms | 42 ms   | 111 ms |
+| Overview               | 189   |         | 137.7 KB  |        | 127.3 KB |        | 0.64 ms | 0.65 ms  | 3.6 ms | 0.36 ms | 1.3 ms |
 
-| Part                                                 | Bytes a cell |
-| ---------------------------------------------------- | ------------ |
-| Mesh: positions                                      | 24           |
-| Mesh: triangles, two to a cell                       | 24           |
-| Mesh: neighbors, how many of them, and whether whole | 26           |
-| Mesh: identities, the edge a cell came of, and areas | 24           |
-| Temperature and precipitation of the four seasons    | 64           |
-| Temperature and precipitation of the year            | 16           |
-| Height and flow                                      | 16           |
-| The way down, the lake and the biome                 | 9            |
-| Rivers, roads, places and names, shared out          | about 13     |
+The map of a region as it is generated takes 208 bytes a cell, over all 189. One that is read from the cache takes
+203.5, since the slices of a mesh that is refined have room to spare that those of one that is read do not.
 
-A coarse map takes 29 bytes a cell on disk, where it has no mesh, and 133 in memory.
+| Part                | Bytes a cell |
+| ------------------- | ------------ |
+| Mesh.IDs            | 9.0          |
+| Mesh.Pos            | 26.8         |
+| Mesh.Edge           | 9.0          |
+| Mesh.Tris           | 23.9         |
+| Mesh.Area           | 8.0          |
+| Mesh.neighbors      | 24.0         |
+| Mesh.degree         | 1.0          |
+| Mesh.complete       | 1.0          |
+| Elevation           | 8.0          |
+| Temperature         | 32.0         |
+| MeanTemperature     | 8.0          |
+| Precipitation       | 32.0         |
+| AnnualPrecipitation | 8.0          |
+| Downhill            | 4.0          |
+| Flow                | 8.0          |
+| Lake                | 4.0          |
+| Biome               | 1.0          |
+| the rest            | 0.3          |
+| all                 | 208.0        |
+
+The mesh of a region by itself, over the 189, of which the largest has 3.38 M cells:
+
+| How the mesh is had                | Bytes a cell on disk | Mean   | Largest |
+| ---------------------------------- | -------------------- | ------ | ------- |
+| Read as it is kept                 | 98.0                 | 7.0 ms | 18 ms   |
+| Refined again from the continent's | 0                    | 176 ms | 529 ms  |
+
+Refining the meshes takes 33 s of the 200 s that the regions take.
 
 ### Drawing
 
 A picture of 2,200 by 1,400 pixels, two to a point, in the Biome style with the coastline, the rivers, the regions,
-the roads and the cities, of a scene built as the app builds it. "First" is the first picture with maps that have
-not been drawn before, given where the view brings such maps. "Again" is the best of seven after that. An overlay's
-time is that of a picture with it alone, less that of the land alone, and the five come to more than the whole,
-since a picture works out its lines while its land is drawn. All in milliseconds.
+the roads and the cities, of a scene made as the app makes it. "First" is the first picture of the scene, which
+works out what is kept with each of the "New maps" that no picture had been drawn from. "Again" is the best of seven
+after that. An overlay's time is that of a picture with it alone, less that of the land alone, and the five come to
+more than the whole, since a picture works out its lines while its land is drawn. All in milliseconds.
 
-| View                   | Finer maps     | First | Again | Land | Coast | Rivers | Regions | Roads | Cities |
-| ---------------------- | -------------- | ----- | ----- | ---- | ----- | ------ | ------- | ----- | ------ |
-| World, flat            | none           | 180   | 126   | 50   | 30    | 19     | 20      | 16    | 9      |
-| World, globe, 1,400 sq | none           | 100   | 84    | 33   | 14    | 15     | 8       | 10    | 3      |
-| Continent c1           | none           |       | 122   | 49   | 30    | 27     | 17      | 19    | 8      |
-| Vibosu, 12 km a point  | none           |       | 197   | 44   | 23    | 129    | 25      | 32    | 9      |
-| 9.9 km                 | 57 of level 11 | 565   | 186   | 77   | 25    | 85     | 11      | 32    | 6      |
-| 7 km                   | 38 of level 11 |       | 119   | 61   | 19    | 29     | 10      | 21    | 8      |
-| 4.9 km                 | 25 of level 12 | 426   | 113   | 65   | 15    | 23     | 9       | 15    | 8      |
-| 3.5 km                 | 16 of level 12 |       | 96    | 51   | 15    | 27     | 11      | 13    | 11     |
-| 2.6 km                 | 11 of level 12 |       | 80    | 47   | 12    | 23     | 9       | 9     | 5      |
-| 2.4 km                 | 10 regions     | 418   | 105   | 60   | 13    | 29     | 6       | 11    | 5      |
-| 1.2 km                 | 6 regions      |       | 84    | 44   | 9     | 19     | 5       | 16    | 7      |
-| 0.6 km                 | 3 regions      |       | 57    | 37   | 9     | 15     | 7       | 10    | 6      |
-| 0.3 km                 | 2 regions      |       | 50    | 34   | 7     | 8      | 4       | 7     | 7      |
+| View                  | Finer maps     | New maps | First | Again | Land | Coast | Rivers | Regions | Roads | Cities |
+| --------------------- | -------------- | -------- | ----- | ----- | ---- | ----- | ------ | ------- | ----- | ------ |
+| World, flat           | none           | 5        | 170   | 120   | 50   | 29    | 21     | 19      | 16    | 8      |
+| World, globe          | none           | 0        | 91    | 83    | 34   | 13    | 15     | 8       | 8     | 1      |
+| Continent c1          | none           | 0        | 143   | 127   | 48   | 31    | 31     | 17      | 23    | 13     |
+| Vibosu, 12 km a point | none           | 0        | 219   | 196   | 45   | 21    | 129    | 14      | 30    | 6      |
+| 9.9 km                | 57 of level 11 | 57       | 575   | 178   | 74   | 25    | 82     | 11      | 26    | 7      |
+| 7 km                  | 38 of level 11 | 0        | 135   | 116   | 58   | 19    | 27     | 11      | 22    | 9      |
+| 4.9 km                | 25 of level 12 | 25       | 428   | 110   | 64   | 15    | 23     | 5       | 13    | 5      |
+| 3.5 km                | 16 of level 12 | 0        | 115   | 90    | 50   | 14    | 26     | 8       | 14    | 6      |
+| 2.6 km                | 11 of level 12 | 0        | 94    | 77    | 46   | 10    | 20     | 7       | 11    | 6      |
+| 2.4 km                | 10 regions     | 10       | 445   | 108   | 62   | 16    | 28     | 10      | 15    | 9      |
+| 1.2 km                | 6 regions      | 0        | 103   | 81    | 47   | 9     | 17     | 7       | 15    | 6      |
+| 0.6 km                | 3 regions      | 0        | 74    | 61    | 39   | 9     | 15     | 8       | 11    | 5      |
+| 0.3 km                | 2 regions      | 0        | 65    | 49    | 37   | 12    | 10     | 5       | 6     | 5      |
 
-A new scene of maps that have been drawn before takes 10 to 20 ms more than "Again". The times of the overlays
-differ by about 5 ms from one run to the next.
+The first picture of a scene whose maps have all been drawn from takes 8 to 25 ms more than "Again".
+
+### The spread between runs
+
+The second run had each of the 194 maps and of the 13 pictures, with its overlays and without them, the same to the
+last bit. So did the pictures of a third run that only drew, from the directory that the first had kept.
+
+- Generation: each level within 2.5%, and each stage that takes 10 ms or more within 4.5%.
+- The cache: a map within 10% to write and to read. What takes under a millisecond differs by more, and the longest
+  of anything by more again: 3.6 ms and then 8.7 ms for the overview that took the longest to write.
+- Drawing: "Again" within 7 ms and the land within 6 ms, or 11 ms and 6 ms in the third run. An overlay within
+  6.5 ms, and 1.5 ms at the median. "First" within 31 ms, and 5 ms at the median.
+
+### What differs from the tests that were not kept
+
+The figures that this phase started with were measured on 2027-01-01, before phase 39, by tests that were not kept.
+The command gives the same to within the spread, but for these:
+
+- The times of generation, of the stages, of the mesh and of the ladder of views are the same to within the spread,
+  and each view of the ladder brings the same finer maps: 202 s then for the regions against 200 s, 0.56 s for the
+  world against 0.55 s, 4.7 s for the continents against 4.8 s.
+- A region's map takes 203 bytes a cell and not "about 216". The 13 that were put down to its rivers, roads, places
+  and names were what was left of the 216 that `ChildSizes` goes by, which errs on the side of too many. They take
+  0.3 bytes a cell.
+- Maps read from the cache: 40 ms for a continent's against 51, 44 ms for a region's against 49 and 42 ms for a
+  coarse map of level 12 against 55. The longest were 63, 96 and 111 ms against 79, 86 and 111. The ten regions are
+  other ones, spread over the world and not those about Vibosu, and the coarse maps are all 189. What the tests
+  took their means over was not recorded.
+- The mesh read without what `finish` derives, and the share of `finish` in refining, are not measured. They time a
+  form of file that the program does not have, and are left to phases 42 and 46, which explore it.
+- The world's map is generated three times and each continent's once, where the tests had three and two.
+- The first picture is given for every view, with how many of its maps are new, where the tests gave it only for
+  the views that bring new maps. The continent is framed by its extent on the flat map, with 8% to spare.
 
 ## Notes and deviations
 
@@ -212,3 +265,25 @@ differ by about 5 ms from one run to the next.
   comparison built into the command (`-against`) and a directory that keeps what the drawing part draws from
   (`-keep`), each as recommended. `-pictures` was added when he said, as the phase began, that a picture may differ
   if he has compared the two and agrees.
+- A stage is timed from the progress that an atlas reports, and not by a wrapped copy of the pipelines as the tests
+  did, so nothing of generation is changed for it. What passes between two tiers of a map goes to the stage before,
+  which is microseconds.
+- The regions are passed over once. Each is generated on an atlas with no cache, and `Atlas.KeepCuts` then writes
+  what the app's pass leaves of it, so that pass is the sum of the two and is not run by itself. Once the app
+  generates several regions at a time, which is phase 41, the command needs a pass of its own to time that.
+- `model/gen` gained what the command needs and nothing else uses: `Map.Digest`, `Map.Parts`, `Map.Refined`,
+  `Overview.Size`, `Atlas.Keep`, `Atlas.KeepCuts` and `OpenSharedCache`, and `Cache.Wait` became exported. What a
+  cache takes to write cannot be timed from outside the package, since an atlas writes a tier while the next one
+  runs.
+- A digest cannot go by the bytes that a cache keeps. A slice of structs is kept as the bytes that hold it, padding
+  and all, and the padding of `Inflow` differed from one run to the next, though the maps did not. `Map.Digest`
+  writes such a slice a field at a time.
+- The directory of `-keep` is a cache whose tag is a digest of the form of `Map` and of `Overview`, of the marks
+  that start a cache's files and of `gen.Version`. A build that holds a map in another form therefore does not read
+  it. One that generates other maps in the same form does, which is why the directory is to be deleted then.
+- `-seed` is registered once for both run modes by `runmode.SeedFlag`, and `PlainMessage` moved from `model/render`
+  to `runmode` for both to use. A test now gives every run mode the one flag set, as `main` does.
+- The report has no time for making a scene. `NewSceneOver` does its work when the first picture is drawn, so the
+  time was always 0, and "First" has it.
+- Two figures of the tests are not given, as "What differs" says: the mesh read without what `finish` derives, and
+  the share of `finish` in refining.

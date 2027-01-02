@@ -10,8 +10,8 @@ github.com/richardwilkes/canvas v0.4.2 h1:hx4HMnWtf73vcE9bkMQwIlqbNMWuRKpJjUbLuL
 github.com/richardwilkes/canvas v0.4.2/go.mod h1:tJQa3up32bA6SivQ3Xg6ZiBCdmqzFH/+cifv9PR9YIA=
 github.com/richardwilkes/toolbox/v3 v3.0.0 h1:9DqHaaA52B75gMSo0mEFoG4WiRiMBRWPGdPXiQ/87Lo=
 github.com/richardwilkes/toolbox/v3 v3.0.0/go.mod h1:pxLELf9sunvgykkCzttyT5fv80GvrpvLFl2fNbr5lxU=
-github.com/richardwilkes/unison v0.128.0 h1:Q7XAcjq4FWnxNOn+Sfl+J6afWcm/oxYOvRqHBB/aCuE=
-github.com/richardwilkes/unison v0.128.0/go.mod h1:EbU53hiBJCIYeDzmjHPQ372KJ1k8AoSeCP/XlURRHKk=
+github.com/richardwilkes/unison v0.128.1-0.20270102021450-3457f3b1bed8 h1:mXenLGrUaS7/2gt88pgy6Lajz5RAXTPIuFRZPFxZrTE=
+github.com/richardwilkes/unison v0.128.1-0.20270102021450-3457f3b1bed8/go.mod h1:s6V43rqRoiBqEJJjLK3/6Nk7XACtRq/9vzmLEA2gTbc=
 github.com/yuin/goldmark v1.8.8 h1:3d904NfCeRD2QNSLf6VB0NRJlQTiYQZG5rBdaiaA5CI=
 github.com/yuin/goldmark v1.8.8/go.mod h1:ip/1k0VRfGynBgxOz0yCqHrbZXhcjxyuS66Brc7iBKg=
 github.com/zeebo/xxh3 v1.2.1 h1:67W18w/+gLuaatnXntsbCnNXSPlVvsZ3IA1psG2Yea8=

@@ -4,7 +4,7 @@ go 1.27.5
 
 require (
 	github.com/richardwilkes/toolbox/v3 v3.0.0
-	github.com/richardwilkes/unison v0.128.0
+	github.com/richardwilkes/unison v0.128.1-0.20270102021450-3457f3b1bed8
 	golang.org/x/sys v0.51.0
 )
 

@@ -133,6 +133,21 @@ func (d *WorldDockable) CoarseAtHand(path spec.Path, meshLevel int) bool {
 	return d.atlas.CoarseAtHand(path, meshLevel)
 }
 
+// CloseMapCache has nothing more kept of the maps that are generated, deletes those that were, and returns once
+// nothing is being written where they were kept. It is for a test that keeps them in a directory of its own to call
+// once its session has ended, since what the session was generating goes on after it, and may write what it makes
+// even if it was abandoned.
+func CloseMapCache() {
+	if mapCache == nil {
+		return
+	}
+	mapCache.SetLimit(0)
+	// What was cut from a map and had begun to be written by then is written on the goroutine that cut it, which the
+	// cache does not wait for.
+	generating.Wait()
+	mapCache.Wait()
+}
+
 // StopCutting abandons what the world is having cut.
 func (d *WorldDockable) StopCutting() {
 	d.stopCutting()

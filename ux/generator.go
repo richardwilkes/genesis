@@ -30,6 +30,10 @@ type generator[T any] struct {
 	current *generation // nil when nothing is being generated
 }
 
+// generating counts the goroutines that generators have running, which go on after a generation is canceled, so that
+// a test can wait for them to return.
+var generating sync.WaitGroup
+
 // generation is one run of a generator.
 type generation struct {
 	cancel   context.CancelFunc
@@ -45,7 +49,7 @@ func (g *generator[T]) start(work func(ctx context.Context, progress gen.Progres
 	ctx, cancel := context.WithCancel(context.Background())
 	run := &generation{cancel: cancel}
 	g.current = run
-	go func() {
+	generating.Go(func() {
 		result, err := work(ctx, func(_ spec.Path, stage string, fraction float64) { g.report(run, stage, fraction) })
 		g.post(func() {
 			cancel()
@@ -54,7 +58,7 @@ func (g *generator[T]) start(work func(ctx context.Context, progress gen.Progres
 				g.done(result, err)
 			}
 		})
-	}()
+	})
 }
 
 // cancel cancels the generation that is running, if there is one.

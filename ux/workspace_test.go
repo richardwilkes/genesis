@@ -93,6 +93,15 @@ func writeWorldOfVersion(t *testing.T, name string, version int) string {
 	return filePath
 }
 
+// keepMaps has the maps that are generated during the test kept in a directory of its own, as the application keeps
+// them in the user's. Call it before the session is started: what it leaves for the end of the test, which waits
+// until nothing more is written there, then runs once the session has ended and before the directory is deleted.
+func keepMaps(t *testing.T) {
+	t.Helper()
+	uxtest.Swap(t, &ux.MapCacheDir, t.TempDir())
+	t.Cleanup(ux.CloseMapCache)
+}
+
 // onUI returns the result of calling f on the UI thread.
 func onUI[T any](s *session, f func() T) T {
 	s.t.Helper()
@@ -1301,7 +1310,7 @@ func TestWorldTabDrawsByOverviews(t *testing.T) {
 func TestWorldTabDrawsByCoarseMaps(t *testing.T) {
 	uxtest.Swap(t, ux.RegionLimit, *ux.RegionLimit)
 	// A coarse map that has been let go is read from where the maps that are generated are kept.
-	uxtest.Swap(t, &ux.MapCacheDir, t.TempDir())
+	keepMaps(t)
 	// The world has one small continent, whose cells a view of all of it shows too near each other to keep a coarse
 	// map for, and its regions have a coarse map at one level.
 	small := spec.New("world", gen.Version)

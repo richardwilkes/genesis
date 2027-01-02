@@ -70,6 +70,9 @@ func start(t *testing.T, files ...string) *session {
 // startScaled is start for a screen that has the given number of device pixels to a point.
 func startScaled(t *testing.T, scale float32, files ...string) *session {
 	t.Helper()
+	// A test changes how many maps are generated at once on the UI thread, and it is put back once the session has
+	// ended.
+	uxtest.Swap(t, ux.AtOnce, *ux.AtOnce)
 	return &session{Checker: check.New(t), HeadlessScreen: uxtest.StartScaled(t, scale, files...), t: t}
 }
 
@@ -291,7 +294,10 @@ const limitSlack = 2 << 20
 // neither an overview nor a coarse map is cut until the test makes room. The test has ux.RegionLimit put back.
 func (s *session) showContinents(world *ux.WorldDockable) {
 	s.t.Helper()
+	// One map at a time until then, so that nothing is cut before the last of the continents is there.
+	var atOnce int
 	s.True(s.Do(func() {
+		atOnce, *ux.AtOnce = *ux.AtOnce, 1
 		ux.FinerMaps = true
 		ux.LimitRegions()
 	}))
@@ -306,6 +312,7 @@ func (s *session) showContinents(world *ux.WorldDockable) {
 		}
 		*ux.RegionLimit = world.HeldSize() + limitSlack
 		world.StopCutting()
+		*ux.AtOnce = atOnce
 		ux.LimitRegions()
 		return true
 	})
@@ -1153,6 +1160,8 @@ func TestWorldTabDrawsFinerMapsWithinTheLimit(t *testing.T) {
 // an overview came is shown until there is one with the overview.
 func TestWorldTabDrawsByOverviews(t *testing.T) {
 	uxtest.Swap(t, ux.RegionLimit, *ux.RegionLimit)
+	// One map is generated at a time, so that an overview waits for every map that the view calls for.
+	uxtest.Swap(t, ux.AtOnce, 1)
 	// The world has little land, and so few regions, and their maps are coarse, since that of every one of them is
 	// generated.
 	small := spec.New("world", gen.Version)
@@ -1478,6 +1487,9 @@ func TestFinerMapsFollowTheirWorld(t *testing.T) {
 	s.showContinents(world)
 	s.Equal(len(before.Continents), len(onUI(s, view.Beside)))
 
+	// A map that is generated afresh, as one of a world that has changed this much is, needs room for what it holds
+	// meanwhile, which is half as much again.
+	s.True(s.Do(func() { *ux.RegionLimit += *ux.RegionLimit / 2 }))
 	s.enter(oceanField, "65")
 	s.waitForMap()
 	uxtest.WaitFor(t, s.HeadlessScreen, "the maps of the continents to be generated again and drawn",

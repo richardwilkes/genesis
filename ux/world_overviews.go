@@ -17,7 +17,15 @@ import (
 	"github.com/richardwilkes/genesis/model/gen"
 	"github.com/richardwilkes/genesis/model/spec"
 	"github.com/richardwilkes/toolbox/v3/errs"
+	"github.com/richardwilkes/unison"
 )
+
+// cutting is what cuts the overview of one region.
+type cutting struct {
+	generator generator[*gen.Overview]
+	// level is the mesh level of the coarse map that is cut along with the overview, or 0 if none is.
+	level int
+}
 
 // hasOverview reports whether the world has the overview of the region at path, as one of the map that it has of the
 // region's continent.
@@ -37,12 +45,21 @@ func (d *WorldDockable) heldOverviews() []*gen.Overview {
 }
 
 // cut has the world cut the overview of the region at path, and first a coarse map of it at a mesh level if that is
-// not 0, from the map of the region that is generated for the two.
+// not 0, from the map of the region that is generated for the two. It may be cutting those of other regions
+// meanwhile.
 func (d *WorldDockable) cut(path spec.Path, meshLevel int) {
 	atlas := d.atlas
-	d.cutting = path
-	d.coarsening = meshLevel
-	d.cutter.start(func(ctx context.Context, progress gen.Progress) (*gen.Overview, error) {
+	one := &cutting{level: meshLevel}
+	one.generator = generator[*gen.Overview]{
+		post:     unison.InvokeTask,
+		progress: func(string, float64) {},
+		done:     func(o *gen.Overview, err error) { d.overviewCut(path, meshLevel, o, err) },
+	}
+	if d.cuts == nil {
+		d.cuts = make(map[spec.Path]*cutting)
+	}
+	d.cuts[path] = one
+	one.generator.start(func(ctx context.Context, progress gen.Progress) (*gen.Overview, error) {
 		if meshLevel != 0 {
 			if _, err := atlas.Coarse(ctx, path, meshLevel, progress); err != nil {
 				return nil, err
@@ -52,21 +69,19 @@ func (d *WorldDockable) cut(path spec.Path, meshLevel int) {
 	})
 }
 
-// overviewCut takes the overview that the world asked for last, and the coarse map that was cut along with it if one
-// was, has the views in front draw by them, and asks for the next.
-func (d *WorldDockable) overviewCut(o *gen.Overview, err error) {
-	path := d.cutting
-	d.cutting = ""
+// overviewCut takes the overview of the region at path that the world asked for, and the coarse map that was cut
+// along with it if a mesh level was given for one, has the views in front draw by them, and asks for more.
+func (d *WorldDockable) overviewCut(path spec.Path, meshLevel int, o *gen.Overview, err error) {
+	delete(d.cuts, path)
 	if err != nil {
 		errs.Log(errs.NewWithCause("unable to cut the overview", err), "node", string(path))
 		d.uncut[path] = true
 	} else {
 		d.overviews[path] = o
-		if d.coarsening != 0 {
+		if meshLevel != 0 {
 			d.takeCoarse(d.atlas.ReadyCoarse(path))
 		}
 	}
-	d.coarsening = 0
 	if limitRegions() {
 		documentsChanged()
 		return
@@ -90,15 +105,17 @@ func (d *WorldDockable) refreshOverviews(continent spec.Path) {
 	}
 }
 
-// dropOverviews lets go of the overviews that the world has of a continent's regions, and of the one that is being
-// cut if it is one of those.
+// dropOverviews lets go of the overviews that the world has of a continent's regions, and of those that are being
+// cut.
 func (d *WorldDockable) dropOverviews(continent spec.Path) {
 	for path := range d.overviews {
 		if path.Parent() == continent {
 			delete(d.overviews, path)
 		}
 	}
-	if d.cutting.Parent() == continent {
-		d.stopCutting()
+	for path := range d.cuts {
+		if path.Parent() == continent {
+			d.stopCut(path)
+		}
 	}
 }

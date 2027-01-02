@@ -152,16 +152,24 @@ func (d *WorldDockable) stopReading() {
 	d.reading = nil
 }
 
-// stopCutting abandons the overview that is being cut, and the coarse map that is being cut with it, as stopReading
-// does what is being read.
+// stopCutting abandons the overviews that are being cut, and the coarse maps that are being cut with them, as
+// stopReading does what is being read.
 func (d *WorldDockable) stopCutting() {
-	if d.cutter.current == nil {
+	for path := range d.cuts {
+		d.stopCut(path)
+	}
+}
+
+// stopCut abandons the overview of the region at path, if it is being cut, and the coarse map that is being cut with
+// it.
+func (d *WorldDockable) stopCut(path spec.Path) {
+	one := d.cuts[path]
+	if one == nil {
 		return
 	}
-	d.cutter.cancel()
-	if d.coarsening != 0 {
-		d.dropCoarse(d.cutting)
+	one.generator.cancel()
+	delete(d.cuts, path)
+	if one.level != 0 {
+		d.dropCoarse(path)
 	}
-	d.cutting = ""
-	d.coarsening = 0
 }

@@ -32,9 +32,9 @@ var FinerMaps = true
 // worldView is a view of a world, which a tab shows: the world's own, or another that NewView opened. It has a place, a
 // zoom and a look of its own. It shows the map of the world and, drawn in place of that where they reach, the maps that
 // the world's document has of the continents and the regions that the view calls for, if limitRegions has room for
-// them. A continent's map is drawn by the overviews of its regions, which are cut one at a time once those maps are
-// there, and a region that the view has no map of from the coarse map that the world has of it. The row under the map
-// says while any of them is on its way.
+// them. A continent's map is drawn by the overviews of its regions, which are cut in the places that those maps
+// leave among what is generated at once, and a region that the view has no map of from the coarse map that the world
+// has of it. The row under the map says while any of them is on its way.
 type worldView struct {
 	world   *WorldDockable
 	tab     unison.Dockable
@@ -128,20 +128,40 @@ func (v *worldView) look() {
 	}
 }
 
-// ask has the world generate one more map, once its own is up to date. That is the first of those that look last gave
-// the view which the world has from before the spec was last changed, failing that the first such map that the view is
-// to keep, and failing that the first that look gave which has yet to be asked for, if room reports that there is room
-// for what the map is taken to need. One that takes the place of another needs no room. Only one such map is generated
-// at a time in a world, and the one that is wanted first is not passed over for one that there is room for.
-func (v *worldView) ask(room func(need int64) bool) {
+// wantsCut reports whether look last gave the view the overview of the region at path, or a coarse map of it, which
+// either of is cut for it.
+func (v *worldView) wantsCut(path spec.Path) bool {
+	return slices.Contains(v.wants, path) ||
+		slices.ContainsFunc(v.coarse, func(call render.CoarseCall) bool { return call.Path == path })
+}
+
+// ask has the world generate one more map, once its own is up to date, if fewer than atOnce are on their way, going
+// by running, which it counts the map in. That is the first of those that look last gave the view which the world has
+// from before the spec was last changed, failing that the first such map that the view is to keep, and failing that
+// the first that look gave which has yet to be asked for, if room reports that there is room for what the map is taken
+// to need while it is generated. One that takes the place of another needs no room. Only one such map is generated at
+// a time in a world, and the one that is wanted first is not passed over for one that there is room for.
+func (v *worldView) ask(room func(need int64) bool, running *int) {
 	d := v.world
-	if !d.current || d.generatingNode() {
+	if !d.current || *running >= atOnce {
 		return
+	}
+	for _, node := range d.nodes {
+		if node.generator.current != nil {
+			return
+		}
+	}
+	// A map that the atlas has already is not on its way.
+	took := func(path spec.Path) {
+		if node := d.nodes[path]; node != nil && node.generator.current != nil {
+			*running++
+		}
 	}
 	for _, paths := range [][]spec.Path{v.calls, slices.Sorted(maps.Keys(v.keeps))} {
 		for _, path := range paths {
 			if node := d.nodes[path]; node != nil && node.stale {
 				d.generateNode(path)
+				took(path)
 				return
 			}
 		}
@@ -154,8 +174,12 @@ func (v *worldView) ask(room func(need int64) bool) {
 		if need == 0 {
 			continue
 		}
-		if room(need) {
+		// One that an overview is being cut from is on its way, and has its room.
+		if d.cuts[path] != nil {
 			d.wantNode(path)
+		} else if room(whileGenerated(need)) {
+			d.wantNode(path)
+			took(path)
 		}
 		return
 	}
@@ -199,31 +223,43 @@ func (v *worldView) askCoarse(room func(need int64) bool) {
 	}
 }
 
-// askCut has the world cut the first of the coarse maps that askCoarse left for it, and failing any the first of the
-// overviews that look last gave the view that it has yet to cut, if it is generating the map of no node. Either is cut
-// from the map of its region, which is generated for as long as that takes unless the world keeps it, so room must
-// report that there is room for what that map is taken to need. The one that is wanted first is not passed over for
-// one that there is room for.
-func (v *worldView) askCut(room func(need int64) bool) {
+// askCut has the world cut the coarse maps that askCoarse left for it, and then the overviews that look last gave
+// the view that it has yet to cut, in their order, for as long as fewer than atOnce maps are on their way, going by
+// running, which it counts each in. Either is cut from the map of its region, which is generated for as long as that
+// takes unless the world keeps it, so room must report that there is room for what that map is taken to need
+// meanwhile. The one that is wanted first is not passed over for one that there is room for.
+func (v *worldView) askCut(room func(need int64) bool, running *int) {
 	d := v.world
-	if d.generatingNode() {
-		return
+	// One that is cut from a map which the world has asked for has no other generated for it.
+	took := func(path spec.Path) {
+		if d.nodes[path] == nil {
+			*running++
+		}
 	}
 	for _, call := range v.far {
+		if *running >= atOnce {
+			return
+		}
+		if d.cuts[call.Path] != nil {
+			continue
+		}
 		if d.nodes[call.Path] == nil {
 			need := d.need(call.Path)
 			if need == 0 {
 				continue
 			}
-			if !room(need) {
+			if !room(whileGenerated(need)) {
 				return
 			}
 		}
 		d.cut(call.Path, call.Level)
-		return
+		took(call.Path)
 	}
 	for _, path := range v.wants {
-		if d.hasOverview(path) || d.uncut[path] {
+		if *running >= atOnce {
+			return
+		}
+		if d.hasOverview(path) || d.uncut[path] || d.cuts[path] != nil {
 			continue
 		}
 		// An overview is of the map of its continent, so it waits for one that is on its way.
@@ -235,12 +271,12 @@ func (v *worldView) askCut(room func(need int64) bool) {
 			if need == 0 {
 				continue
 			}
-			if !room(need) {
+			if !room(whileGenerated(need)) {
 				return
 			}
 		}
 		d.cut(path, 0)
-		return
+		took(path)
 	}
 }
 
@@ -322,7 +358,7 @@ func (v *worldView) showProgress() {
 	}
 	if fraction, ok := v.progress(); ok {
 		v.status.showFiner(fraction)
-	} else if left := v.left(); left != 0 && (d.cutter.current != nil || d.reader.current != nil) {
+	} else if left := v.left(); left != 0 && (len(d.cuts) != 0 || d.reader.current != nil) {
 		v.status.showOverviews(left, max(len(v.wants), left))
 	} else {
 		v.status.clear()

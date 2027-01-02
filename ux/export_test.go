@@ -94,8 +94,11 @@ func (d *WorldDockable) OverviewCalls() []spec.Path {
 
 // Cutting returns true while the world is having an overview cut.
 func (d *WorldDockable) Cutting() bool {
-	return d.cutter.current != nil
+	return len(d.cuts) != 0
 }
+
+// AtOnce is how many maps the open worlds generate at once between them.
+var AtOnce = &atOnce
 
 // CoarseMaps returns the regions that the world has a coarse map of, in the order of their paths.
 func (d *WorldDockable) CoarseMaps() []spec.Path {

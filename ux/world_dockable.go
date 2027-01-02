@@ -60,13 +60,11 @@ type WorldDockable struct {
 	// coarse holds the coarse maps that the world has of its regions, from which its views draw a region that they
 	// have no map of. limitRegions lets go of those that no view keeps.
 	coarse map[spec.Path]*coarseMap
-	// cutter cuts the overview of the region at cutting, along with a coarse map of it at the mesh level coarsening if
-	// that is not 0, and uncut holds the regions that an overview or a coarse map could not be had of from the world
-	// as the spec describes it now.
-	cutter     generator[*gen.Overview]
-	cutting    spec.Path
-	coarsening int
-	uncut      map[spec.Path]bool
+	// cuts holds what cuts the overview of each region that one is being cut of, which may be several at once, and
+	// uncut the regions that an overview or a coarse map could not be had of from the world as the spec describes it
+	// now.
+	cuts  map[spec.Path]*cutting
+	uncut map[spec.Path]bool
 	// reader reads the coarse maps of reading, which are at hand, a few at a time.
 	reader  generator[[]*gen.Map]
 	reading []render.CoarseCall
@@ -153,11 +151,6 @@ func (d *WorldDockable) addContent() {
 			d.tell(func(status *generationPanel) { status.showProgress(stage, fraction) })
 		},
 		done: d.generated,
-	}
-	d.cutter = generator[*gen.Overview]{
-		post:     unison.InvokeTask,
-		progress: func(string, float64) {},
-		done:     d.overviewCut,
 	}
 	d.reader = generator[[]*gen.Map]{
 		post:     unison.InvokeTask,
@@ -497,7 +490,7 @@ func (d *WorldDockable) nodeGenerated(path spec.Path, m *gen.Map, err error) {
 // generatingNode returns true while the map of one of the world's nodes is being generated, or an overview is being
 // cut, which the map of a region may be generated for.
 func (d *WorldDockable) generatingNode() bool {
-	if d.cutter.current != nil {
+	if len(d.cuts) != 0 {
 		return true
 	}
 	for _, node := range d.nodes {
@@ -630,7 +623,9 @@ func (d *WorldDockable) frontView() *MapView {
 func (d *WorldDockable) closing() {
 	d.closed = true
 	d.generator.cancel()
-	d.cutter.cancel()
+	for _, one := range d.cuts {
+		one.generator.cancel()
+	}
 	for _, node := range d.nodes {
 		node.generator.cancel()
 	}

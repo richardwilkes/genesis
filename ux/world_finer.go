@@ -40,6 +40,17 @@ func (d *WorldDockable) awaited(path spec.Path) bool {
 	return d.nodes[path].stale && above != nil && (above.stale || above.generator.current != nil)
 }
 
+// holding returns how much memory the map of a node that the world has asked for counts for, in bytes: what the atlas
+// held for it when it was generated, or until it has been, what whileGenerated takes it to hold while it is on its
+// way.
+func (d *WorldDockable) holding(path spec.Path) int64 {
+	node := d.nodes[path]
+	if node.size == 0 && node.generator.current != nil {
+		return whileGenerated(d.need(path))
+	}
+	return node.size
+}
+
 // need returns roughly how much memory the map of one of the world's nodes takes once it has been generated, in bytes,
 // going by the map of the node that holds it. It is 0 if that map is not there, or has no such node.
 func (d *WorldDockable) need(path spec.Path) int64 {

@@ -31,7 +31,7 @@ rules that it goes by.
 ## Tasks
 
 - [x] The pass timed at each number, and the peak of memory at each.
-- [ ] If it is a clear win: the world's document cuts several overviews at once, within the limit on memory.
+- [x] If it is a clear win: the world's document cuts several overviews at once, within the limit on memory.
 - [ ] If it is a clear win: the maps that a view calls for, likewise.
 - [ ] Tests for what is done, and `plan/design.md`: "App".
 
@@ -87,7 +87,34 @@ Decided with Rich on 2027-01-01, with these figures:
   for a place. An overview that is being cut is finished, unless its continent has left the view, when it is
   stopped.
 
+## What was done
+
+- `limitRegions` counts what is on its way, in every open world: the world's own map, the maps of its nodes, and the
+  maps that overviews are cut from. While fewer than half of the cores are, it has overviews begun in the places that
+  are left by the one map that each world has generated at a time for the views in front. A world's document cuts each
+  overview with a generator of its own.
+- A map that is on its way counts toward the limit on memory for one and a half times what it is taken to need, and so
+  does the map that an overview is cut from.
+- The row under the map says what it did: how far along the maps that the view calls for are between them, or how many
+  overviews are left.
+
 ## Notes and deviations
 
 - The command gained a part, "pass", and an option, `-together`, since the pass of phase 40 was the sum of
   generating a region and cutting from it, one at a time. "all" leaves the part out.
+- The places are shared by every open world, and a world's own map takes one of them while it is generated, though
+  nothing makes it wait for one.
+- An overview that is being cut is stopped once no view in front calls for it. That is when no view shows its continent
+  any longer, as decided, and also when the tab of its view goes behind another, since only the views in front are given
+  places.
+- Not decided with Rich, and of the limit on memory alone: over the limit, the maps that overviews are being cut from
+  are the first to go, and no overview is begun while a map that a view calls for waits for the room that those which
+  are being cut take. Room is never made for a map by stopping an overview, since the overview would be begun again in
+  the room that the map did not get.
+- A map that is on its way is now let go over the limit as one that is there. Before, the one that was on its way did
+  not count.
+- An overview that is cut from a map which a view has asked for takes no place of its own, since one map is generated
+  for the two.
+- Tests that leave room for exactly the maps that there are had to change. `showContinents` has one map generated at a
+  time until the continents are there, so that no overview is cut beside them, the test of the overviews runs with one
+  place, and the test that generates a world again leaves room for a map that is on its way.

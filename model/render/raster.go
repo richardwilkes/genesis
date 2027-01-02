@@ -14,11 +14,15 @@ import (
 	"image/color"
 	"runtime"
 	"sync"
+	"sync/atomic"
 
 	"github.com/richardwilkes/genesis/model/enums/style"
 	"github.com/richardwilkes/genesis/model/gen"
 	"github.com/richardwilkes/genesis/model/sphere"
 )
+
+// rowBand is how many rows of an image a goroutine draws before it takes the next that are left.
+const rowBand = 8
 
 // sample is a point of a map to be colored: the triangle of cells around it and the weight of each at the point. The
 // first cell is the one that holds the point.
@@ -47,8 +51,7 @@ func Raster(s *Scene, look style.Style, view *View) *image.RGBA {
 	for i, one := range s.maps {
 		shades[i] = shaders[look.EnsureValid()].shade(one, s.fars[i])
 	}
-	rows := func(start, end int) {
-		find := newFinder(s)
+	rows := func(find *finder, start, end int) {
 		for py := start; py < end; py++ {
 			// Every row starts its search afresh, so that no pixel depends on how the rows were shared out.
 			find.reset()
@@ -64,10 +67,21 @@ func Raster(s *Scene, look style.Style, view *View) *image.RGBA {
 			}
 		}
 	}
-	workers := min(runtime.GOMAXPROCS(0), view.Height)
+	// A goroutine takes the next band of rows that is left once it is done with one, so that a core which is slower
+	// than the others, or has the lines of an overlay to work out as well, holds up no more than a band.
+	var next atomic.Int64
 	var wg sync.WaitGroup
-	for i := range workers {
-		wg.Go(func() { rows(i*view.Height/workers, (i+1)*view.Height/workers) })
+	for range min(runtime.GOMAXPROCS(0), (view.Height+rowBand-1)/rowBand) {
+		wg.Go(func() {
+			find := newFinder(s)
+			for {
+				start := int(next.Add(rowBand)) - rowBand
+				if start >= view.Height {
+					return
+				}
+				rows(find, start, min(start+rowBand, view.Height))
+			}
+		})
 	}
 	wg.Wait()
 	return img

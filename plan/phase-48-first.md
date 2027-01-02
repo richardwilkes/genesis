@@ -35,7 +35,7 @@ rules that it goes by.
 - [x] The time of each part of making a map and a scene ready, for the three views above.
 - [x] What could be done, and what it would save.
 - [x] A continent's slopes worked out only at the cells that the mesh of a map below it started with.
-- [ ] The rows of the base layer handed out a band at a time.
+- [x] The rows of the base layer handed out a band at a time.
 - [ ] The maps of a scene shaded at once, and how far each reaches found along the edges of its own mesh.
 - [ ] `plan/design.md`: "Rendering", and "App" if maps are made ready as they arrive.
 
@@ -165,7 +165,15 @@ The slopes of a continent's map are worked out only at the cells that the mesh o
 are the ones that the light of that map's cells is made from, and no longer at every cell of the continent's map
 each time. The light is what it was to the last bit.
 
+The rows of the base layer are handed out a band of eight at a time: a goroutine takes the next band that is left
+once it is done with one. A core that is slower than the others, or has a scene's work or the lines of an overlay
+to do as well, then holds up a band and not a sixteenth of the image. Every row starts its search afresh, as it did,
+so no pixel depends on which goroutine drew it.
+
 ## Notes and deviations
 
 - The task "What is a clear win, done" became three, one to a change, so that each is a commit of its own.
 - The figures under "Why" are those of phase 40. The first pictures took 511, 330 and 260 ms when this phase began.
+- The rows in bands take time off every picture, which is the subject of [phase 49](phase-49-redraw.md). It was done
+  here because it is what keeps a new scene's work from holding up the scene's first picture. That phase starts from
+  the figures above.

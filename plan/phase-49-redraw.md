@@ -18,6 +18,8 @@ a picture.
 - The lines are the rest. The coast takes 30 ms from far out and 7 to 15 ms from near, the rivers 8 to 29 ms but
   for the two views of [phase 47](phase-47-mixed.md), the borders 4 to 25 ms and the roads 7 to 32 ms, each worked
   out afresh for every picture.
+- [Phase 48](phase-48-first.md) has since handed the rows of the land out a band of eight at a time, which took 2
+  to 11 ms off it. The figures to start from are those of its ladder.
 
 ## What to explore
 

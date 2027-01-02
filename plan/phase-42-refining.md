@@ -34,7 +34,7 @@ rules that it goes by.
 
 - [x] The time of each part of `Refine`, for the regions of "demo".
 - [x] What is a clear win, done, with the mesh of every continent and region of "demo" shown to be the same.
-- [ ] The figures of [phase 40](phase-40-timings.md) for the mesh, measured again.
+- [x] The figures of [phase 40](phase-40-timings.md) for the mesh, measured again.
 - [ ] `plan/design.md`: "Sphere mesh and refinement".
 
 ## Done when
@@ -126,6 +126,40 @@ A patch of 1.27 M cells, divided three times from a sphere of level 9, by the nu
 | ----- | ------- | ------- | ------- | ------- | ------- |
 | Time  | 63.0 ms | 34.4 ms | 20.2 ms | 12.6 ms | 11.1 ms |
 
+The figures of [phase 40](phase-40-timings.md), with `./genesis -timing generation,cache -seed demo` before and
+after, the second run against the rows of the first. All 194 maps were the same to the last bit.
+
+| Figure                                       | Was     | Is      |
+| -------------------------------------------- | ------- | ------- |
+| The world's mesh, "the rest" of its map      | 18 ms   | 1.8 ms  |
+| The refine stage, 4 continents               | 891 ms  | 298 ms  |
+| The 4 continents                             | 4.52 s  | 4.08 s  |
+| The refine stage, 189 regions                | 42.4 s  | 13.0 s  |
+| The 189 regions, one at a time               | 194 s   | 166 s   |
+| A region, mean                               | 1.03 s  | 878 ms  |
+| A region's mesh refined again, mean          | 167 ms  | 12 ms   |
+| The same, largest                            | 511 ms  | 40 ms   |
+| A region's mesh read as it is kept, mean     | 6.5 ms  | 6.6 ms  |
+| A coarse map of level 11 read, mean          | 12 ms   | 2.8 ms  |
+| The same, at the most                        | 27 ms   | 6.3 ms  |
+| A coarse map of level 12 read, mean          | 41 ms   | 5.4 ms  |
+| The same, at the most                        | 106 ms  | 13 ms   |
+| A region's map as it is generated, a cell    | 208.0 B | 203.2 B |
+| A coarse map in memory, a cell               | 132.7 B | 127.8 B |
+
+The refine stage keeps 7.6 cores busy where it kept 2.7. No other stage changed by more than the spread.
+
+The pass that cuts the overview of every region, with `./genesis -timing pass -seed demo -together 8,1`, by the
+build before and the build after:
+
+| At once | Was    | Is     | Refine stage by the clock, was | Is     | Most memory, was | Is       |
+| ------- | ------ | ------ | ------------------------------ | ------ | ---------------- | -------- |
+| 8       | 32.7 s | 29.1 s | 65.9 s                         | 32.7 s | 12.10 GB         | 12.18 GB |
+| 1       | 202 s  | 170 s  | 44.2 s                         | 13.2 s | 4.16 GB          | 3.79 GB  |
+
+With eight at once the cores are nearly all busy, so the pass gains what `Refine` no longer has to do, and little
+from sharing it out.
+
 ## What was looked at and left
 
 - Every level at once, on a lattice. A level at a time now takes 2.4 ms of the 11.6 for all three, and it is what
@@ -137,6 +171,9 @@ A patch of 1.27 M cells, divided three times from a sphere of level 9, by the nu
   around each vertex of every mesh that is refined from, 24 bytes a cell, to save 0.8 ms.
 - The slices that are only used while a mesh is made, kept for the next. Making them costs nothing that shows.
 - The areas by another formula, which would be other areas.
+- What [phase 46](phase-46-bytes.md) asked: a region's mesh made again takes 12 ms on average and 40 ms at the
+  most, against 6.6 ms and 23 ms to read the 98 bytes a cell of it that a file holds. What `finish` derives is
+  7.4 ms of the 11.6.
 
 ## Notes and deviations
 

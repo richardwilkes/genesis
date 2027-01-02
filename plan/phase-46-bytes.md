@@ -36,9 +36,10 @@ In memory only:
 
 On disk only:
 
-- The mesh left out of a region's file and refined again when the file is read, as it is for a coarse map, once
-  [phase 42](phase-42-refining.md) has said what that costs. That is 98 bytes a cell, or 34 for only what `finish`
-  derives, against 169 ms and 97 ms more to read a region as refining stands.
+- The mesh left out of a region's file and refined again when the file is read, as it is for a coarse map. That is
+  98 bytes a cell, or 34 for only what `finish` derives. Since [phase 42](phase-42-refining.md) a region's mesh is
+  refined again in 12 ms on average and 40 ms at the most, where it is read in 6.6 ms and 23 ms, and what `finish`
+  derives is 7.4 ms of the 12. Before it, the two were 169 ms and 97 ms more to read a region.
 - The temperature and the precipitation of the year, which are the sum of the seasons but for the cells that a
   region's map takes from its continent's.
 

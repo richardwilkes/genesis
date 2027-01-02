@@ -91,6 +91,14 @@ func placeSize(view *View) (lines, marks float32) {
 // them as dashed lines.
 func startRegions(s *Scene, view *View) func(canvas *unison.Canvas) {
 	size, _ := placeSize(view)
+	// dashed returns the paint that draws the borders.
+	dashed := func() *unison.Paint {
+		paint := strokePaint(borderColor, borderWidth*float64(size))
+		// A dash that is still being drawn where its line ends stops there. Rounded ends would reach past it.
+		paint.SetStrokeCap(strokecap.Butt)
+		paint.SetPathEffect(unison.NewDashPathEffect([]float32{borderDash * size, borderGap * size}, 0))
+		return paint
+	}
 	continents := s.continents()
 	jobs := make([]func() []*unison.Path, 0, len(continents))
 	for _, i := range continents {
@@ -110,17 +118,13 @@ func startRegions(s *Scene, view *View) func(canvas *unison.Canvas) {
 					path.Path(one, false)
 				}
 			}
-			return []*unison.Path{path}
+			return []*unison.Path{inkable(view, path, dashed())}
 		})
 	}
-	lines := apart(jobs)
+	lines := drawn(jobs)
 	return func(canvas *unison.Canvas) {
-		paint := strokePaint(borderColor, borderWidth*float64(size))
-		// A dash that is still being drawn where its line ends stops there. Rounded ends would reach past it.
-		paint.SetStrokeCap(strokecap.Butt)
-		paint.SetPathEffect(unison.NewDashPathEffect([]float32{borderDash * size, borderGap * size}, 0))
-		for _, path := range joined(lines()) {
-			canvas.DrawPath(path, paint)
+		for _, path := range lines() {
+			ink(canvas, path, dashed())
 		}
 	}
 }
@@ -302,18 +306,31 @@ func startRoads(s *Scene, view *View) func(canvas *unison.Canvas) {
 	// What is drawn of a road reaches no further from its middle than this.
 	reach := float32(roadHighway*float64(size)/2 + 1)
 	_, least := Marked(s, view)
+	widths := [...]float64{
+		road.Track:   roadTrack * float64(size),
+		road.Road:    roadRoad * float64(size),
+		road.Highway: roadHighway * float64(size),
+	}
 	var jobs []func() []*unison.Path
 	for i, m := range s.maps {
 		if hasRoads(m) {
-			jobs = append(jobs, func() []*unison.Path { return s.roadPaths(i, view, reach, least) })
+			jobs = append(jobs, func() []*unison.Path {
+				paths := s.roadPaths(i, view, reach, least)
+				for kind, path := range paths {
+					if path != nil {
+						paths[kind] = inkable(view, path, strokePaint(roadColor, widths[kind]))
+					}
+				}
+				return paths
+			})
 		}
 	}
-	lines := apart(jobs)
+	lines := drawn(jobs)
 	return func(canvas *unison.Canvas) {
-		paths := joined(lines())
-		for kind, width := range [...]float64{road.Track: roadTrack, road.Road: roadRoad, road.Highway: roadHighway} {
+		paths := lines()
+		for kind, width := range widths {
 			if kind < len(paths) && paths[kind] != nil {
-				canvas.DrawPath(paths[kind], strokePaint(roadColor, width*float64(size)))
+				ink(canvas, paths[kind], strokePaint(roadColor, width))
 			}
 		}
 	}

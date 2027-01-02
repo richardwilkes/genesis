@@ -17,6 +17,7 @@ import (
 	"github.com/richardwilkes/genesis/model/spec"
 	"github.com/richardwilkes/genesis/model/sphere"
 	"github.com/richardwilkes/toolbox/v3/geom"
+	"github.com/richardwilkes/unison"
 )
 
 // This file gives the tests in package render_test access to what only they have a use for.
@@ -160,3 +161,9 @@ const (
 	VillageScale = villageScale
 	AllApart     = allApart
 )
+
+// Ink draws a path with a paint that strokes it as the overlays draw their lines: from what is worked out of the path
+// beforehand, which for a line that the canvas fills the outline of is that outline.
+func Ink(canvas *unison.Canvas, view *View, path *unison.Path, paint *unison.Paint) {
+	ink(canvas, inkable(view, path, paint), paint)
+}

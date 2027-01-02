@@ -162,6 +162,54 @@ func joined(parts [][]*unison.Path) []*unison.Path {
 	return whole
 }
 
+// drawn starts each of the given jobs on a goroutine of its own, as apart does, and returns a function that waits for
+// what joined makes of the paths that they return. That is made while the base layer is drawn, and not by the
+// goroutine that draws the overlays.
+func drawn(jobs []func() []*unison.Path) func() []*unison.Path {
+	lines := apart(jobs)
+	var whole []*unison.Path
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		whole = joined(lines())
+	}()
+	return func() []*unison.Path {
+		<-done
+		return whole
+	}
+}
+
+// filled reports whether the canvas draws a line with a paint by filling the outline of its stroke. It draws a line
+// that is no wider than a pixel as a hairline, which has no outline.
+func filled(paint *unison.Paint) bool {
+	return paint.StrokeWidth() > 1
+}
+
+// inkable returns what ink draws a path from with a paint that strokes it, in a picture of a view: the outline that
+// the canvas would fill, if it would fill one, and otherwise the path. An outline can be worked out on any
+// goroutine, where the canvas works it out on the one that draws, and filling it gives the same picture to the last
+// bit.
+func inkable(view *View, path *unison.Path, paint *unison.Paint) *unison.Path {
+	if !filled(paint) {
+		return path
+	}
+	// The canvas has a path effect leave out what lies beyond its clip, which is the image and a pixel around it.
+	cull := geom.NewRect(-1, -1, float32(view.Width)+2, float32(view.Height)+2)
+	outline, _ := paint.FillPathWithCull(path, &cull, 1)
+	return outline
+}
+
+// ink draws what inkable returned for a path, or for several that have since been joined, with the paint that it was
+// given.
+func ink(canvas *unison.Canvas, path *unison.Path, paint *unison.Paint) {
+	if filled(paint) {
+		fill := unison.NewPaint()
+		fill.SetColor(paint.Color())
+		paint = fill
+	}
+	canvas.DrawPath(path, paint)
+}
+
 // strokePaint returns a paint that draws lines of the given color and width, in pixels, with rounded ends and corners.
 func strokePaint(color unison.Color, width float64) *unison.Paint {
 	paint := unison.NewPaint()
@@ -581,20 +629,18 @@ func (s *spotter) chains(path *unison.Path, chains []chain, drawn func(tri int32
 func startCoastline(s *Scene, view *View) func(canvas *unison.Canvas) {
 	width := max(math.Sqrt(view.Scale/referenceScale), 0.75)
 	reach := float32(width/2 + 1)
-	// outline returns the coastline of a map in the triangles that drawn reports.
-	outline := func(m *gen.Map, drawn func(tri int32) bool) []*unison.Path {
-		spots := newSpotter(view)
-		path := unison.NewPath()
-		spots.chains(path, coast(m), drawn, reach)
-		return []*unison.Path{path}
-	}
 	jobs := make([]func() []*unison.Path, len(s.maps))
 	for i, m := range s.maps {
-		jobs[i] = func() []*unison.Path { return outline(m, s.showsTriangle(i)) }
+		jobs[i] = func() []*unison.Path {
+			spots := newSpotter(view)
+			path := unison.NewPath()
+			spots.chains(path, coast(m), s.showsTriangle(i), reach)
+			return []*unison.Path{inkable(view, path, strokePaint(coastColor, width))}
+		}
 	}
-	lines := apart(jobs)
+	lines := drawn(jobs)
 	return func(canvas *unison.Canvas) {
-		canvas.DrawPath(joined(lines())[0], strokePaint(coastColor, width))
+		ink(canvas, lines()[0], strokePaint(coastColor, width))
 	}
 }
 
@@ -613,18 +659,24 @@ func startRivers(s *Scene, view *View) func(canvas *unison.Canvas) {
 				// Among maps with the same parent, a step is drawn from the one that draws the cell it leaves, which is
 				// the one the curve bends around.
 				shows := s.showsStep(i, worked)
-				return riverPaths(view, m, func(river, step int) bool {
+				paths := riverPaths(view, m, func(river, step int) bool {
 					cells := m.Rivers[river].Cells
 					return !shows(cells[step], cells[step+1])
 				}, s.fars[i])
+				for step, path := range paths {
+					if path != nil {
+						paths[step] = inkable(view, path, strokePaint(riverColor, float64(step)*riverWidthStep))
+					}
+				}
+				return paths
 			})
 		}
 	}
-	lines := apart(jobs)
+	lines := drawn(jobs)
 	return func(canvas *unison.Canvas) {
-		for step, path := range joined(lines()) {
+		for step, path := range lines() {
 			if path != nil {
-				canvas.DrawPath(path, strokePaint(riverColor, float64(step)*riverWidthStep))
+				ink(canvas, path, strokePaint(riverColor, float64(step)*riverWidthStep))
 			}
 		}
 	}

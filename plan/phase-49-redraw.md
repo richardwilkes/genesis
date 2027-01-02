@@ -64,7 +64,7 @@ The lines:
 - [x] The colors of the biomes taken from a table, and the sea's color worked out once for a pixel.
 - [x] One sample kept by each goroutine of the base layer, and not one made for every pixel.
 - [x] A pixel that is well inside the triangle of the one before it placed without a search.
-- [ ] The outline of a line that is wider than a pixel worked out with the line, beside the base layer.
+- [x] The outline of a line that is wider than a pixel worked out with the line, beside the base layer.
 - [ ] A globe drawn with all of its pixels while it is turned: `turningPixels` and what `shown` does with it in
       `ux/map_view.go` gone. If the times do not allow it, they are put to Rich, as "What Rich has ruled" has it.
 - [ ] `plan/design.md`: "Rendering" and "App".
@@ -234,6 +234,11 @@ search: `sphere.Mesh.LocateNear` keeps the triangle and the normals of its sides
 products say which side of each a point is on. A point that is not clearly inside is looked for as it was. The
 cells come back in the order and with the weights that `Locate` gives, to the last bit. A row still starts its
 search afresh.
+
+The outline of a line that is wider than a pixel is worked out where the line is, on the goroutine of its map and
+beside the base layer, with `unison.Paint.FillPathWithCull` and the rectangle that the canvas would give it. The
+outlines of the maps are joined as the lines were, and the canvas fills them. That goes for the coast, the rivers,
+the borders and the roads. A line that is no wider than a pixel is left to the canvas, which draws it as a hairline.
 
 ## Notes and deviations
 

@@ -27,6 +27,9 @@ import (
 	"github.com/richardwilkes/toolbox/v3/check"
 	"github.com/richardwilkes/toolbox/v3/geom"
 	"github.com/richardwilkes/unison"
+	"github.com/richardwilkes/unison/enums/paintstyle"
+	"github.com/richardwilkes/unison/enums/strokecap"
+	"github.com/richardwilkes/unison/enums/strokejoin"
 )
 
 // picture returns the pixels of a map drawn with a set of overlays.
@@ -1126,6 +1129,54 @@ func TestRegionOverlays(t *testing.T) {
 			less.Roads = slices.DeleteFunc(slices.Clone(m.Roads), func(way gen.Road) bool { return way.Kind == kind })
 			c.Equal(kind >= one.roads, !slices.Equal(all, picture(t, &less, &view, both).Pix),
 				"at %v km to a point, the picture shows each %v", one.km, kind)
+		}
+	}
+}
+
+// TestInkDrawsWhatTheCanvasStrokes pins that a line drawn from what was worked out of it beforehand has the pixels
+// of the line that the canvas strokes, whether or not the canvas draws a line of that width as a hairline, for lines
+// that run far beyond the image and for lines in dashes. A path of one line that runs straight across is what dashes
+// are left out of beyond the image.
+func TestInkDrawsWhatTheCanvasStrokes(t *testing.T) {
+	c := check.New(t)
+	view := &render.View{Width: 200, Height: 120}
+	bent := unison.NewPath()
+	bent.MoveTo(geom.NewPoint(-5000, 40))
+	for i := range 40 {
+		bent.LineTo(geom.NewPoint(float32(i*7)-30.5, 60+float32(i%5)*11.3-float32(i)))
+	}
+	bent.LineTo(geom.NewPoint(100.25, 5000))
+	bent.MoveTo(geom.NewPoint(-0.5, 110))
+	bent.CubicTo(geom.NewPoint(60, -40), geom.NewPoint(140, 200), geom.NewPoint(200.5, 3))
+	straight := unison.NewPath()
+	straight.MoveTo(geom.NewPoint(-5000.5, 31.3))
+	straight.LineTo(geom.NewPoint(5000, 31.3))
+	pixels := func(draw func(canvas *unison.Canvas)) []uint8 {
+		img, err := unison.NewImageFromDrawing(view.Width, view.Height, 72, draw)
+		c.NoError(err)
+		drawn, err := img.ToNRGBA()
+		c.NoError(err)
+		return drawn.Pix
+	}
+	blank := pixels(func(*unison.Canvas) {})
+	for _, width := range []float32{0.5, 1, 1.0001, 1.4, 2.8, 6} {
+		for at, path := range []*unison.Path{bent, straight} {
+			for _, dashes := range []bool{false, true} {
+				paint := unison.NewPaint()
+				paint.SetStyle(paintstyle.Stroke)
+				paint.SetColor(unison.RGB(40, 90, 160))
+				paint.SetStrokeWidth(width)
+				paint.SetStrokeJoin(strokejoin.Round)
+				if dashes {
+					paint.SetPathEffect(unison.NewDashPathEffect([]float32{5 * width, 3 * width}, 0))
+				} else {
+					paint.SetStrokeCap(strokecap.Round)
+				}
+				stroked := pixels(func(canvas *unison.Canvas) { canvas.DrawPath(path, paint) })
+				c.False(slices.Equal(blank, stroked), "path %d is not drawn at a width of %v, dashes %v", at, width, dashes)
+				inked := pixels(func(canvas *unison.Canvas) { render.Ink(canvas, view, path, paint) })
+				c.True(slices.Equal(stroked, inked), "path %d differs at a width of %v, dashes %v", at, width, dashes)
+			}
 		}
 	}
 }

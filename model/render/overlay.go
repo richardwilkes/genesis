@@ -47,11 +47,12 @@ const (
 	// lineSlack is how far, in pixels, a pen may move a line to draw a curve of it straight, and as far again to leave
 	// out a point of it.
 	lineSlack = lineFlatness / 2
-	// spotNear is how near to the last spot that was shown, in radians, a point has to be for its own to be looked
-	// for from there, and spotWithin how near to where the point falls the spot found that way is to be, in pixels.
-	// The steps that find it close in by about the square of what is left, so it is far nearer than that.
-	spotNear   = 0.1
+	// spotWithin is how near to where a point falls, in pixels, its spot is to be where the projection has a chart
+	// to find it from or steps to find it by. spotNear is how near to the last spot that was found by steps, in
+	// radians, a point has to be for its own to be looked for from there. The steps close in by about the square of
+	// what is left, so a spot found by them is far nearer than spotWithin.
 	spotWithin = 0.01
+	spotNear   = 0.1
 )
 
 var (
@@ -190,9 +191,10 @@ type spotter struct {
 	view       *View
 	halfWidth  float64
 	halfHeight float64
-	// mixed is the view's projection if that finds where a point falls by steps, which are fewer from where a point
-	// near it falls. landed is then true once a point has been shown, last is where the last one fell, and within how
-	// near to where a point falls its spot is to be, in radians.
+	// mixed is the view's projection if that is between the equirectangular and Lambert's, which has where a point
+	// falls from its chart, or failing that by steps, and within is then how near to there the point's spot is to be,
+	// in radians. The steps are fewer from where a point near it falls: landed is true once steps have found a point,
+	// and last is where the last such fell.
 	mixed  *Mixed
 	last   landing
 	within float64
@@ -224,15 +226,9 @@ func (s *spotter) spot(p sphere.Vec3) spot {
 	if s.mixed == nil {
 		x, y, ok = s.view.Projection.Forward(p)
 	} else {
-		var to landing
-		if apart := p.Sub(s.last.at); s.landed && apart.Dot(apart) < spotNear*spotNear {
-			to, ok = s.mixed.forwardNear(p, &s.last, s.within)
-		} else {
-			to, ok = s.mixed.forward(p)
-		}
-		if ok {
-			s.last, s.landed = to, true
-			x, y = to.x, to.y
+		var known bool
+		if x, y, ok, known = s.mixed.charted(p, float32(s.within)); !known {
+			x, y, ok = s.steps(p)
 		}
 	}
 	if !ok {
@@ -240,6 +236,21 @@ func (s *spotter) spot(p sphere.Vec3) spot {
 	}
 	px, py := s.view.Pixel(x, y)
 	return spot{p: p, x: x, y: y, at: geom.NewPoint(float32(px), float32(py)), shown: true}
+}
+
+// steps returns where a point falls on the plane of a projection between the equirectangular and Lambert's, found by
+// steps: from where the last point so found fell, if that is near.
+func (s *spotter) steps(p sphere.Vec3) (x, y float64, ok bool) {
+	var to landing
+	if apart := p.Sub(s.last.at); s.landed && apart.Dot(apart) < spotNear*spotNear {
+		to, ok = s.mixed.forwardNear(p, &s.last, s.within)
+	} else {
+		to, ok = s.mixed.forward(p)
+	}
+	if ok {
+		s.last, s.landed = to, true
+	}
+	return to.x, to.y, ok
 }
 
 // joined reports whether a line can be drawn straight from one spot to another. It cannot when either is not shown,

@@ -56,6 +56,13 @@ const (
 	// found from, and mixedCells how many cells each way the plane of Lambert's is divided into to note it.
 	mixedGrid  = 32
 	mixedCells = 64
+	// chartCells is how many cells each way the plane of Lambert's is divided into for a chart, and chartReach how
+	// many times further from the middle than the part of the plane that is used a chart goes, so that it has a point
+	// that falls a little way outside that part as not shown. chartSpare is how many times further out than it was
+	// found to be along the sides of a cell a chart is taken to be within the cell.
+	chartCells = 64
+	chartReach = 1.25
+	chartSpare = 1.5
 )
 
 // Mixed is the projection of a flat map that follows what it is zoomed in on: the equirectangular, Lambert's about a
@@ -73,6 +80,10 @@ type Mixed struct {
 	// first needed, at a share between 0 and 1.
 	shows  [mixedCells]uint64
 	showed sync.Once
+	// chart is where the projection has the points of a grid fall, worked out when first needed, at a share between
+	// 0 and 1.
+	chart    *chart
+	surveyed sync.Once
 }
 
 // NewMixed returns the projection about the point at a longitude and latitude, in radians, that is a share of the way
@@ -139,6 +150,156 @@ func mixedCell(along float64) int {
 	return min(max(int((along+2)*mixedCells/4), 0), mixedCells-1)
 }
 
+// chart holds where the points that Lambert's has at the corners of a grid over its plane fall on the plane of a
+// projection between the equirectangular and Lambert's about the same point. Where a point between the corners falls
+// is had from the corners around it, in a fraction of the time that finding it by steps takes.
+type chart struct {
+	// at holds the position of the point at each corner of the grid, a row to each element.
+	at [chartCells + 1][chartCells + 1][2]float64
+	// off holds how far, in radians, the chart may be from where a point falls in each cell of the grid, a row to
+	// each element. It is infinite for a cell that the chart has nothing for.
+	off [chartCells][chartCells]float32
+}
+
+// cubic returns the weights that the values at -1, 0, 1 and 2 have in the cubic through them, at a position from 0
+// to 1.
+func cubic(t float64) [4]float64 {
+	a, b, c := t+1, t-1, t-2
+	return [4]float64{-t * b * c / 6, a * b * c / 2, -a * t * c / 2, a * t * b / 6}
+}
+
+// find returns where the point that Lambert's has at a position within mixedRim of the middle of its plane falls, by
+// the cubics through the four corners nearest to it each way. ok is false if that may be further from where the point
+// falls than within, in radians.
+func (c *chart) find(u, v float64, within float32) (x, y float64, ok bool) {
+	u = (u + 2) * chartCells / 4
+	v = (v + 2) * chartCells / 4
+	column, row := int(u), int(v)
+	if c.off[row][column] > within {
+		return 0, 0, false
+	}
+	across := cubic(u - float64(column))
+	for i, weight := range cubic(v - float64(row)) {
+		corners := c.at[row-1+i][column-1 : column+3 : column+3]
+		x += weight * (across[0]*corners[0][0] + across[1]*corners[1][0] + across[2]*corners[2][0] +
+			across[3]*corners[3][0])
+		y += weight * (across[0]*corners[0][1] + across[1]*corners[1][1] + across[2]*corners[2][1] +
+			across[3]*corners[3][1])
+	}
+	return x, y, true
+}
+
+// survey works out the chart. A corner has its point where forward finds it. One whose point forward does not show
+// has it where steps from a corner beside it lead, as far out as chartReach. A cell has something once each of the
+// sixteen corners that it goes by has a place. The cubic through four corners is furthest from what it follows midway
+// between the middle two, so how far out the chart is there, along the sides of a cell, says how far out it may be
+// within the cell: no further than the most along the sides that run one way and the most along those that run the
+// other come to.
+func (m *Mixed) survey() {
+	const side = chartCells + 1
+	c := &chart{}
+	lands := make([]landing, side*side)
+	known := make([]bool, side*side)
+	// point returns the point that Lambert's has at a position on the grid, if that is within mixedRim.
+	point := func(column, row float64) (p sphere.Vec3, ok bool) {
+		u, v := column*4/chartCells-2, row*4/chartCells-2
+		if u*u+v*v >= mixedRim*mixedRim {
+			return p, false
+		}
+		return m.round.Inverse(u, v)
+	}
+	found := make([]int32, 0, side*side)
+	for i := range lands {
+		if p, ok := point(float64(i%side), float64(i/side)); ok {
+			if lands[i], known[i] = m.forward(p); known[i] {
+				found = append(found, int32(i))
+			}
+		}
+	}
+	for next := 0; next < len(found); next++ {
+		from := int(found[next])
+		// No corner on the edge of the grid is within mixedRim, so each that is found has one on every side.
+		for _, i := range [...]int{from - 1, from + 1, from - side, from + side} {
+			if known[i] {
+				continue
+			}
+			if p, ok := point(float64(i%side), float64(i/side)); ok {
+				to, reached := m.toward(p, m.share, &lands[from], mixedNear)
+				if reached && math.Abs(to.x) <= chartReach*mixedHalfWidth &&
+					math.Abs(to.y) <= chartReach*mixedHalfHeight {
+					lands[i], known[i] = to, true
+					found = append(found, int32(i))
+				}
+			}
+		}
+	}
+	// off holds how far out the chart is midway from each corner to the next one along its row, and to the next one up
+	// its column.
+	off := make([][2]float64, side*side)
+	for i := range off {
+		off[i] = [2]float64{math.Inf(1), math.Inf(1)}
+	}
+	for _, corner := range found {
+		i := int(corner)
+		c.at[i/side][i%side] = [2]float64{lands[i].x, lands[i].y}
+		for way, stride := range [...]int{1, side} {
+			before, next, after := i-stride, i+stride, i+2*stride
+			if after >= len(known) || !known[before] || !known[next] || !known[after] {
+				continue
+			}
+			column, row := float64(i%side), float64(i/side)
+			if way == 0 {
+				column += 0.5
+			} else {
+				row += 0.5
+			}
+			p, _ := point(column, row)
+			// The point at the place that the chart has is off from p by what the place is off, which how the point
+			// moves with the place turns back into a distance on the plane.
+			to, ok := m.land(m.share, (9*(lands[i].x+lands[next].x)-lands[before].x-lands[after].x)/16,
+				(9*(lands[i].y+lands[next].y)-lands[before].y-lands[after].y)/16)
+			if !ok {
+				continue
+			}
+			if x, y, mapped := to.step(p.Sub(to.at)); mapped {
+				off[i][way] = math.Hypot(x, y)
+			}
+		}
+	}
+	for row := range chartCells {
+	cells:
+		for column := range chartCells {
+			c.off[row][column] = float32(math.Inf(1))
+			if row == 0 || column == 0 || row == chartCells-1 || column == chartCells-1 {
+				continue
+			}
+			i := row*side + column
+			for r := -1; r <= 2; r++ {
+				for k := -1; k <= 2; k++ {
+					if !known[i+r*side+k] {
+						continue cells
+					}
+				}
+			}
+			c.off[row][column] = float32(chartSpare * (max(off[i][0], off[i+side][0]) + max(off[i][1], off[i+1][1])))
+		}
+	}
+	m.chart = c
+}
+
+// charted returns where the point p of the unit sphere falls, at a share between 0 and 1, as the chart has it, and
+// whether that is within the part of the plane that the projection uses. known is false if the chart may be further
+// from where the point falls than within, in radians, in which case the place is to be found by steps.
+func (m *Mixed) charted(p sphere.Vec3, within float32) (x, y float64, shown, known bool) {
+	u, v, ok := m.round.Forward(p)
+	if !ok || u*u+v*v >= mixedRim*mixedRim {
+		return 0, 0, false, true
+	}
+	m.surveyed.Do(m.survey)
+	x, y, known = m.chart.find(u, v, within)
+	return x, y, known && m.uses(x, y), known
+}
+
 // About returns the longitude and latitude, in radians, of the point the projection is about.
 func (m *Mixed) About() (lon, lat float64) {
 	return m.lon, m.lat
@@ -171,6 +332,19 @@ type landing struct {
 	at  sphere.Vec3
 	byX sphere.Vec3
 	byY sphere.Vec3
+}
+
+// step returns the step on the plane that brings the point at the landing nearest to one that is off from it by the
+// given amount, were the plane to map onto the sphere the same way all around the landing. ok is false where it does
+// not map onto the sphere at all.
+func (l *landing) step(off sphere.Vec3) (x, y float64, ok bool) {
+	xx, xy, yy := l.byX.Dot(l.byX), l.byX.Dot(l.byY), l.byY.Dot(l.byY)
+	det := xx*yy - xy*xy
+	if det < 1e-300 {
+		return 0, 0, false
+	}
+	offX, offY := l.byX.Dot(off), l.byY.Dot(off)
+	return (yy*offX - xy*offY) / det, (xx*offY - xy*offX) / det, true
 }
 
 // forward returns where the point p of the unit sphere falls, at a share between 0 and 1.
@@ -245,15 +419,10 @@ func (m *Mixed) toward(p sphere.Vec3, share float64, from *landing, within float
 	off := p.Sub(to.at)
 	miss := off.Dot(off)
 	for range mixedSteps {
-		// The step that brings the point at the position nearest to p, were the plane to map onto the sphere the same
-		// way all around the position.
-		xx, xy, yy := to.byX.Dot(to.byX), to.byX.Dot(to.byY), to.byY.Dot(to.byY)
-		det := xx*yy - xy*xy
-		if det < 1e-300 {
+		stepX, stepY, mapped := to.step(off)
+		if !mapped {
 			return to, false
 		}
-		offX, offY := to.byX.Dot(off), to.byY.Dot(off)
-		stepX, stepY := (yy*offX-xy*offY)/det, (xx*offY-xy*offX)/det
 		long := math.Hypot(stepX, stepY)
 		if long > mixedStride {
 			stepX *= mixedStride / long

@@ -33,7 +33,7 @@ rules that it goes by, and [phase 31](phase-31-flat.md), which made the flat map
 
 - [x] The steps counted, for the rivers and the roads of the two views.
 - [x] What could be done, and what it would save.
-- [ ] What is a clear win, done, with the pictures of the ladder compared before and after.
+- [x] What is a clear win, done, with the pictures of the ladder compared before and after.
 - [ ] `plan/design.md`: "Rendering".
 
 ## Done when
@@ -95,6 +95,121 @@ with the position, which is what a step takes.
   fall by steps depends, in its last bits, on where the steps start, which is the point before. So passing over a
   line moves the next one too.
 
+## What was done
+
+A projection between the equirectangular and Lambert's has a chart: where it has the points fall that Lambert's
+about the same point has at the corners of a grid of 64 cells each way over its plane. Lambert's has a point's
+place directly, so the point's place on the map is had from the sixteen corners around that, by a cubic each way,
+with no steps at all.
+
+- A corner has its point where `forward` finds it, so the chart says what the steps say. The corners beyond the
+  part of the plane that is used, a quarter as far again, are found by steps from the corner beside them, so that a
+  point that falls a little way outside is had as not shown, at once.
+- A cubic through four corners is furthest out midway between the middle two. The chart is tried there, along each
+  side of each cell, and a cell is taken to be out by half as much again as the most along its sides one way and
+  the most along those the other way come to. Over 180 views, of three shapes at twelve shares and five latitudes,
+  with 100,000 points in each asked for to within four distances, no point was further out than 0.66 of what was
+  asked.
+- A spotter asks the chart for a point to within a hundredth of a pixel, which is what it asked of the steps, and
+  goes by steps where the chart is not that good. Near Lambert's the chart has every point that a view shows. Near
+  the equirectangular it has none about a pole, where the equirectangular has all of a line at one point.
+- A chart is worked out when a projection is first asked where a point falls, in 0.9 ms on average, and takes
+  84 KB. A view that is moved has a new projection, and so a new chart.
+
+How much of a view of 2,200 by 1,400 pixels the chart has to within 0.00001 of a radian, which is about a
+hundredth of a pixel there, by the share of the way to Lambert's and the latitude of the middle of the view, which
+near the equirectangular cannot be far north:
+
+| Share | At the equator | At 34° | Furthest north            |
+| ----- | -------------- | ------ | ------------------------- |
+| 0.001 | 75%            | 59%    | 54% at 39°                |
+| 0.05  | 83%            | 62%    | 54% at 42°                |
+| 0.11  | 90%            | 65%    | 55% at 44°                |
+| 0.24  | 99.7%          | 74%    | 60% at 48°                |
+| 0.41  | 100%           | 91%    | 70% at 58°                |
+| 0.66  | 100%           | 100%   | 93% at 83°, 90% at a pole |
+| 0.78  | 100%           | 100%   | 100% at a pole            |
+
+The points of the two views again. Those of the coast and the rivers that the chart does not have were each
+ruled out at once, and none took a placing. The borders and the roads have lines far from the view, and some of
+their points are still followed from where Lambert's has them:
+
+| View, overlay   | Points  | From the chart | By steps | Placings |
+| --------------- | ------- | -------------- | -------- | -------- |
+| 12 km, coast    | 140,510 | 133,817        | 6,693    | 0        |
+| 12 km, rivers   | 972,415 | 943,725        | 28,690   | 0        |
+| 12 km, regions  | 233,450 | 175,272        | 58,178   | 63,187   |
+| 12 km, roads    | 352,796 | 279,392        | 73,404   | 196,702  |
+| 9.9 km, coast   | 207,095 | 207,095        | 0        | 0        |
+| 9.9 km, rivers  | 831,168 | 831,168        | 0        | 0        |
+| 9.9 km, regions | 161,221 | 157,351        | 3,870    | 0        |
+| 9.9 km, roads   | 243,853 | 243,085        | 768      | 0        |
+
+The two views and those to either side, with `./genesis -timing drawing -seed demo` by the build before and the
+build after, the second run against the rows of the first. In milliseconds:
+
+| View         | First, was | Is  | Again, was | Is  | Coast, was | Is | Rivers, was | Is | Regions, was | Is | Roads, was | Is |
+| ------------ | ---------- | --- | ---------- | --- | ---------- | -- | ----------- | -- | ------------ | -- | ---------- | -- |
+| Continent c1 | 148        | 138 | 126        | 129 | 31         | 30 | 29          | 28 | 19           | 18 | 20         | 18 |
+| 12 km        | 222        | 131 | 196        | 116 | 21         | 17 | 127         | 38 | 19           | 14 | 31         | 22 |
+| 9.9 km       | 509        | 534 | 187        | 145 | 19         | 24 | 83          | 32 | 12           | 13 | 24         | 20 |
+| 7 km         | 135        | 141 | 112        | 116 | 19         | 16 | 27          | 24 | 7            | 8  | 20         | 18 |
+
+The land takes what it did: 45 ms at 12 km, 71 to 73 ms at 9.9 km and 56 to 59 ms at 7 km. The view at 9.9 km
+has 57 coarse maps where the one at 12 km has none and the one at 7 km has 38, so the view to set it beside is the
+one at 9.5 km in the table below, which is Lambert's with 55 coarse maps: 135 ms, against its 141 ms.
+
+A ladder across the whole of the handover, put in place of the other for these runs alone, by the build before
+and the build after. The share is how far the map is from the equirectangular to Lambert's:
+
+| View    | Share  | Again, was | Is  | First, was | Is  | Rivers, was | Is | Roads, was | Is |
+| ------- | ------ | ---------- | --- | ---------- | --- | ----------- | -- | ---------- | -- |
+| 17 km   | 0      | 116        | 110 | 131        | 135 | 30          | 28 | 19         | 19 |
+| 16 km   | 0.006  | 192        | 116 | 213        | 132 | 121         | 35 | 27         | 23 |
+| 15 km   | 0.08   | 192        | 114 | 215        | 128 | 124         | 33 | 25         | 26 |
+| 14 km   | 0.23   | 195        | 112 | 221        | 130 | 130         | 29 | 40         | 24 |
+| 13 km   | 0.43   | 201        | 117 | 221        | 132 | 130         | 34 | 36         | 26 |
+| 12 km   | 0.66   | 195        | 110 | 217        | 129 | 131         | 37 | 36         | 23 |
+| 11 km   | 0.88   | 206        | 118 | 233        | 128 | 135         | 33 | 35         | 21 |
+| 10.5 km | 0.95   | 195        | 119 | 223        | 131 | 128         | 35 | 34         | 24 |
+| 9.9 km  | 0.9994 | 181        | 141 | 527        | 502 | 85          | 33 | 25         | 20 |
+| 9.5 km  | 1      | 134        | 135 | 150        | 163 | 30          | 38 | 20         | 20 |
+
+At 16 km the chart has 889,078 of the 1,067,472 points of the rivers, and the rest take 484,724 placings by steps.
+
+The pictures, by the digests of the two runs and then pixel by pixel:
+
+- Eleven of the thirteen pictures of the ladder are the same to the last bit, and so is the land of all thirteen.
+- At 12 km, 8,090 of the 3,080,000 pixels differ, 0.26%: 755 by more than 1 of 255, 49 by 8 or more, and the most
+  is 43. At 9.9 km, 46 differ, 9 by more than 1, and the most is 3.
+- A point is where it was to within a hundredth of a pixel, which changes a pixel by 2 or 3 of 255 at the most. The
+  pixels that differ by more must be where that tipped a choice of the pen: a point left out, or a curve drawn
+  straight, which moves a line by up to the eighth of a pixel that it may.
+- Rich was shown the two pictures of before and after, the six places that differ the most at ten times their
+  size, and where the pixels that differ are, and took the chart on 2027-01-02.
+
 ## Notes and deviations
 
-None yet.
+- The plan had a grid give a nearer first guess for the steps. The chart gives the place itself, and the steps are
+  left for where it is not good enough. It is one to a projection and not to a view, since it covers all of the
+  plane that any view of the projection can show.
+- The pictures of the two views are not the same to the last bit, and could not be: see "What could be done". Rich
+  was asked through the dialog, with the figures and the pictures, and chose the chart of 64 cells that is good to a
+  hundredth of a pixel over one of 128 cells that is good to a thousandth, which left 1,358 pixels differing at
+  12 km, the most by 20, and took 153 ms for the first picture of a view where the other takes 131.
+- How near is near enough is therefore what it was: `spotWithin`, a hundredth of a pixel, which the chart is now
+  held to as the steps were.
+- Lines out of the view are not passed over any sooner. With the chart that would save about 3 ms of a picture.
+- Near the equirectangular and about a pole the chart has nothing, and the points there go by steps as before. The
+  view at 16 km, where a sixth of the rivers' points do, takes what the view at 17 km does. A view that far out
+  whose middle is further north would gain less: that is in the [backlog](backlog.md).
+- The step that brings a point nearer is now `landing.step`, which the search and the chart both take.
+- The counters, the ladder across the handover and the test that measured the chart were not kept.
+
+## Verification
+
+- `./build.sh -a` passes.
+- `TestFlatShowsEachPointOnce` holds the chart to where each point of a view falls, wherever it has the point, and
+  to having every point of a view that is nearly Lambert's. With any one of these put in, it fails: a cell taken to
+  be good whatever was found along its sides, a cell judged by one of its sides alone, the chart tried against a
+  straight line between two corners, the weights of the rows given to the columns, and a chart that is never asked.

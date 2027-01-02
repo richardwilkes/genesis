@@ -60,6 +60,13 @@ func ForwardNear(m *Mixed, p sphere.Vec3, fromX, fromY, within float64) (x, y fl
 	return to.x, to.y, ok
 }
 
+// Charted returns where the chart of a projection between the equirectangular and Lambert's has the point p of the
+// unit sphere fall, and whether it shows it. known is false if the chart may be further from where the point falls
+// than within, in radians.
+func Charted(m *Mixed, p sphere.Vec3, within float64) (x, y float64, shown, known bool) {
+	return m.charted(p, float32(within))
+}
+
 // CapsOf returns the cap of each run of the steps of a line through the given points.
 func CapsOf(points []sphere.Vec3) []sphere.Cap {
 	return capsOf(len(points), func(i int) sphere.Vec3 { return points[i] })

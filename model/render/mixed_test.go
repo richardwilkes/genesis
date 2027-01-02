@@ -27,7 +27,7 @@ func flatScale(width, height int, shown float64) float64 {
 
 // TestFlatShowsEachPointOnce pins that a view of the flat map shows each point of the sphere in one place and the
 // right way round, wherever it may be moved to and however far the map is from the equirectangular to Lambert's, and
-// that the projection finds that place for the point, from afresh and from a place near it.
+// that the projection finds that place for the point, from afresh, from a place near it and from its chart.
 func TestFlatShowsEachPointOnce(t *testing.T) {
 	const steps = 20
 	for _, size := range [][2]int{{1200, 800}, {800, 800}, {1600, 400}, {400, 1000}} {
@@ -72,6 +72,14 @@ func TestFlatShowsEachPointOnce(t *testing.T) {
 							if !found || math.Hypot(gotX-x, gotY-y) > within {
 								t.Fatalf("share %v about %v, %v: the point at %v, %v is found from near at %v, %v (%v)",
 									mixed.Share(), lon, lat, x, y, gotX, gotY, found)
+							}
+							// The chart has it as nearly, wherever it has it at all, which near Lambert's is
+							// everywhere.
+							gotX, gotY, found, known := render.Charted(mixed, p, within)
+							off := math.Hypot(gotX-x, gotY-y)
+							if known && (!found || off > within) || !known && mixed.Share() > 0.9 {
+								t.Fatalf("share %v about %v, %v: the chart has the point at %v, %v at %v, %v (%v, %v)",
+									mixed.Share(), lon, lat, x, y, gotX, gotY, found, known)
 							}
 						}
 					}

@@ -19,3 +19,7 @@ Ideas that are not scheduled in any phase. Move an item into a phase file when w
 - What only generation reads of a mesh, its IDs, its edges and its areas, let go by a region that is finished: 24
   of its 139.5 bytes a cell. Every tier reads them, so a region whose pins or names are changed would make its mesh
   again first, and a mesh would be whole only at times. [Phase 46](phase-46-bytes.md) has the figures.
+- The chart of the flat map about a pole. Near the equirectangular, the chart of where points fall has nothing for
+  what lies about a pole, which is up to 45% of a view whose middle is past 40° north or south, and the lines there
+  are found by steps, as all were before [phase 47](phase-47-mixed.md). A chart over another plane than Lambert's
+  there, or finer cells about the pole, would have them.

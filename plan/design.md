@@ -442,6 +442,10 @@ backlog.
   lacks, such as the plates, is drawn from the nearest map above it that has them. The rows of the image are handed
   out to the cores a band of eight at a time, so that a core which is slower than the others, or has the lines of an
   overlay to work out as well, holds up a band and not a sixteenth of the image.
+- A pixel that is well inside the triangle which held the one before it in a mesh is placed there with no search:
+  `sphere.Mesh.LocateNear` keeps that triangle and the normals of its sides, and a point that is not clearly on the
+  inside of all three is looked for by the walk. The cells and the weights are those that the walk gives, to the last
+  bit. From 12 to 70 pixels in a hundred are placed so, the most in the views from nearest in.
 - A picture is drawn from a scene: the maps of any of the nodes of a world, and the maps above each of them. The maps of
   a scene that were refined from the same parent share out the triangles of the parent's cells. Each triangle is drawn
   from the map that is nearest to it, going by the steps from the map's own cells to the triangle's three corners, and
@@ -512,6 +516,10 @@ backlog.
   below it cover, on a goroutine of its own, while the base layer is drawn. What each comes to is joined in the order
   of the maps, each after those below it, and not in the order that they are done, so a picture does not depend on
   which was done first.
+- The canvas draws a line that is no wider than a pixel as a hairline, and a wider one by filling the outline of its
+  stroke, which it works out on the goroutine that draws. So the outline of a wider line is worked out with the line,
+  by `unison.Paint.FillPathWithCull` with the rectangle that the canvas would give it, and the canvas is handed the
+  outline to fill, which gives the same pixels.
 - Styles: biome, elevation, temperature, precipitation, plates.
 - One renderer serves the app and the command line. Off screen it uses `unison.NewImageFromDrawing`, which is CPU-only
   (see `../unison/image.go`), and `Image.ToPNG`. If that turns out to need a running app, it falls back to
@@ -611,7 +619,8 @@ One workspace window, as in `../gcs/ux/workspace.go`: a navigator, a document do
   mouse there, as turning a globe does. The map is drawn about its middle, so the viewport finds the middle that does
   so. North stays straight up at the middle: a drag toward a pole ends with the pole in the middle of the panel, and a
   drag to the side then turns the map about it. Until there is a picture of the new view, the last one is shown moved,
-  turned and scaled to match.
+  turned and scaled to match. A picture has every pixel of the panel while a map is dragged or a globe is turned too:
+  one that is sharper once the mouse is let go draws the eye to the change and away from the map.
 - Toolbar on each view: style popup, a toggle between the flat map and a globe that dragging turns, a toggle for the
   legend, overlay toggles and zoom.
 - Compass at the top right of the map: a needle that points the way north lies at the middle of the view, or an N or an

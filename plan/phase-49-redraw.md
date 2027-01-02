@@ -1,6 +1,6 @@
 # Phase 49: the land and the lines of a picture drawn sooner
 
-Status: in progress
+Status: done
 
 Goal: a view that is moved, turned or zoomed is drawn again in less time, from the maps that it already has, and
 with all of its pixels while it is.
@@ -67,7 +67,7 @@ The lines:
 - [x] The outline of a line that is wider than a pixel worked out with the line, beside the base layer.
 - [x] A globe drawn with all of its pixels while it is turned: `turningPixels` and what `shown` does with it in
       `ux/map_view.go` gone. If the times do not allow it, they are put to Rich, as "What Rich has ruled" has it.
-- [ ] `plan/design.md`: "Rendering" and "App".
+- [x] `plan/design.md`: "Rendering" and "App".
 
 ## Done when
 
@@ -243,6 +243,68 @@ the borders and the roads. A line that is no wider than a pixel is left to the c
 A globe is pictured with all of its pixels while it is turned. `turningPixels` and what `shown` did with it are
 gone, and with them the redraw as the mouse is let go.
 
+The ladder by the build before the phase and the build after, with `./genesis -timing drawing -seed demo`, each
+figure the middle of three runs. In milliseconds:
+
+| View                  | First, was | Is  | Again, was | Is  | Land, was | Is |
+| --------------------- | ---------- | --- | ---------- | --- | --------- | -- |
+| World, flat           | 164        | 135 | 116        | 92  | 39        | 31 |
+| World, globe          | 88         | 82  | 76         | 59  | 27        | 21 |
+| Continent c1          | 131        | 110 | 118        | 90  | 44        | 32 |
+| Vibosu, 12 km a point | 126        | 108 | 103        | 83  | 41        | 30 |
+| 9.9 km                | 164        | 144 | 134        | 102 | 62        | 50 |
+| 7 km                  | 129        | 103 | 107        | 82  | 51        | 38 |
+| 4.9 km                | 163        | 139 | 103        | 76  | 55        | 41 |
+| 3.5 km                | 104        | 81  | 85         | 63  | 43        | 32 |
+| 2.6 km                | 86         | 66  | 72         | 52  | 39        | 27 |
+| 2.4 km                | 187        | 160 | 92         | 73  | 48        | 35 |
+| 1.2 km                | 95         | 79  | 73         | 58  | 37        | 25 |
+| 0.6 km                | 75         | 51  | 53         | 37  | 32        | 18 |
+| 0.3 km                | 60         | 38  | 43         | 28  | 30        | 15 |
+
+- A picture takes 19% to 35% less, and its land 19% to 50% less.
+- The three runs of the build before are within 5 ms of one another in every view. Those of the build after are
+  within 4 ms but for 12 km, 9.9 km, 7 km and 2.4 km, where one run took 5 to 11 ms more than the others.
+- All 13 pictures of the ladder are the same to the last bit, and so is the land of all 13, in each of the three
+  runs.
+- A globe that is turned gets a picture every 60 ms with all of its pixels, where it got one of a quarter of them
+  every 47 ms.
+
 ## Notes and deviations
 
-None yet.
+- The task "What is a clear win, done" became four, one to a change, so that each is a commit of its own.
+- The figures under "Why" are those of phase 40 and of phase 48's ladder. The "was" columns above are the build as
+  this phase began.
+- Placing a pixel without a search is under a tenth of the land in ten of the thirteen views. Rich, asked through
+  the dialog on 2027-01-02 with the figures, kept it for the three nearest, where the land is most of a picture.
+- `LocateNear` does the walk to the nearest cell itself and does not call `Nearest`, since it tells from the walk's
+  last step which of the triangles about the cell to try first. A triangle that it is not sure of goes to the code
+  that `Locate` has, which is now `around`.
+- The run mode's figure for the rivers went up in the four views from furthest out, by 2 to 10 ms. It is a picture
+  with the rivers less the land alone, and the rivers of those views take 40 ms by the clock to work out, which is
+  now longer than the land takes. The picture with every overlay is what the ladder has.
+- The times did allow the globe all of its pixels: it is 13 ms a picture more than the smaller one took before the
+  phase, and less than a flat map takes from 3.5 km out.
+- Nothing was done about the canvas's fill or unison's copies, which are what is left of a picture from far out
+  beside the land, nor about the lines as an image of their own. Rich, asked through the dialog on 2027-01-02 with
+  the figures, had the three put in the [backlog](backlog.md).
+- The timers, the counters, the builds that were timed against one another and their rows were not kept.
+
+## Verification
+
+- `./build.sh -a` passes.
+- `TestLocateNear` holds `LocateNear` to the cells and the weights that `Locate` gives, to the last bit, for 20,000
+  points in a row over a whole mesh and over a patch, some of them at a cell and some midway between two, and for a
+  point beyond a gap in a mesh. It fails with a triangle turned to a cell that the mesh has not the whole of, one
+  that is not turned to the nearest cell, normals or weights that are not turned with it, a point on a side taken
+  as inside, and a triangle kept for another cell than the one the search starts from. A tie between two cells
+  going to the wrong one is not caught: no point could be made that is as near to one as to the other.
+- `TestInkDrawsWhatTheCanvasStrokes` holds a line drawn from what was worked out of it to the pixels of the line
+  that the canvas strokes, for widths on both sides of a pixel, with and without dashes, for a path with bends and
+  for one level line, both of which run far beyond the image. It fails with an outline made for a line of 0.9
+  pixels, with one made for another scale, and with a rectangle that is smaller than the image or much larger. A
+  rectangle that is the image without the pixel around it is not caught.
+- `TestDraggedMapIsPicturedWhole` holds the picture of a map that is dragged to the view of one that is not, for a
+  globe and for a flat map. It took the place of the test that held a turned globe to fewer pixels.
+- The table of colors and the sample of a goroutine change no result, so no test was added for them. The pictures
+  are compared by their digests above.

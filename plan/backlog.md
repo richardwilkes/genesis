@@ -23,3 +23,12 @@ Ideas that are not scheduled in any phase. Move an item into a phase file when w
   what lies about a pole, which is up to 45% of a view whose middle is past 40° north or south, and the lines there
   are found by steps, as all were before [phase 47](phase-47-mixed.md). A chart over another plane than Lambert's
   there, or finer cells about the pole, would have them.
+- The lines of a picture drawn as an image of their own while the land is drawn, and the app given both to draw one
+  over the other: 2 to 12 ms of a picture of 28 to 102 ms in twelve views of the ladder and 6 ms more in one, with
+  the edges of the lines off by a part in 255. [Phase 49](phase-49-redraw.md) has the figures.
+- The canvas library's fill of a path. What is left of a picture from far out, beside the land, is the canvas
+  filling the outlines of the lines: 45.5 ms of work for the flat map of the world, 38% of it in the loop that
+  blends a row of one color. [Phase 49](phase-49-redraw.md) has the figures.
+- Fewer copies of a picture's pixels in unison: 7.4 ms of every picture goes to an image made from the pixels of the
+  land, that image drawn onto the canvas, and an image made of the drawing. [Phase 49](phase-49-redraw.md) has the
+  figures.

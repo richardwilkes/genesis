@@ -152,6 +152,19 @@ an `id` of `p` and a number, a `lat` and `lon`, and optionally a `name`, a `type
 - A patch is divided a level at a time, and the vertices that each level adds come after those of the levels before.
   The patch that the same cells and halo give when divided fewer times is therefore the start of this one, vertex for
   vertex, which is what makes a coarse map of a region the start of each layer of the region's own.
+- A mesh is divided by how its triangles meet: for each side of each triangle, the side that is the same edge in the
+  triangle beyond it. That is worked out once for the triangles a mesh starts with, and for the four that a triangle
+  becomes it follows from the triangle's own. The vertex in the middle of an edge is added by the earlier of the
+  edge's two triangles, so the vertices come in the order that the triangles first come to their edges, and nothing
+  is looked up by a pair of vertices.
+- The cells are derived from the triangles as they were before the last level: the cell of a vertex that the last
+  level added has the three triangles on either side of its edge, and each of the others is walked around from one
+  side to the next. A whole cell's neighbors start from the one with the lowest ID, and its area is a third of each
+  triangle around it, summed in that order. A cell on the rim has its triangles in one or more fans, taken in the
+  order of the triangles that they start in.
+- The triangles of a patch are picked out of the parent's, and the vertices, the triangles, the areas and the cells
+  of each level worked out, with the work shared among the cores. A mesh is the same to the last bit however it is
+  shared, and a test in `sphere` pins the digest of several.
 
 ## Pipeline and atlas
 

@@ -1,6 +1,6 @@
 # Phase 42: a mesh refined from its parent's in less time
 
-Status: in progress
+Status: done
 
 Goal: the mesh of a continent's or a region's map is made from its parent's in a fraction of the time, and is the
 same mesh.
@@ -35,7 +35,7 @@ rules that it goes by.
 - [x] The time of each part of `Refine`, for the regions of "demo".
 - [x] What is a clear win, done, with the mesh of every continent and region of "demo" shown to be the same.
 - [x] The figures of [phase 40](phase-40-timings.md) for the mesh, measured again.
-- [ ] `plan/design.md`: "Sphere mesh and refinement".
+- [x] `plan/design.md`: "Sphere mesh and refinement".
 
 ## Done when
 

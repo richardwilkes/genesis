@@ -439,7 +439,9 @@ backlog.
   triangle that holds the point by walking from the previous pixel's cell, and colors it with continuous values
   interpolated, the coastline at the interpolated sea-level contour, and hillshade. Outside a patch it falls back to
   the parent map, so a continent is never drawn in a void, and so do the overlays. A style whose layers a node's map
-  lacks, such as the plates, is drawn from the nearest map above it that has them.
+  lacks, such as the plates, is drawn from the nearest map above it that has them. The rows of the image are handed
+  out to the cores a band of eight at a time, so that a core which is slower than the others, or has the lines of an
+  overlay to work out as well, holds up a band and not a sixteenth of the image.
 - A picture is drawn from a scene: the maps of any of the nodes of a world, and the maps above each of them. The maps of
   a scene that were refined from the same parent share out the triangles of the parent's cells. Each triangle is drawn
   from the map that is nearest to it, going by the steps from the map's own cells to the triangle's three corners, and
@@ -482,6 +484,16 @@ backlog.
   pen draws a curve straight where the two are within an eighth of a pixel, and leaves out a point that the line then
   passes within an eighth of a pixel of. Each run of 32 steps of a coastline or of a river, and each road, has a cap
   of the sphere that holds it, and is passed over when that misses the cap that holds what the image shows.
+- What a picture needs of a map beyond what the map holds is worked out the first time that a picture asks for it,
+  and kept for as long as the map is: how each cell is lit, its lakes as a layer, its coastline, how far it reaches
+  over the cells of the map above, and its borders, its roads and the caps of its rivers for the overlays. Nothing is
+  worked out that no picture has asked for. A picture has the maps of its scene shaded at once, each on a goroutine of
+  its own. The light on a cell of a region's map leans on the slopes of its continent's map, which are worked out only
+  at the cells that the region's mesh started with. How far a map reaches is found along the edges that joined those
+  cells, which `sphere.Mesh.Joined` gives from the cells that the first subdivision put midway between them. The first
+  picture with 57 coarse maps that have not been drawn takes 163 ms where the next takes 131, and that with the maps
+  of 10 regions 189 ms against 92, most of which is their light. A map is not made ready before it is drawn: that
+  would take the light off the picture and put it on what reads or generates the map, a few maps at a time.
 - A region's roads are drawn in three widths, and its settlements in place of the continent's cities that are in it.
   A continent's highways are drawn on its own map and, on a region's, beyond the region's own stretch of each.
 - What a picture marks goes by the scale of its view, in kilometers to a point at its middle, which is the same on a
@@ -660,9 +672,11 @@ One workspace window, as in `../gcs/ux/workspace.go`: a navigator, a document do
   until the next is drawn, so the map goes on being drawn while they arrive. A city that is selected is ringed where its
   overview has it. A change to the spec lets go the overviews that it bears on, which are cut again.
 - Between a continent's map and a region's, a view draws a region from a coarse map of it. The world's document reads
-  those that `render.CoarseCalls` gives for a view in front from its atlas or from the cache, off the UI thread and
-  about 100 ms of them at a time, the nearest to the middle of the view first, and the view shows each batch as it
-  comes, over the picture that it has until there is one with them. A coarse map that neither has is cut by what cuts
+  those that `render.CoarseCalls` gives for a view in front from its atlas or from the cache, off the UI thread, four
+  at once and about 100 ms of them at a time, the nearest to the middle of the view first, and the view shows each
+  batch as it comes, over the picture that it has until there is one with them. Reading one refines its mesh, which
+  keeps several cores busy, so the 57 of a step in take 57 ms four at once where one at a time takes 170 and eight at
+  once 49, and the step is shown whole 0.2 s after the zoom. A coarse map that neither has is cut by what cuts
   the overviews, along with the overview of its region and ahead of the overviews that are left, so a world whose
   overviews have been cut has every coarse map in the cache. The region's own map takes the place of its coarse map
   when it comes, and a finer coarse map that of a coarser. A view keeps the coarse maps that `render.CoarseKeeps`

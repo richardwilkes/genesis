@@ -1,6 +1,6 @@
 # Phase 48: the first picture of a new map drawn sooner
 
-Status: in progress
+Status: done
 
 Goal: a view that is given maps which have not been drawn before shows them in little more than the time of any
 other picture.
@@ -38,7 +38,7 @@ rules that it goes by.
 - [x] The rows of the base layer handed out a band at a time.
 - [x] The maps of a scene shaded at once, and how far each reaches found along the edges of its own mesh.
 - [x] The coarse maps of a batch read four at once.
-- [ ] `plan/design.md`: "Rendering" and "App".
+- [x] `plan/design.md`: "Rendering" and "App".
 
 ## Done when
 
@@ -245,3 +245,17 @@ that has them all, the middle one of nine:
 - The coarse maps read at once were not in the plan, which is about the picture. That they were read one at a time
   was found while looking at what a zoom step waits for, and Rich, asked through the dialog on 2027-01-02 with the
   figures, had it made a task of this phase and not an entry in the backlog.
+- The timers, the variants that were timed and the headless test that timed the zoom step were not kept.
+
+## Verification
+
+- `./build.sh -a` passes.
+- `TestJoined` holds `Mesh.Joined` to the cells that border each whole cell in the mesh that a patch was refined
+  from, for a patch that was divided and for one that was not. It fails with an edge put in one way only, and with
+  the neighbors of another cell given for one that was not divided.
+- The tests that were there fail for the rest of what could go wrong: `TestSceneOverlays` with a reach that goes no
+  further than a node's own cells, and `TestRegionRelief` with the slopes of another cell than the one that a
+  region's cell started from.
+- The bands, the shading at once and the reading at once change no result, so no test was added for them. The
+  pictures are compared by their digests above, and `TestWorldTabDrawsByCoarseMaps` reads the coarse maps of its
+  view four at once under the race detector.

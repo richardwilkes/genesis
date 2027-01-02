@@ -11,6 +11,7 @@ package ux
 
 import (
 	"context"
+	"sync"
 	"time"
 
 	"github.com/richardwilkes/genesis/model/gen"
@@ -21,6 +22,16 @@ import (
 
 // coarseBatch is about how long the world reads coarse maps for before it has its views show those that it has read.
 const coarseBatch = 100 * time.Millisecond
+
+// coarseAtOnce is how many coarse maps the world reads at once. Reading one refines its mesh, which keeps several
+// cores busy, so more at once than this read a batch no sooner.
+const coarseAtOnce = 4
+
+// readCoarseMap is what came of reading the coarse map of a region: the map, or nil if it could not be read.
+type readCoarseMap struct {
+	m    *gen.Map
+	path spec.Path
+}
 
 // coarseMap is a coarse map that a world has of one of its regions.
 type coarseMap struct {
@@ -57,41 +68,65 @@ func (d *WorldDockable) keptCoarse(path spec.Path) bool {
 	return found
 }
 
-// readCoarse has the world read the coarse maps of a batch, the first first, until it has read for about as long as
-// coarseBatch. One that cannot be read is not asked for again until the world is generated again.
+// readCoarse has the world read the coarse maps of a batch, the first first and coarseAtOnce of them at once, until
+// it has read for about as long as coarseBatch. One that cannot be read is not asked for again until the world is
+// generated again.
 func (d *WorldDockable) readCoarse(batch []render.CoarseCall) {
 	atlas := d.atlas
 	d.reading = batch
-	d.reader.start(func(ctx context.Context, _ gen.Progress) ([]*gen.Map, error) {
+	d.reader.start(func(ctx context.Context, _ gen.Progress) ([]readCoarseMap, error) {
 		start := time.Now()
-		// read holds the map of each call that was got to, or nil for one that could not be read.
-		var read []*gen.Map
-		for _, call := range batch {
-			m, err := atlas.Coarse(ctx, call.Path, call.Level, nil)
-			if ctx.Err() != nil {
-				return nil, ctx.Err()
+		// lock guards next, which is how many of the calls have been taken, and read, which holds what came of each
+		// that is done.
+		var lock sync.Mutex
+		next := 0
+		var read []readCoarseMap
+		take := func() (call render.CoarseCall, ok bool) {
+			lock.Lock()
+			defer lock.Unlock()
+			if next == len(batch) || next != 0 && time.Since(start) >= coarseBatch {
+				return call, false
 			}
-			if err != nil {
-				errs.Log(errs.NewWithCause("unable to read the coarse map", err), "node", string(call.Path))
-			}
-			read = append(read, m)
-			if time.Since(start) >= coarseBatch {
-				break
-			}
+			next++
+			return batch[next-1], true
+		}
+		var wg sync.WaitGroup
+		for range min(coarseAtOnce, len(batch)) {
+			wg.Go(func() {
+				for {
+					call, ok := take()
+					if !ok {
+						return
+					}
+					m, err := atlas.Coarse(ctx, call.Path, call.Level, nil)
+					if ctx.Err() != nil {
+						return
+					}
+					if err != nil {
+						errs.Log(errs.NewWithCause("unable to read the coarse map", err), "node", string(call.Path))
+					}
+					lock.Lock()
+					read = append(read, readCoarseMap{m: m, path: call.Path})
+					lock.Unlock()
+				}
+			})
+		}
+		wg.Wait()
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
 		}
 		return read, nil
 	})
 }
 
 // coarseRead takes the coarse maps that the world asked for last, has the views in front draw them, and asks for more.
-func (d *WorldDockable) coarseRead(read []*gen.Map, _ error) {
-	batch := d.reading
+func (d *WorldDockable) coarseRead(read []readCoarseMap, _ error) {
 	d.reading = nil
-	for i, m := range read {
-		if m == nil {
-			d.uncut[batch[i].Path] = true
+	for _, one := range read {
+		if one.m == nil {
+			d.uncut[one.path] = true
 		} else {
-			d.takeCoarse(m)
+			d.takeCoarse(one.m)
 		}
 	}
 	if limitRegions() {

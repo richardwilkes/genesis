@@ -37,7 +37,8 @@ rules that it goes by.
 - [x] A continent's slopes worked out only at the cells that the mesh of a map below it started with.
 - [x] The rows of the base layer handed out a band at a time.
 - [x] The maps of a scene shaded at once, and how far each reaches found along the edges of its own mesh.
-- [ ] `plan/design.md`: "Rendering", and "App" if maps are made ready as they arrive.
+- [x] The coarse maps of a batch read four at once.
+- [ ] `plan/design.md`: "Rendering" and "App".
 
 ## Done when
 
@@ -176,6 +177,10 @@ which `sphere.Mesh.Joined` gives from the cells that the first subdivision put m
 map has the whole of is joined to each cell that borders it in the map above, so the reach is what it was, and
 nothing is looked up by a search.
 
+The app reads the coarse maps of a batch four at once. A batch is still about 100 ms of them, which is now the 57 of
+level 11 or the 25 of level 12 in one. Each that is read comes back with the region that it is of, so a batch that
+time cuts short has only what it got to.
+
 The ladder by the build before and the build after, with `./genesis -timing drawing -seed demo`, the second run
 against the rows of the first. In milliseconds:
 
@@ -202,6 +207,26 @@ against the rows of the first. In milliseconds:
   within 3 ms.
 - All 13 pictures of the ladder are the same to the last bit, and so is the land of all 13.
 
+The time from a map's arriving to its being shown, in the app: a headless session with a window of 1,200 by 800
+points at two pixels to a point, so a picture of 1,128 by 1,226 pixels, eight maps generated at once, and "demo"
+with its overviews cut and its coarse maps in the cache. The view is about the largest city of the largest
+continent. It is zoomed at a stroke from 25 km to a point to 9.9 km, which calls for 36 coarse maps of level 11,
+and from 12 km to 4.9 km, which leaves it with 35 coarse maps. The time is from the zoom to the end of the picture
+that has them all, the middle one of nine:
+
+| The app                                   | 25 to 9.9 km | 12 to 4.9 km | Pictures |
+| ----------------------------------------- | ------------ | ------------ | -------- |
+| Before this phase                         | 525 ms       | 422 ms       | 3        |
+| With the pictures drawn as above          | 297 ms       | 299 ms       | 3        |
+| Two coarse maps read at once              | 212 ms       | 214 ms       | 2        |
+| Four at once, which is what the app does  | 191 ms       | 205 ms       | 2        |
+| Eight at once                             | 187 ms       | 201 ms       | 2        |
+
+- The nine runs of a row are within 35 ms of one another, but for one at 4.9 km with four at once, which drew a
+  picture more and took 240 ms.
+- The first picture after a zoom has none of the new maps, since it is begun before any is read, and takes 70 to 85
+  ms. The second now has all of them.
+
 ## Notes and deviations
 
 - The task "What is a clear win, done" became three, one to a change, so that each is a commit of its own.
@@ -217,3 +242,6 @@ against the rows of the first. In milliseconds:
 - Nothing was done about what a scene works out afresh when a map is added to it. It is 60 ms of one core for a
   scene of 38 coarse maps, it no longer holds the rows up by more than a band, and the first picture of a new scene
   takes 12 to 23 ms more than the one after it, where it took 17 to 38.
+- The coarse maps read at once were not in the plan, which is about the picture. That they were read one at a time
+  was found while looking at what a zoom step waits for, and Rich, asked through the dialog on 2027-01-02 with the
+  figures, had it made a task of this phase and not an entry in the backlog.

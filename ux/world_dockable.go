@@ -66,7 +66,7 @@ type WorldDockable struct {
 	cuts  map[spec.Path]*cutting
 	uncut map[spec.Path]bool
 	// reader reads the coarse maps of reading, which are at hand, a few at a time.
-	reader  generator[[]*gen.Map]
+	reader  generator[[]readCoarseMap]
 	reading []render.CoarseCall
 	// below is how much memory the maps of the world's continents are taken to need.
 	below     sized
@@ -152,7 +152,7 @@ func (d *WorldDockable) addContent() {
 		},
 		done: d.generated,
 	}
-	d.reader = generator[[]*gen.Map]{
+	d.reader = generator[[]readCoarseMap]{
 		post:     unison.InvokeTask,
 		progress: func(string, float64) {},
 		done:     d.coarseRead,

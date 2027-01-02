@@ -11,6 +11,7 @@ package render
 
 import (
 	"image/color"
+	"math"
 
 	"github.com/richardwilkes/genesis/model/enums/biome"
 	"github.com/richardwilkes/genesis/model/gen"
@@ -36,6 +37,15 @@ var biomeColors = map[biome.Biome]color.RGBA{
 	biome.Wetland:                {R: 90, G: 142, B: 124, A: 255},
 }
 
+// biomeShares holds the red, green and blue of each biome's color, as what each adds to a blend of them. It has a
+// place for every value that a biome can be kept as, so that one that is no biome adds nothing.
+var biomeShares = func() (shares [math.MaxUint8 + 1][3]float64) {
+	for kind, c := range biomeColors {
+		shares[kind] = [3]float64{float64(c.R), float64(c.G), float64(c.B)}
+	}
+	return shares
+}()
+
 // biomeShader colors the land by its biome, shaded by its relief, and the sea by its depth, with the ice that covers
 // it. Between cells of different biomes the colors blend, so that the map does not show the shape of the cells. A
 // cell has the biome that the overviews have for it, if over is not nil.
@@ -52,21 +62,29 @@ func biomeShader(m *gen.Map, over *far) shader {
 		if !sea && s.value(lakes) > 0.5 {
 			return lakeColor
 		}
-		// Only the cells on the same side of the coast as the point have a say in its color.
+		// Only the cells on the same side of the coast as the point have a say in its color. The open sea has the one
+		// color at a point, whichever of the cells has it.
 		var r, g, b, total float64
+		var depth [3]float64
+		deep := false
 		for i, cell := range s.cells {
 			kind := kinds[cell]
 			if (m.Elevation[cell] < 0) != sea || kind == biome.Lake {
 				continue
 			}
-			c := biomeColors[kind]
+			c := &biomeShares[kind]
 			if kind == biome.Ocean {
-				c = ramp(seaStops, height)
+				if !deep {
+					water := ramp(seaStops, height)
+					depth = [3]float64{float64(water.R), float64(water.G), float64(water.B)}
+					deep = true
+				}
+				c = &depth
 			}
 			weight := s.weights[i]
-			r += weight * float64(c.R)
-			g += weight * float64(c.G)
-			b += weight * float64(c.B)
+			r += weight * c[0]
+			g += weight * c[1]
+			b += weight * c[2]
 			total += weight
 		}
 		if total <= 0 {

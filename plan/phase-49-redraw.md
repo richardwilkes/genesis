@@ -61,7 +61,7 @@ The lines:
 
 - [x] The time of the parts of the land and of each overlay, for the views of the ladder.
 - [x] What could be done, and what it would save.
-- [ ] The colors of the biomes taken from a table, and the sea's color worked out once for a pixel.
+- [x] The colors of the biomes taken from a table, and the sea's color worked out once for a pixel.
 - [ ] One sample kept by each goroutine of the base layer, and not one made for every pixel.
 - [ ] A pixel that is well inside the triangle of the one before it placed without a search.
 - [ ] The outline of a line that is wider than a pixel worked out with the line, beside the base layer.
@@ -219,6 +219,12 @@ given two images to draw one over the other, and with the two put together into 
 - The edge of a line would differ by about one part in 255 of a color, since a line is then blended onto nothing
   and the whole onto the land. The app would draw two images wherever it draws one, and a picture that is written
   to a file would be put together first.
+
+## What was done
+
+The color of a biome comes from a table that has the three shares of each, a place for every value that a byte can
+hold, and the color of the open sea at a pixel is worked out once and not once for each of the pixel's cells that
+is open sea.
 
 ## Notes and deviations
 

@@ -354,3 +354,33 @@ func TestLakesShareNoCells(t *testing.T) {
 		}
 	}
 }
+
+// TestCourseWaves checks that a course is in a later wave than any before it that it has an end in common with or that
+// leaves the same lake, since the courses of a wave are sought at once.
+func TestCourseWaves(t *testing.T) {
+	type ends struct{ a, b, lake int32 }
+	for _, one := range []struct {
+		name    string
+		courses []ends
+		want    []int32
+	}{
+		{name: "nothing in common", courses: []ends{{0, 1, None}, {2, 3, None}}, want: []int32{0, 0}},
+		{name: "one runs on from the other", courses: []ends{{0, 1, None}, {1, 2, None}}, want: []int32{0, 1}},
+		{name: "two run to one cell", courses: []ends{{0, 1, None}, {2, 1, None}, {3, 4, None}}, want: []int32{0, 1, 0}},
+		{name: "two leave one lake", courses: []ends{{0, 1, 0}, {2, 3, 0}, {4, 5, 1}}, want: []int32{0, 1, 0}},
+		{
+			name:    "after the later of two",
+			courses: []ends{{0, 1, None}, {1, 2, None}, {3, 0, None}, {3, 2, None}},
+			want:    []int32{0, 1, 1, 2},
+		},
+	} {
+		t.Run(one.name, func(t *testing.T) {
+			waves := newCourseWaves(6, 2)
+			got := make([]int32, len(one.courses))
+			for i, c := range one.courses {
+				got[i] = waves.add(c.a, c.b, c.lake)
+			}
+			check.New(t).Equal(one.want, got)
+		})
+	}
+}

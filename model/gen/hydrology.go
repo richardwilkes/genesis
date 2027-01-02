@@ -120,10 +120,12 @@ func drain(ctx *StageCtx, fixed *pins, least riverLimits) error {
 	m.Downhill = make([]int32, count)
 	m.Lake = make([]int32, count)
 	var sources []int32
+	var highest float64
 	for i, height := range m.Elevation {
 		m.Downhill[i] = None
 		m.Lake[i] = None
 		if height >= 0 {
+			highest = max(highest, height)
 			continue
 		}
 		reached[i] = true
@@ -141,11 +143,12 @@ func drain(ctx *StageCtx, fixed *pins, least riverLimits) error {
 		gates = fixed.gates(m)
 		bays = fixed.bays
 	}
-	order := flood(mesh, m.Elevation, sources, reached, level, m.Downhill, open, bays)
+	queue := newFloodQueue(highest)
+	order := flood(mesh, m.Elevation, sources, reached, level, m.Downhill, open, bays, queue)
 	if fixed != nil {
 		// What only the edge could have drained, and may not, drains to what lies between.
 		if strays := fixed.strays(m, reached); len(strays) != 0 {
-			order = append(order, flood(mesh, m.Elevation, strays, reached, level, m.Downhill, gates, nil)...)
+			order = append(order, flood(mesh, m.Elevation, strays, reached, level, m.Downhill, gates, nil, queue)...)
 		}
 	}
 	if err := ctx.Canceled(); err != nil {
@@ -157,7 +160,10 @@ func drain(ctx *StageCtx, fixed *pins, least riverLimits) error {
 	// its deep parts, where they thaw at that height, may hold lakes.
 	bed := slices.Clone(m.Elevation)
 	for _, cell := range order {
-		m.setHeight(cell, level[cell])
+		// Most cells are not in a hollow, and giving a cell the height that it has changes nothing.
+		if math.Float64bits(level[cell]) != math.Float64bits(m.Elevation[cell]) {
+			m.setHeight(cell, level[cell])
+		}
 	}
 	if fixed != nil {
 		fixed.widen(m, level, bed)
@@ -289,7 +295,8 @@ func drain(ctx *StageCtx, fixed *pins, least riverLimits) error {
 			m.Lakes = append(m.Lakes, lake)
 			continue
 		}
-		settleBasin(m, cells, bed, gathered[basin], runoff, loss, drained, level, reached, gates, least.flow, gather)
+		settleBasin(m, cells, bed, gathered[basin], runoff, loss, drained, level, reached, gates, least.flow, gather,
+			queue)
 	}
 	ctx.Progress(0.8)
 
@@ -346,7 +353,7 @@ func holdsWater(m *Map, level, bed []float64, cell int32) bool {
 // gathers in the lowest part of the basin and spreads until it loses as much as arrives. The rest of the basin stays
 // dry and drains to that lake, by the ways down that gather picks if it is not nil.
 func settleBasin(m *Map, cells []int32, bed []float64, arriving float64, runoff, loss, drained, level []float64,
-	reached []bool, open func(from, to int32) bool, leastRiver float64, gather *gatherer,
+	reached []bool, open func(from, to int32) bool, leastRiver float64, gather *gatherer, queue *floodQueue,
 ) {
 	// Let water rise from the lowest point of the basin to find the order in which the cells would be covered.
 	lowest := cells[0]
@@ -360,7 +367,7 @@ func settleBasin(m *Map, cells []int32, bed []float64, arriving float64, runoff,
 	level[lowest] = bed[lowest]
 	reached[lowest] = true
 	m.Downhill[lowest] = None
-	order := append([]int32{lowest}, flood(m.Mesh, bed, []int32{lowest}, reached, level, m.Downhill, open, nil)...)
+	order := append([]int32{lowest}, flood(m.Mesh, bed, []int32{lowest}, reached, level, m.Downhill, open, nil, queue)...)
 
 	// Below the rim it is warmer, so less of the rain runs off and open water loses more.
 	for _, cell := range order {
@@ -415,10 +422,9 @@ func settleBasin(m *Map, cells []int32, bed []float64, arriving float64, runoff,
 // From a cell that beyond, which may be nil, holds others for, the water reaches those as well, as if they were its
 // neighbors.
 func flood(mesh *sphere.Mesh, height []float64, sources []int32, reached []bool, level []float64, toward []int32,
-	open func(from, to int32) bool, beyond map[int32][]int32,
+	open func(from, to int32) bool, beyond map[int32][]int32, queue *floodQueue,
 ) []int32 {
 	var order []int32
-	var queue cellQueue
 	reach := func(cell, from int32, key float64) {
 		reached[cell] = true
 		level[cell] = max(height[cell], key)

@@ -75,3 +75,98 @@ func (q *cellQueue) pop() queuedCell {
 	}
 	return top
 }
+
+// heapify puts the items, which may be in any order, in the order that pop needs them in.
+func (q *cellQueue) heapify() {
+	count := len(q.items)
+	for start := count/2 - 1; start >= 0; start-- {
+		item := q.items[start]
+		i := start
+		for {
+			child := 2*i + 1
+			if child >= count {
+				break
+			}
+			if child+1 < count && q.items[child+1].before(q.items[child]) {
+				child++
+			}
+			if !q.items[child].before(item) {
+				break
+			}
+			q.items[i] = q.items[child]
+			i = child
+		}
+		q.items[i] = item
+	}
+}
+
+// floodBands is how many bands a floodQueue sorts its cells into.
+const floodBands = 1 << 16
+
+// floodQueue is a cellQueue for a flood, which is never given a key lower than that of the cell it last gave up while
+// it holds any. It gives up the same cells in the same order as a cellQueue would, and sooner: the keys, which are
+// heights, are sorted into bands, and only the cells of the lowest band that has any are kept in order. The rest wait
+// in their own bands until the flood rises to them.
+type floodQueue struct {
+	// near holds the cells of the band that the flood has risen to, and far those of each band above it.
+	near cellQueue
+	far  [][]queuedCell
+	// spare holds the slices of the bands that have been emptied, for the bands yet to be filled.
+	spare [][]queuedCell
+	// perMeter is how many bands there are to a meter of height, at is the band that near holds, and count is how
+	// many cells the queue holds.
+	perMeter float64
+	at       int
+	count    int
+}
+
+// newFloodQueue returns a queue for floods of land that is no higher than highest, in meters. A key may still be any
+// height.
+func newFloodQueue(highest float64) *floodQueue {
+	return &floodQueue{far: make([][]queuedCell, floodBands), perMeter: floodBands / max(highest, 1), at: -1}
+}
+
+func (q *floodQueue) len() int {
+	return q.count
+}
+
+func (q *floodQueue) push(key float64, cell, tag int32) {
+	band := 0
+	if scaled := key * q.perMeter; scaled >= floodBands-1 {
+		band = floodBands - 1
+	} else if scaled > 0 {
+		band = int(scaled)
+	}
+	q.count++
+	if band <= q.at {
+		q.near.push(key, cell, tag)
+		return
+	}
+	if q.far[band] == nil {
+		if last := len(q.spare) - 1; last >= 0 {
+			q.far[band] = q.spare[last]
+			q.spare = q.spare[:last]
+		}
+	}
+	q.far[band] = append(q.far[band], queuedCell{key: key, cell: cell, tag: tag})
+}
+
+func (q *floodQueue) pop() queuedCell {
+	if q.near.len() == 0 {
+		if q.near.items != nil {
+			q.spare = append(q.spare, q.near.items)
+		}
+		for q.at++; len(q.far[q.at]) == 0; q.at++ {
+		}
+		q.near.items = q.far[q.at]
+		q.far[q.at] = nil
+		q.near.heapify()
+	}
+	item := q.near.pop()
+	q.count--
+	if q.count == 0 {
+		// The next cells may have any keys.
+		q.at = -1
+	}
+	return item
+}

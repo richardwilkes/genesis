@@ -31,39 +31,49 @@ func (m *Mesh) Lineage() *Lineage {
 		Corners: make([][3]int32, count),
 		Weights: make([][3]float64, count),
 	}
-	for i := range count {
-		corners := [3]int32{NoVertex, NoVertex, NoVertex}
-		var weights [3]float64
-		if m.Edge[i][0] == NoVertex {
-			corners[0] = int32(i)
-			weights[0] = 1
-		} else {
-			// Two vertices that share an edge lie in or on the same starting triangle, so between them they have no more
-			// than three corners.
-			used := 0
-			for _, end := range m.Edge[i] {
-				for k, corner := range l.Corners[end] {
-					if corner == NoVertex {
-						break
-					}
-					at := slices.Index(corners[:used], corner)
-					if at < 0 {
-						at = used
-						corners[at] = corner
-						used++
-					}
-					weights[at] += float64(l.Weights[end][k] / 2)
-				}
-			}
-			for a := 1; a < used; a++ {
-				for b := a; b > 0 && corners[b] < corners[b-1]; b-- {
-					corners[b], corners[b-1] = corners[b-1], corners[b]
-					weights[b], weights[b-1] = weights[b-1], weights[b]
-				}
-			}
+	// A vertex goes by the two that it was created midway between, which the levels before its own added, so the
+	// vertices of a level can be shared among the cores once those of the levels before are done.
+	for step := range m.ends {
+		from := 0
+		if step > 0 {
+			from = int(m.ends[step-1])
 		}
-		l.Corners[i] = corners
-		l.Weights[i] = weights
+		parallel(int(m.ends[step])-from, func(start, stop int) {
+			for i := from + start; i < from+stop; i++ {
+				corners := [3]int32{NoVertex, NoVertex, NoVertex}
+				var weights [3]float64
+				if m.Edge[i][0] == NoVertex {
+					corners[0] = int32(i)
+					weights[0] = 1
+				} else {
+					// Two vertices that share an edge lie in or on the same starting triangle, so between them they have
+					// no more than three corners.
+					used := 0
+					for _, end := range m.Edge[i] {
+						for k, corner := range l.Corners[end] {
+							if corner == NoVertex {
+								break
+							}
+							at := slices.Index(corners[:used], corner)
+							if at < 0 {
+								at = used
+								corners[at] = corner
+								used++
+							}
+							weights[at] += float64(l.Weights[end][k] / 2)
+						}
+					}
+					for a := 1; a < used; a++ {
+						for b := a; b > 0 && corners[b] < corners[b-1]; b-- {
+							corners[b], corners[b-1] = corners[b-1], corners[b]
+							weights[b], weights[b-1] = weights[b-1], weights[b]
+						}
+					}
+				}
+				l.Corners[i] = corners
+				l.Weights[i] = weights
+			}
+		})
 	}
 	return l
 }

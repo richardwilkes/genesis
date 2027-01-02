@@ -64,8 +64,9 @@ type pins struct {
 	// nil.
 	most []float64
 	// entry holds, for each cell outside the parent's lakes where water from beyond the edge enters the map, what the
-	// parent's map has running there.
-	entry map[int32]entry
+	// parent's map has running there, and enters whether each cell is one of those.
+	entry  map[int32]entry
+	enters []bool
 	// by holds, for each cell that a flood reaches from the edge of the map, the cell of the parent's that the cell
 	// at the edge is nearest to, and None for the rest. It is nil unless only the land beside the edge drains off
 	// the map, in which case lineage is that of the map's mesh.
@@ -205,23 +206,37 @@ func pin(ctx *StageCtx, how pinning) *pins {
 	}
 	laid := make([]bool, len(mesh.Source))
 	drained := landDrained(parent)
-	lay := func(a, river int32, carriesOn bool) {
+	// plan returns the course from one of the parent's cells, if there may be one.
+	plan := func(a, river int32, carriesOn bool) (course, bool) {
 		source := mesh.Source[a]
 		down := parent.Downhill[source]
-		if laid[a] || down == None || parent.Elevation[source] < 0 {
-			return
+		if down == None || parent.Elevation[source] < 0 {
+			return course{}, false
 		}
-		runs := river != None || (parent.Flow[source] >= how.rivers.flow &&
-			drained[source]*kmPerRadian*kmPerRadian >= how.rivers.basin)
 		b := mesh.Carried(down)
 		if b == sphere.NoVertex || (!mesh.Complete(a) && !mesh.Complete(b)) {
-			return
+			return course{}, false
 		}
-		bottom := parent.Elevation[down]
-		path := router.route(a, b, m.Elevation[a], max(bottom, 0))
+		return course{a: a, b: b, river: river, carriesOn: carriesOn}, true
+	}
+	// seek finds the way that a course takes, unless one has been laid from its cell already.
+	seek := func(c *course, s *search) {
+		if !laid[c.a] {
+			c.path = router.route(s, c.a, c.b, m.Elevation[c.a], max(parent.Elevation[mesh.Source[c.b]], 0))
+		}
+	}
+	// lay lays a course along the way that was found for it, if any was.
+	lay := func(c *course) {
+		path := c.path
 		if path == nil {
 			return
 		}
+		a, river := c.a, c.river
+		source := mesh.Source[a]
+		down := mesh.Source[c.b]
+		runs := river != None || (parent.Flow[source] >= how.rivers.flow &&
+			drained[source]*kmPerRadian*kmPerRadian >= how.rivers.basin)
+		bottom := parent.Elevation[down]
 		laid[a] = true
 
 		// What leaves a lake starts at the last of the lake's cells along the way before any of another lake, and the
@@ -282,22 +297,76 @@ func pin(ctx *StageCtx, how pinning) *pins {
 			if p.carried != nil {
 				p.carried[cell] = parent.Flow[source] + gain*float64(i-start)/float64(end-start)
 			}
-			if river != None && (i+1 < end || (carriesOn && end == len(path)-1)) {
+			if river != None && (i+1 < end || (c.carriesOn && end == len(path)-1)) {
 				p.trunk[path[i+1]] = cell
 			}
 		}
+	}
+
+	// The courses are laid in order, the rivers first, and a course goes by those laid before it. But it is sought
+	// only among the cells that lie between its two ends, and laying it changes only those cells, its ends and the
+	// lake that it leaves. Two courses that have neither an end nor such a lake in common therefore have nothing to do
+	// with each other. So the courses are taken in waves: a course is in the wave after the last course before it
+	// that it has something in common with, and the courses of a wave are sought at once, with the cores sharing them
+	// out, and then laid in their order.
+	var courses []course
+	var sizes []int
+	waves := newCourseWaves(len(mesh.Source), len(p.lakes))
+	add := func(a, river int32, carriesOn bool) {
+		c, ok := plan(a, river, carriesOn)
+		if !ok {
+			return
+		}
+		c.wave = waves.add(c.a, c.b, lakeOf[a])
+		if int(c.wave) == len(sizes) {
+			sizes = append(sizes, 0)
+		}
+		sizes[c.wave]++
+		courses = append(courses, c)
 	}
 	for r := range parent.Rivers {
 		cells := parent.Rivers[r].Cells
 		for k := range len(cells) - 1 {
 			if a := mesh.Carried(cells[k]); a != sphere.NoVertex {
-				lay(a, int32(r), k+2 < len(cells))
+				add(a, int32(r), k+2 < len(cells))
 			}
 		}
 	}
 	for a, source := range mesh.Source {
 		if parent.Flow[source] >= how.course {
-			lay(int32(a), None, false)
+			add(int32(a), None, false)
+		}
+	}
+	// ends holds where the courses of each wave end in inWave, which holds the courses of the first wave in their
+	// order, then those of the second, and so on.
+	ends := make([]int, len(sizes))
+	total := 0
+	for i, size := range sizes {
+		ends[i] = total
+		total += size
+	}
+	inWave := make([]int32, len(courses))
+	for i := range courses {
+		inWave[ends[courses[i].wave]] = int32(i)
+		ends[courses[i].wave]++
+	}
+	var alone search
+	for i, end := range ends {
+		together := inWave[end-sizes[i] : end]
+		if len(together) < coursesAbreast {
+			for _, at := range together {
+				seek(&courses[at], &alone)
+			}
+		} else {
+			parallel(len(together), func(from, to int) {
+				var own search
+				for _, at := range together[from:to] {
+					seek(&courses[at], &own)
+				}
+			})
+		}
+		for _, at := range together {
+			lay(&courses[at])
 		}
 	}
 	// What a lake spills is followed down until it meets a course, so that the lake has somewhere to spill to.
@@ -307,7 +376,10 @@ func pin(ctx *StageCtx, how pinning) *pins {
 			if a == sphere.NoVertex || laid[a] {
 				break
 			}
-			lay(a, None, false)
+			if c, ok := plan(a, None, false); ok {
+				seek(&c, &alone)
+				lay(&c)
+			}
 			if !laid[a] {
 				break
 			}
@@ -353,6 +425,10 @@ func pin(ctx *StageCtx, how pinning) *pins {
 		}
 	}
 	p.admit(ctx, lineage, laid, lakeOf, drained)
+	p.enters = make([]bool, count)
+	for cell := range p.entry {
+		p.enters[cell] = true
+	}
 	if how.edge {
 		p.lineage = lineage
 		p.by = make([]int32, count)
@@ -533,10 +609,10 @@ func (p *pins) admit(ctx *StageCtx, lineage *sphere.Lineage, laid []bool, lakeOf
 // trim takes off the inflow at a cell whatever would give the cell more water, or more land drained, than the parent's
 // map has there, once the cell has all that the map itself brings it.
 func (p *pins) trim(m *Map, cell int32, drained []float64) {
-	most, ok := p.entry[cell]
-	if !ok {
+	if !p.enters[cell] {
 		return
 	}
+	most := p.entry[cell]
 	at := slices.IndexFunc(m.Inflows, func(one Inflow) bool { return one.Cell == cell })
 	inflow := &m.Inflows[at]
 	flow := min(max(m.Flow[cell]-most.flow, 0), inflow.Flow)
@@ -735,24 +811,86 @@ type courseRouter struct {
 	going []float64
 	// cost holds the cost of the cheapest way found to each cell, which is infinite between searches, and from the
 	// cell before it on that way.
-	cost    []float64
-	from    []int32
+	cost []float64
+	from []int32
+}
+
+// search is what one search for a course keeps while it runs, which the next can use again. Searches that run at the
+// same time each have their own.
+type search struct {
 	touched []int32
 	queue   cellQueue
+}
+
+// course is the way that the water of one of the parent's cells takes to the cell that it runs to in the parent's
+// map.
+type course struct {
+	// path holds the cells of the way, from a to b, once it has been sought, or nil if there is none.
+	path []int32
+	// a and b are the two cells, as the map has them.
+	a int32
+	b int32
+	// river is the index in the parent's Rivers of the river that runs along the course, or None, and carriesOn is
+	// whether that river runs on past b.
+	river int32
+	// wave is the wave that the course is sought in.
+	wave      int32
+	carriesOn bool
+}
+
+// coursesAbreast is the least number of courses in a wave that are worth sharing among the cores.
+const coursesAbreast = 64
+
+// courseWaves says which wave each course is sought in: the one after the last course before it that it has an end in
+// common with or that leaves the same lake.
+type courseWaves struct {
+	// after holds the wave after the last course so far that has each of the parent's cells as an end, and then the
+	// same for each lake that a course leaves.
+	after []int32
+	cells int
+}
+
+func newCourseWaves(cells, lakes int) *courseWaves {
+	return &courseWaves{after: make([]int32, cells+lakes), cells: cells}
+}
+
+// add returns the wave of the next course, which runs from cell a to cell b and leaves the lake, if that is not None.
+func (w *courseWaves) add(a, b, lake int32) int32 {
+	wave := max(w.after[a], w.after[b])
+	if lake != None {
+		left := &w.after[w.cells+int(lake)]
+		wave = max(wave, *left)
+		*left = wave + 1
+	}
+	w.after[a], w.after[b] = wave+1, wave+1
+	return wave
+}
+
+// between reports whether two cells of the parent are both among the corners of a cell, which is to say that the cell
+// lies on the edge between them or in a triangle beside it. It does so without a branch, since which corner is which
+// is as good as random.
+func between(corners [3]int32, a, b int32) bool {
+	differ := func(x, y int32) uint32 {
+		d := uint32(x ^ y)
+		return (d | -d) >> 31
+	}
+	return differ(corners[0], a)&differ(corners[1], a)&differ(corners[2], a)|
+		differ(corners[0], b)&differ(corners[1], b)&differ(corners[2], b) == 0
 }
 
 // route returns the cells of the course from cell a to cell b, both of which are cells of the parent, or nil if there
 // is none. The course stays between the two: on the edge of the parent's mesh that joins them, or within the
 // triangles on either side of it. It keeps clear of the courses already laid and of lakes that neither cell is in,
-// prefers ground that lies between the heights top and bottom, and otherwise wanders.
-func (r *courseRouter) route(a, b int32, top, bottom float64) []int32 {
+// prefers ground that lies between the heights top and bottom, and otherwise wanders. It reads and writes what the
+// router holds for those cells alone, so courses that have no end in common may be sought at the same time.
+func (r *courseRouter) route(s *search, a, b int32, top, bottom float64) []int32 {
 	mesh := r.m.Mesh
 	r.cost[a] = 0
-	r.touched = append(r.touched[:0], a)
-	r.queue.items = r.queue.items[:0]
-	r.queue.push(0, a, 0)
-	for r.queue.len() > 0 {
-		item := r.queue.pop()
+	s.touched = append(s.touched[:0], a)
+	s.queue.items = s.queue.items[:0]
+	s.queue.push(0, a, 0)
+	for s.queue.len() > 0 {
+		item := s.queue.pop()
 		if item.cell == b {
 			break
 		}
@@ -761,8 +899,7 @@ func (r *courseRouter) route(a, b int32, top, bottom float64) []int32 {
 		}
 		for _, next := range mesh.Neighbors(item.cell) {
 			if next != b {
-				corners := r.corners[next]
-				if !slices.Contains(corners[:], a) || !slices.Contains(corners[:], b) || r.gate[next] != None {
+				if !between(r.corners[next], a, b) || r.gate[next] != None {
 					continue
 				}
 				if lake := r.lakeOf[next]; lake != None && lake != r.lakeOf[a] && lake != r.lakeOf[b] {
@@ -780,11 +917,11 @@ func (r *courseRouter) route(a, b int32, top, bottom float64) []int32 {
 			cost := item.key + weight*mesh.Pos[next].Sub(mesh.Pos[item.cell]).Length()
 			if cost < r.cost[next] {
 				if math.IsInf(r.cost[next], 1) {
-					r.touched = append(r.touched, next)
+					s.touched = append(s.touched, next)
 				}
 				r.cost[next] = cost
 				r.from[next] = item.cell
-				r.queue.push(cost, next, 0)
+				s.queue.push(cost, next, 0)
 			}
 		}
 	}
@@ -796,7 +933,7 @@ func (r *courseRouter) route(a, b int32, top, bottom float64) []int32 {
 		path = append(path, a)
 		slices.Reverse(path)
 	}
-	for _, cell := range r.touched {
+	for _, cell := range s.touched {
 		r.cost[cell] = math.Inf(1)
 	}
 	return path

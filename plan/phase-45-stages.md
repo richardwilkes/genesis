@@ -13,8 +13,10 @@ rules that it goes by.
   its parameters. Precipitation, elevation and tectonics are seven tenths of it, and partition and temperature keep
   one core busy or little more.
 - Of a continent's stages, regions takes a quarter, 1.17 s for the four of "demo", on 1.3 cores.
-- Of a region's, settlements takes 10 s of the 202 s, the climate 7 s and the names 3 s, and the refine stage takes
-  12 s beyond its mesh.
+- Of a region's, settlements took 10 s of the 202 s, the climate 7 s and the names 3 s, and the refine stage took
+  12 s beyond its mesh. Since [phase 43](phase-43-draining.md), which has the noise take half the time and shares
+  the lineage of a mesh among the cores, they take 4.8 s, 4.6 s and 0.7 s of 117 s, and the refine stage 9.1 s
+  with its mesh, which is 2.2 s of that.
 - Nothing has yet measured what the collector costs generation, which allocates every layer of every map afresh.
 
 ## What to explore
@@ -23,6 +25,10 @@ rules that it goes by.
   need not, and what it allocates.
 - The share of generation that is the collector's, and what it is with the collector told to run less often while
   maps are generated.
+- The lineage of a region's mesh is worked out six times, by refine, climate, hydrology, settlements twice and
+  names, and a continent's as often: 2.4 ms each time on 16 cores and 16 ms of work on one, which is what
+  counts with eight regions at once. Kept from one stage to the next it is 36 bytes a cell while a map is generated.
+  The picture of a map's relief works it out as well.
 - `parallel` starts a goroutine for every core at each call. Whether that costs anything where it is called for
   little work, or where several maps are generated at once after [phase 41](phase-41-together.md).
 

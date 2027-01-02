@@ -1,6 +1,6 @@
 # Phase 44: roads and highways laid in less time
 
-Status: not started
+Status: in progress
 
 Goal: the roads of a region and the highways of a continent take a fraction of the time that they do, and run where
 they ran.
@@ -30,7 +30,7 @@ rules that it goes by.
 
 ## Tasks
 
-- [ ] The searches of the regions and the continents of "demo" counted and timed.
+- [x] The searches of the regions and the continents of "demo" counted and timed.
 - [ ] What could be done about them, and what it would save.
 - [ ] What is a clear win, done, with the roads of "demo" shown to be the same.
 - [ ] `plan/design.md`: "Continent and region stages".
@@ -42,6 +42,70 @@ rules that it goes by.
 - Every road and highway of "demo" has the cells that it had. A search that finds another way of the same cost is a
   change to what is generated, and is put to Rich.
 
+## What was found
+
+On 2027-01-01, by a test that was not kept. It kept the map of each of the 189 regions of "demo" as it stands before
+its roads on disk, 47 GB of them, so that a run read each in 44 ms and laid its roads and nothing else. The code as
+it was ran from a copy with counters in it, and the digest of the roads that it laid on each of the 193 maps is what
+every change below was held to.
+
+| Part of the stage as it was    | 189 regions | Share | 4 continents | Share |
+| ------------------------------ | ----------- | ----- | ------------ | ----- |
+| The going of every cell        | 2.52 s      | 4.3%  | 48 ms        | 3.3%  |
+| The continent's highways, held | 2.65 s      | 4.5%  |              |       |
+| The links between the places   | 18 ms       | 0.0%  | 1 ms         | 0.0%  |
+| The roads of the links, sought | 53.82 s     | 91.1% | 1,426 ms     | 96.7% |
+| The traffic that ranks them    | 77 ms       | 0.1%  |              |       |
+| All                            | 59.08 s     |       | 1,474 ms     |       |
+| The same on one core           | 79.62 s     |       | 1,685 ms     |       |
+
+The regions have 12,525 places, 21,633 links between them and 22,249 roads, the stretches of highways among them.
+The continents have 385 cities, 741 links and 587 highways. A search is one try at a way: a link has up to five,
+each in more haste than the last, until the way is short enough for a road.
+
+| Searches of the regions  | Count  | Cells taken off the queue | Cells come to, mean | Half under | Nine in ten | Most      | Time    |
+| ------------------------ | ------ | ------------------------- | ------------------- | ---------- | ----------- | --------- | ------- |
+| A highway held, along it | 6,347  | 14.0 M                    | 2,087               | 263        | 8,947       | 58,130    | 2.12 s  |
+| A link, the cheapest way | 21,613 | 331.7 M                   | 14,316              | 6,364      | 27,090      | 1,013,434 | 39.18 s |
+| The same in haste, 0.5   | 2,952  | 91.8 M                    | 26,407              | 11,366     | 58,707      | 814,919   | 10.62 s |
+| 0.75                     | 1,044  | 28.3 M                    | 20,711              | 9,885      | 45,958      | 381,221   | 3.19 s  |
+| 0.9                      | 99     | 4.4 M                     | 30,898              | 10,019     | 88,177      | 363,783   | 0.47 s  |
+| 1, the shortest way      | 71     | 3.3 M                     | 30,981              | 11,073     | 86,325      | 334,974   | 0.34 s  |
+| All                      | 32,126 | 473.5 M                   | 13,307              | 5,538      | 26,640      | 1,013,434 | 55.93 s |
+
+The continents have 956 searches, which take 11.9 M cells off their queues, 11,278 to a search, in 1.43 s.
+
+- The searches are 95% of the stage, and a cell taken off the queue costs 118 ns, or 151 ns along a held highway. Of
+  the 21,613 links that are not already joined by a highway, 392 have no way at all within the room allowed, and 2,952
+  have one that is too long and are sought again in haste, which is a quarter of the time. No highway of "demo" has to
+  leave its cells or cross water.
+- A search comes to most of what its room allows, and a better guess does not change that. What is left to go is
+  guessed at 0.35 of its length, which is what a road over the easiest going costs, where the going of a cell makes a
+  kilometer cost from 1 to 6, and a third of that along a road. So a search spreads from its start to every cell that
+  is cheaper to reach than its end, and what stops it is the room: the cells that a road of the length allowed could
+  run through.
+- From both ends at once, with the guess shared between the two as it has to be, the searches of 24 regions took
+  59.1 M cells off their queues against 65.0 M, and those of the continents 12.3 M against 11.9 M. Both ends fill
+  the same room. The roads were the same.
+- With a guess that knows how far each cell is from the nearest road, since only a step along a road is cheap: 62.3 M
+  against 65.0 M, and 11.6 M against 11.9 M, before what it costs to know that. The roads are soon too close together
+  for it to tell much.
+- For each of the six neighbors of a cell, a search read eight slices of the map and of its own, and took three square
+  roots and two divisions, two of the roots to tell whether the neighbor is within the room. One neighbor in six is
+  the better for it.
+- The queue was one heap of every cell that a search had yet to take, and two fifths of a search's time went to it
+  once the cells were in one record.
+- Memory is not what a search waits for. One made twice over took as long the second time, 76 ns a cell, with its
+  cells fresh in the cache. It waited to hear whether each neighbor was the better for the way, which the processor
+  guesses wrong about as often as not and which cannot be told until the arithmetic for that neighbor is done.
+- The going is worked out for every dry cell of a map, among the cores, so it is 2.5 s by the clock and 22.3 s of
+  work, 28% of the 79.6 s that the stage takes on one core. A search comes to 48% of the dry cells of a region's
+  map: the rest lie beyond the room of every road.
+- Most roads have nothing to do with one another. A search reads and writes only the cells in its room, and of the
+  rest only those beside them. With each road sought as soon as every one before it whose room reaches its own is
+  laid, the longest chain of roads that have to follow one another is half of the time of them all.
+
 ## Notes and deviations
 
-None yet.
+- The counts of the searches and the time of each part of the stage are not figures of the command. They were had
+  from counters and timers that were not kept.

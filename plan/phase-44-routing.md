@@ -31,7 +31,7 @@ rules that it goes by.
 ## Tasks
 
 - [x] The searches of the regions and the continents of "demo" counted and timed.
-- [ ] What could be done about them, and what it would save.
+- [x] What could be done about them, and what it would save.
 - [ ] What is a clear win, done, with the roads of "demo" shown to be the same.
 - [ ] `plan/design.md`: "Continent and region stages".
 
@@ -104,6 +104,25 @@ The continents have 956 searches, which take 11.9 M cells off their queues, 11,2
 - Most roads have nothing to do with one another. A search reads and writes only the cells in its room, and of the
   rest only those beside them. With each road sought as soon as every one before it whose room reaches its own is
   laid, the longest chain of roads that have to follow one another is half of the time of them all.
+
+## What could be done about each
+
+| What could be done                                             | What it saves                                           |
+| -------------------------------------------------------------- | ------------------------------------------------------- |
+| What a search reads of a cell kept in one record               | 12% of the stage: 59.1 s to 52.0 s                      |
+| Whether a neighbor is within the room asked only if it gains   | With the record                                         |
+| The queue in bands, as the flood's is                          | A sixth of what is left: to about 43 s                  |
+| All six neighbors worked out before any is compared            | An eighth of what is left: to 37.3 s                    |
+| Each road sought as soon as it may be, among the cores         | 42% of that by the clock, none of the work: 21.6 s      |
+| The roads sought in waves, as the courses are                  | 28% by the clock: the longest road of a wave is long    |
+| A search from both ends at once                                | 9% fewer cells for a region, each dearer: nothing       |
+| A tighter guess of what is left to go                          | 4% fewer cells at the most                              |
+| One search from a place to every place it is joined to         | Nothing: see below                                      |
+| What a step costs kept, for the next search that takes it      | Nothing: 6.1 s against 5.7 s for 24 regions             |
+| A neighbor that is no dearer to reach passed over at once      | Nothing                                                 |
+| The neighbors that gain gathered without a branch              | Nothing: 5.2 s against 5.1 s                            |
+| The going of a cell worked out when a search first comes to it | 16% of the work, for 20% more time by the clock         |
+| The going worked out only for the cells within a room          | Up to a fifth of the work, less what telling them costs |
 
 ## Notes and deviations
 

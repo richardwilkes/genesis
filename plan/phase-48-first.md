@@ -33,7 +33,7 @@ rules that it goes by.
 ## Tasks
 
 - [x] The time of each part of making a map and a scene ready, for the three views above.
-- [ ] What could be done, and what it would save.
+- [x] What could be done, and what it would save.
 - [ ] What is a clear win, done, with the pictures compared before and after.
 - [ ] `plan/design.md`: "Rendering", and "App" if maps are made ready as they arrive.
 
@@ -121,6 +121,41 @@ picture. Reading the 57 of level 11 takes 170 ms and the 25 of level 12 takes 14
 | 4            | 57 ms          | 63 ms          |
 | 8            | 49 ms          | 63 ms          |
 | 16           | 47 ms          | 63 ms          |
+
+## What could be done
+
+The first picture at 9.9, 4.9 and 2.4 km, in milliseconds. But for the first row, which is of single runs, each
+figure is the middle one of seven runs of the copy with the timers, each drawing a picture once, with the rows
+above it in the table in place:
+
+| What could be done                                               | What it saves                                       |
+| ---------------------------------------------------------------- | --------------------------------------------------- |
+| A continent's slopes only at the cells that a mesh started with  | 505 to 203, 321 to 190 and 263 to 202               |
+| The rows handed out a band of 8 at a time                        | 203 to 194 and 190 to 187, and from every picture   |
+| The maps of a scene shaded at once                               | 194 to 190, 187 to 178 and 204 to 188               |
+| How far a map reaches found along the edges of its own mesh      | 194 to 178, 187 to 180 and 204 to 200               |
+| Both of those                                                    | 194 to 167, 187 to 162 and 204 to 180               |
+| A band of 4, 16 or 32 rows                                       | 4 as 8. 16 and 32 take 2 to 9 ms more               |
+| A continent's rivers as the overviews have them, at once         | Nothing once the rows are in bands                  |
+| The cells of a map's light handed out in ranges, as the rows are | 6 and 16 ms alone, and nothing with the two above   |
+| The light made ready as a map arrives                            | 167 to 163, 162 to 141 and 180 to 141               |
+| All that is kept with a map made ready as it arrives             | 167 to 150, 162 to 127 and 180 to 112               |
+| A region's light without where each cell lies among the first    | Not tried: 11 to 25 ms of work, for other last bits |
+| What of a map's cells the maps below hold, kept between scenes   | Not tried: 4 to 6.5 ms, and another map changes it  |
+| The coarse maps of a zoom step read four at once                 | 170 to 57 ms and 146 to 63 ms of reading            |
+
+- The rows in bands take 2 to 11 ms off the land of every picture but the nearest. The first picture of a new scene
+  whose maps have been drawn then takes 131 ms at 7 km where it took 142, 102 where it took 125 at 3.5 km and 57
+  where it took 72 at 0.3 km.
+- Shading the maps at once and the quicker reach are each under a tenth alone and more than one together, 14%, 13%
+  and 12%. How far the 57 coarse maps reach is the most work there is in that picture, and it is done while the
+  maps are shaded, so the one is held up by the other.
+- Making a map ready as it arrives takes no work away. It moves the light, which is 0.6 ms for a coarse map of level
+  11, 2.4 ms for one of level 12 and 8 ms for a region, to what reads or generates the map, or all that is kept with
+  it, which is 3.3, 11.5 and 38 ms. The figures are for a picture that is given 57, 25 or 10 new maps at once. The
+  app gets them a few at a time, and by my reckoning a picture would gain 2 to 16 ms.
+- With all that is kept with the maps and all that the scene works out done beforehand, the first picture takes
+  137, 109 and 98 ms, which is what any other takes.
 
 ## Notes and deviations
 

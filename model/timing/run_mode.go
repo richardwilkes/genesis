@@ -119,11 +119,15 @@ func partsOf(list string) (parts, error) {
 	var which parts
 	for name := range strings.SplitSeq(list, ",") {
 		switch strings.TrimSpace(name) {
-		case partAll, partGeneration:
+		case partAll:
+			which = parts{generation: true, cache: true}
+		case partGeneration:
 			which.generation = true
+		case partCache:
+			which.cache = true
 		default:
-			return which, errs.New(i18n.Text("unknown part %q: the parts are %s and %s", strings.TrimSpace(name),
-				partGeneration, partAll))
+			return which, errs.New(i18n.Text("unknown part %q: the parts are %s, %s and %s", strings.TrimSpace(name),
+				partGeneration, partCache, partAll))
 		}
 	}
 	return which, nil
@@ -135,6 +139,9 @@ type timing struct {
 	opts  *Options
 	spec  *spec.Spec
 	cache *gen.Cache
+	// reader is the atlas that reads from the cache what the first pass left there, and generates what the cache
+	// lacks, as the app's does.
+	reader *gen.Atlas
 	// dir is the directory that the cache keeps its files in.
 	dir    string
 	report report
@@ -202,6 +209,11 @@ func Run(ctx context.Context, opts *Options, files []string, out io.Writer) (err
 		}
 		if which.generation {
 			t.reportGeneration(first)
+		}
+		if which.cache {
+			if err = t.kept(first); err != nil {
+				return err
+			}
 		}
 	}
 	if was != nil {

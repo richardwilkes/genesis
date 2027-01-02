@@ -13,6 +13,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -41,8 +42,9 @@ func rowsOf(t *testing.T, file string) map[string]string {
 	return rows
 }
 
-// TestTiming checks that the report of a small world has a row for each stage of each level, that a second run has
-// the maps of the first, and that a comparison names a map whose digest is another.
+// TestTiming checks that the report of a small world has a row for each stage of each level and for each kind of
+// thing that the cache keeps, that a second run has the maps of the first, and that a comparison names a map whose
+// digest is another.
 func TestTiming(t *testing.T) {
 	c := check.New(t)
 	dir := t.TempDir()
@@ -80,6 +82,16 @@ func TestTiming(t *testing.T) {
 		for stage := range stages {
 			c.NotEqual("", rows["generation\t"+key+": "+stage+"\ttime"], "%s: %s", key, stage)
 		}
+	}
+
+	params := s.Params()
+	levels := gen.CoarseLevels(&params)
+	c.NotEqual(0, len(levels))
+	for _, kind := range []string{
+		"world's map", "continent's map", "region's map", "overview", "coarse map of level " + strconv.Itoa(levels[0]),
+	} {
+		c.NotEqual("", rows["cache\t"+kind+"\tread: mean"], kind)
+		c.NotEqual("", rows["cache\t"+kind+"\tdisk"], kind)
 	}
 
 	// A second run generates the same.

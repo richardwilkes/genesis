@@ -91,6 +91,13 @@ func (m *Map) Refined() *sphere.Mesh {
 	return m.Parent.patch(m.Path, m.Mesh.Level)
 }
 
+// HoldSeasons has the atlas keep the seasons of each region's map that it generates for as long as it has the map,
+// so that Seasons gives them without generating them again, which is for a digest of all that is generated. They
+// are no part of what Size says the atlas holds. Call it before the atlas is first asked for a node.
+func (a *Atlas) HoldSeasons() {
+	a.holds = true
+}
+
 // Kept is what it took to have a cache keep something.
 type Kept struct {
 	// Bytes is how many bytes the files that hold it take.
@@ -190,6 +197,42 @@ func (a *Atlas) Keep(cache *Cache, path spec.Path) (Kept, error) {
 		kept.Bytes += size
 		cache.used.Add(size)
 	}
+	return kept, nil
+}
+
+// Size returns how many bytes of memory the seasons take.
+func (s *Seasons) Size() int64 {
+	return int64(reached(reflect.ValueOf(s), make(map[uintptr]bool)))
+}
+
+// KeepSeasons has a cache keep the seasons of the map of the region at path as it does for an atlas that is given it
+// when the map is generated, and returns what that took. The atlas must hold the seasons, as HoldSeasons has it do,
+// and have nothing of the map left to generate.
+func (a *Atlas) KeepSeasons(cache *Cache, path spec.Path) (Kept, error) {
+	var kept Kept
+	_, got, lists, err := a.made(path)
+	if err != nil {
+		return kept, err
+	}
+	a.lock.Lock()
+	seasons := got[terrainTier].seasons
+	a.lock.Unlock()
+	if seasons == nil {
+		return kept, errs.New(i18n.Text("the atlas does not hold the seasons of %q", string(path)))
+	}
+	key := seasonsKey(got[terrainTier].key)
+	folder := cache.folder(key)
+	if folder == "" {
+		return kept, errs.New(i18n.Text("the cache keeps nothing"))
+	}
+	file := filepath.Join(folder, cache.fileName(identify(key, lists[terrainTier]), true))
+	start := time.Now()
+	kept.Bytes, err = writeKept(folder, file, seasonsMagic, lists[terrainTier], func(w *mapWriter) { w.seasons(seasons) })
+	if err != nil {
+		return kept, errs.Wrap(err)
+	}
+	kept.Wrote = time.Since(start)
+	cache.used.Add(kept.Bytes)
 	return kept, nil
 }
 

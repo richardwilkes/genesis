@@ -43,6 +43,27 @@ func generateNodeThrough(t *testing.T, s *spec.Spec, path spec.Path, stage strin
 	return m
 }
 
+// generateWholeThrough returns what generateNodeThrough does with the seasons that the map of a region goes without,
+// for a test that has the climate of such a map worked out again.
+func generateWholeThrough(t *testing.T, s *spec.Spec, path spec.Path, stage string) *Map {
+	t.Helper()
+	a := atlasThrough(t, s, path.Level(), stage)
+	m, err := a.Node(t.Context(), path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !shedsSeasons(path) {
+		return m
+	}
+	seasons, err := a.Seasons(t.Context(), path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	whole := *m
+	whole.Temperature, whole.Precipitation = seasons.Temperature, seasons.Precipitation
+	return &whole
+}
+
 // atlasThrough returns an atlas for the spec's world whose maps of the given level are as they stand once the named
 // stage has run. The levels above it are generated in full.
 func atlasThrough(t *testing.T, s *spec.Spec, at level.Level, stage string) *Atlas {

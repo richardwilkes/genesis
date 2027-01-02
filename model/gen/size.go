@@ -11,8 +11,12 @@ package gen
 
 import "reflect"
 
-// childCellBytes is roughly how many bytes of memory a map takes for each of its cells.
-const childCellBytes = 216
+// continentCellBytes and regionCellBytes are roughly how many bytes of memory the map of a continent and that of a
+// region take for each of their cells. A region's is without its seasons.
+const (
+	continentCellBytes = 216
+	regionCellBytes    = 148
+)
 
 // ChildSizes returns roughly how many bytes of memory the map of each node that the map divides into takes once it
 // has been generated: the continents of the map of a world, or the regions of that of a continent, in their order
@@ -21,6 +25,7 @@ const childCellBytes = 216
 func (m *Map) ChildSizes() []int64 {
 	var own [][]int32
 	levels := m.Params.ContinentMeshLevel
+	cellBytes := int64(continentCellBytes)
 	if len(m.Continents) != 0 {
 		own = make([][]int32, len(m.Continents))
 		for i := range m.Continents {
@@ -28,6 +33,7 @@ func (m *Map) ChildSizes() []int64 {
 		}
 	} else {
 		levels = m.Params.RegionMeshLevel
+		cellBytes = regionCellBytes
 		own = make([][]int32, len(m.Regions))
 		for i := range m.Regions {
 			own[i] = m.Regions[i].Cells
@@ -62,7 +68,7 @@ func (m *Map) ChildSizes() []int64 {
 			frontier = next
 		}
 		// Each level has four times the cells of the one before.
-		sizes[i] = int64(count) << (2 * levels) * childCellBytes
+		sizes[i] = int64(count) << (2 * levels) * cellBytes
 	}
 	return sizes
 }

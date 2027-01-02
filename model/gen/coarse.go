@@ -42,7 +42,7 @@ func CoarseLevels(params *spec.Params) []int {
 // CoarseShare returns roughly how many bytes of memory a coarse map takes, given how many the region's own map does,
 // as ChildSizes has it, and how many levels coarser it is.
 func CoarseShare(whole int64, coarser int) int64 {
-	return whole >> (2 * coarser) * coarseCellBytes / childCellBytes
+	return whole >> (2 * coarser) * coarseCellBytes / regionCellBytes
 }
 
 // Coarse reports whether the map is that of a region cut down to a coarser mesh level than the region's own, as

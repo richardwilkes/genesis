@@ -187,7 +187,9 @@ an `id` of `p` and a number, a `lat` and `lon`, and optionally a `name`, a `type
   water before its flood, and the roads and the highways before their searches. A stage that wants the lineage
   after that works it out again, as the regions of a continent do, and the highways that a region holds.
 - `Map` = mesh patch + per-cell layers (elevation, plate, temperature, precipitation, flow, biome) + features (rivers,
-  lakes, child footprints, settlements, roads) + the parent's map.
+  lakes, child footprints, settlements, roads) + the parent's map. The map of a region goes without its temperature and
+  its precipitation of each season once the stages that make its land have run, since no stage after those reads them
+  and nothing draws them: 64 of the 203 bytes that it would take for a cell.
 - `Atlas.Node(ctx, path)` generates missing ancestors, then the node, and caches results in memory.
   `Atlas.Forget(path)` lets go of a node's map and of those below it.
 - Each stage is of one of three tiers: terrain, which is the land, its climate, its water, its biomes and the
@@ -240,6 +242,11 @@ an `id` of `p` and a number, a `lat` and `lon`, and optionally a `name`, a `type
   file, kept under what the region's map was made from and named for what its stages were told. A revised atlas keeps
   the overviews that the change does not bear on, each without the map of its continent if that is another now, and
   `Atlas.ReadyOverview` gives the one that stands without generating anything.
+- `Atlas.Seasons(ctx, path)` gives the temperature and the precipitation of each season of a node's map. Those of the
+  world and of a continent are in the map. Those of a region are in a file of the cache beside its map's, kept under
+  what the region's land was made from when the cache is given the map as it is generated, and are read from there, or
+  failing that generated again by the stages that make the land, 0.24 s for a region of "demo" on average, and given to
+  the cache then. Nothing asks for them yet: daily weather and street maps are to.
 - `Atlas.Coarse(ctx, path, level)` gives a coarse map of a region: the region's finished map cut down to one of the
   mesh levels that `CoarseLevels` gives, which are the two below a region's own that are finer than its continent's. It
   is a `Map`, which `Map.Coarse` tells from the region's own, on the mesh that the region's cells and halo of the
@@ -522,10 +529,11 @@ genesis -timing all|generation|cache|drawing|pass[,...] [-seed text | file.genes
   keeps busy. From the map of each region the overview and the coarse maps are then cut and written as the app's
   pass over a world leaves them, and the map is let go. `-regions` takes that many regions, spread evenly over all
   that the world has.
-- Cache: the maps of the world, of the continents and of ten of the regions are written too, and a second atlas, which
-  has the cache, reads all of it back as the app does. The report has what each kind takes in memory and on disk, by the
-  cell, and to write and to read, then what each field of a region's map takes, and what the mesh of a region takes to
-  make again from the continent's, which reading its map does, by the clock and in work.
+- Cache: the maps of the world, of the continents and of ten of the regions are written too, with the seasons of those
+  regions, and a second atlas, which has the cache, reads all of it back as the app does. The report has what each kind
+  takes in memory and on disk, by the cell, and to write and to read, then what each field of a region's map takes, and
+  what the mesh of a region takes to make again from the continent's, which reading its map does, by the clock and in
+  work.
 - Drawing: the world as a flat map and as a globe, the largest continent, and ten views about that continent's
   largest city, from 12 km to a point down to 0.3, each a picture of 2,200 by 1,400 pixels at two to a point in the
   Biome style. The scene of each is what the app's is once all that the view calls for has arrived: the maps that
@@ -652,22 +660,22 @@ One workspace window, as in `../gcs/ux/workspace.go`: a navigator, a document do
   when it comes, and a finer coarse map that of a coarser. A view keeps the coarse maps that `render.CoarseKeeps`
   gives, and one that no view keeps is let go at once. Where a coarse map is drawn, the readout names a river as the
   continent's map has it and the menu offers only a city.
-- A region's map can take most of a gigabyte, so the maps of the continents and the regions of every open world may take
-  no more than half of the machine's memory between them, or 2 GB if that is more. The limit goes by the views whose
-  tabs are in front of the others they are stacked with. A map that no view of its world keeps any longer is let go at
-  once, going by what each view kept when it was last in front. While the limit is exceeded, more are let go: first the
-  ones that no view in front calls for, the one called for the longest ago first, then the furthest from the middle of
-  the view that calls for it, and a continent's after those of its regions. So a map that only a view behind another
-  calls for goes first, and is generated again when that view is next in front. A map that a view calls for is asked for
-  only if there is room for what the map above it says it will take, 216 bytes for each cell that it will have, which
-  the maps that are kept and no longer called for give up first. Where there is no room, the rest of the view stays as
-  the coarser map has it. A map that is on its way counts for half as much again, which is what the largest region of
-  "demo" holds at its peak against what its finished map takes, and so does the map that an overview is cut from. Those
-  are the first to go over the limit, which stops the cutting, and no overview is begun while a map that a view calls
-  for waits for the room that those which are being cut take. The coarse maps count toward the limit, and one is read
-  only if there is room for 160 bytes for each of its cells. Of what a view in front calls for, the maps of regions are
-  let go before the coarse maps, which take far less and leave the view with each region finer than its continent's map
-  has it, and a continent's map after both.
+- A region's map can take half a gigabyte, so the maps of the continents and the regions of every open world may take no
+  more than half of the machine's memory between them, or 2 GB if that is more. The limit goes by the views whose tabs
+  are in front of the others they are stacked with. A map that no view of its world keeps any longer is let go at once,
+  going by what each view kept when it was last in front. While the limit is exceeded, more are let go: first the ones
+  that no view in front calls for, the one called for the longest ago first, then the furthest from the middle of the
+  view that calls for it, and a continent's after those of its regions. So a map that only a view behind another calls
+  for goes first, and is generated again when that view is next in front. A map that a view calls for is asked for only
+  if there is room for what the map above it says it will take, 216 bytes for each cell that a continent's will have and
+  148 for each of a region's, which the maps that are kept and no longer called for give up first. Where there is no
+  room, the rest of the view stays as the coarser map has it. A map that is on its way counts for half as much again,
+  which is what the largest region of "demo" holds at its peak against what its finished map takes, and so does the map
+  that an overview is cut from. Those are the first to go over the limit, which stops the cutting, and no overview is
+  begun while a map that a view calls for waits for the room that those which are being cut take. The coarse maps count
+  toward the limit, and one is read only if there is room for 160 bytes for each of its cells. Of what a view in front
+  calls for, the maps of regions are let go before the coarse maps, which take far less and leave the view with each
+  region finer than its continent's map has it, and a continent's map after both.
 
 ## Reuse
 
@@ -715,7 +723,8 @@ Each test pins a stated guarantee:
   stage that is running when an atlas is revised goes on if the edit does not bear on it; going back to the spec before
   the last change generates nothing; an atlas counts once the memory that a node's maps share; maps taken from a cache
   are those that are generated, mesh and all, and only what a change to the spec bears on is generated again; the
-  checksum of a file goes by its bytes however they are handed over; the overview of a region has its cities where the
+  checksum of a file goes by its bytes however they are handed over; the seasons that the map of a region goes without
+  are read from the cache as they are generated again without it; the overview of a region has its cities where the
   region's map has them, a way for each step of a river or of a highway of the continent's that leaves one of the
   region's cells, by way of the cells that the region's map has the line in, and what covers each cell that the region's
   map has another biome for; an overview read from the cache is the one that was cut, and a revised atlas keeps one that

@@ -111,10 +111,11 @@ func files(t *testing.T, dir string) map[string]int64 {
 }
 
 // TestCache checks that an atlas takes from a cache the maps that another one generated for a spec which says the
-// same of them, that they are the maps it would generate and take about the memory, that a map from the cache serves to
-// generate those of the nodes below it, that a change to the spec has only what it bears on generated again, that
-// neither a map kept by another program nor a damaged one is taken, and that one whose texts take less room in its
-// file than in memory is.
+// same of them, that they are the maps it would generate and take about the memory, that the seasons which the map of
+// a region goes without are had from the cache as they are generated, that a map from the cache serves to generate
+// those of the nodes below it, that a change to the spec has only what it bears on generated again, that neither a map
+// kept by another program nor a damaged one is taken, and that one whose texts take less room in its file than in
+// memory is.
 func TestCache(t *testing.T) {
 	c := check.New(t)
 	w := newCacheWorld(t)
@@ -141,6 +142,26 @@ func TestCache(t *testing.T) {
 		c.True(float64(kept.Size(path)) <= 1.03*float64(plain.Size(path)),
 			"the map of %q takes %d bytes from the cache and %d generated", path, kept.Size(path), plain.Size(path))
 	}
+
+	// A region's map comes without its seasons, which the cache has for an atlas that reads the map and one with no
+	// cache generates again.
+	region := w.paths[2]
+	c.True(want[1].Temperature[Winter] != nil && want[2].Temperature[Winter] == nil && got[2].Precipitation[Summer] == nil,
+		"a continent's map is to hold its seasons and a region's is not")
+	seasonsOf := func(a *Atlas, path spec.Path) *Seasons {
+		t.Helper()
+		seasons, err := a.Seasons(t.Context(), path, nil)
+		c.NoError(err)
+		return seasons
+	}
+	wanted := seasonsOf(plain, region)
+	c.Equal(len(want[2].Mesh.Pos), len(wanted.Temperature[Winter]))
+	w.ran = nil
+	seasons := seasonsOf(kept, region)
+	c.Equal(0, len(w.ran), "%v ran though the cache has the seasons", w.ran)
+	c.True(reflect.DeepEqual(wanted, seasons), "the seasons of %q from the cache are not those that are generated", region)
+	held := seasonsOf(plain, "c1")
+	c.True(&held.Temperature[Winter][0] == &want[1].Temperature[Winter][0], "the seasons of a continent are its map's own")
 
 	// With only the world's map in a cache, the others are generated from it.
 	only := newCache(t.TempDir(), room, func() string { return "one" })

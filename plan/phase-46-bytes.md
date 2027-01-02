@@ -55,7 +55,7 @@ Asked for by Rich on 2027-01-02, when the phase began:
 - [x] The choices that trade one thing for another put to Rich with those figures.
 - [x] What is a clear win, done: the checksum of a file worked out in parts, among the cores.
 - [x] What was chosen, done: the mesh left out of every map's file and made again when it is read.
-- [ ] What was chosen, done: the seasons of a region's map left in a file, for the atlas to give when asked.
+- [x] What was chosen, done: the seasons of a region's map left in a file, for the atlas to give when asked.
 - [ ] The estimate of what a map takes, which the limit on memory goes by, brought up to date.
 - [ ] `plan/design.md`: "Pipeline and atlas", and "Sphere mesh and refinement" if the mesh changes.
 
@@ -317,6 +317,44 @@ With the same command, against the figures that the phase began with, all 194 ma
   with four and 88 ms with eight. Read as they were, with nothing of the atlas's timed, they took 404, 231, 147
   and 105 ms.
 
+### The seasons of a region left in a file
+
+Once the stages that make a region's land have run, its map gives up the temperature and the precipitation of each
+season, which no stage after those reads and nothing draws. The cache keeps them in a file of their own beside the
+map's, under what the land was made from, and `Atlas.Seasons` gives them: those that a map has just given up while
+the cache is being handed them, or the ones in the file, or failing both the land's stages run again for them, 0.24 s
+for a region on average, after which the cache has them. The maps of the world and of the continents keep their
+seasons, which the climate of the maps below is brought down from, and `Atlas.Seasons` gives those as they are there.
+
+With the same command, against the figures that the phase began with. Each region's digest is taken of its map
+with the seasons that the atlas gives for it, and all 194 maps are the same to the last bit:
+
+| Of a region, on average of ten | Was      | With no mesh in the file | Is       |
+| ------------------------------ | -------- | ------------------------ | -------- |
+| Its map in memory              | 285.0 MB | 285.0 MB                 | 195.4 MB |
+| A cell                         | 203.5 B  | 203.5 B                  | 139.5 B  |
+| Its map on disk, a cell        | 203.4 B  | 105.4 B                  | 41.4 B   |
+| Its seasons on disk, a cell    |          |                          | 64.0 B   |
+| To write its map               | 61 ms    | 19 ms                    | 8.1 ms   |
+| To write its seasons           |          |                          | 9.6 ms   |
+| To read its map                | 42 ms    | 14 ms                    | 12 ms    |
+| The same, at the most          | 94 ms    | 32 ms                    | 23 ms    |
+| To read its seasons            |          |                          | 6.6 ms   |
+
+- A region's map is read in the time that its mesh takes to make again, which is now most of it.
+- The largest region of "demo", of 3.38 M cells, takes 0.47 GB, where it took 0.69 GB.
+- A region takes 370 ms to generate on average where it took 364 ms, which is within the spread.
+- What a region holds while it is generated is what it was, since its seasons are part of it until its land is
+  made. With the collector kept close behind (`GOGC=10`), in bytes a cell of the finished map:
+
+| Region | Cells  | At the most while generated, was | Is  | Once done, was | Is    |
+| ------ | ------ | -------------------------------- | --- | -------------- | ----- |
+| c1/r1  | 3.38 M | 338                              | 333 | 203.2          | 139.1 |
+| c1/r19 | 1.90 M | 347                              | 347 | 203.6          | 139.6 |
+| c4/r8  | 1.87 M | 417                              | 417 | 203.4          | 139.4 |
+| c2/r10 | 1.64 M | 384                              | 387 | 203.2          | 139.1 |
+| c1/r57 | 1.15 M | 444                              | 475 | 203.2          | 139.2 |
+
 ## Notes and deviations
 
 - Rich added two things to explore when he began the phase: compression, and a slice to each field. Both are under
@@ -332,3 +370,22 @@ With the same command, against the figures that the phase began with, all 194 ma
   region made a level coarser than it was, the test fails.
 - The timing command no longer writes a mesh to a file of its own to time it read, which is a form of file that
   the program no longer has. It gives the work of making a mesh again beside the time.
+- A region's map has its seasons in the cache only if the cache was given the map when it was generated. One that
+  is generated only to be cut from is not kept, and neither are its seasons, and one that is asked for after that
+  is kept without them. Either has them generated again when they are first asked for.
+- Nothing asks for the seasons of a region yet but the tests and the timing command. Daily weather and street maps
+  are to.
+- The digest of a region's map no longer takes in its seasons, since the map no longer holds them. The timing
+  command takes each region's digest of the map with its seasons put back, so that `-against` still says whether
+  all that is generated is the same, and a digest is what it was before this phase. So that this costs nothing,
+  its atlas keeps the seasons that each map gives up until the map is forgotten, which `Atlas.HoldSeasons` has it
+  do. `Atlas.KeepSeasons` has a cache given the seasons as `Atlas.Keep` has it given a map, and the report has a
+  row for them.
+- The tests that work the climate of a region out again, for the year as the sum of its seasons and for what a
+  cell's land loses to the air, are given the map with its seasons put back.
+- `TestCache` pins that the seasons which an atlas reads from the cache are those that one with no cache generates
+  again, and that nothing is generated for them. With the seasons not given to the cache, and with the two layers
+  read into each other's place, the test fails.
+- The estimate of what a region's map takes went from 216 to 148 bytes a cell with this, since `TestChildSizes`
+  holds the estimate to within a quarter of what a map takes. A continent's stays at 216.
+- The mark that starts a map's file went to 4, and a file of seasons starts with a mark of its own.

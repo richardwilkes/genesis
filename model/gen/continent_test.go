@@ -411,7 +411,7 @@ func TestDownscale(t *testing.T) {
 	for _, path := range below {
 		t.Run(string(path), func(t *testing.T) {
 			c := check.New(t)
-			m := generateNodeThrough(t, smallWorld("refine"), path, "climate")
+			m := generateWholeThrough(t, smallWorld("refine"), path, "climate")
 			parent := m.Parent
 			mesh := m.Mesh
 
@@ -474,7 +474,7 @@ func TestPinnedHydrology(t *testing.T) {
 	for _, path := range below {
 		t.Run(string(path), func(t *testing.T) {
 			c := check.New(t)
-			m := generateNodeThrough(t, smallWorld("hydrology"), path, "hydrology")
+			m := generateWholeThrough(t, smallWorld("hydrology"), path, "hydrology")
 			parent := m.Parent
 			mesh := m.Mesh
 			how := pinnings[path.Level()]
@@ -633,7 +633,7 @@ func TestPinnedHydrology(t *testing.T) {
 // TestLakeSpillsNoMoreThanCourseBelow checks that a lake that a region's map finds for itself spills no more than the
 // course that its water runs into carries.
 func TestLakeSpillsNoMoreThanCourseBelow(t *testing.T) {
-	m := generateNodeThrough(t, smallWorld("partition"), "c1/r101", "hydrology")
+	m := generateWholeThrough(t, smallWorld("partition"), "c1/r101", "hydrology")
 	checkDrainage(t, m, 0, true)
 	// The region has such a lake, which gathers more than that course carries: the cell below it has no more than it
 	// spills, as it would if it had what runs off its own land as well.

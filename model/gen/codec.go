@@ -107,6 +107,12 @@ func (w *mapWriter) overview(o *Overview) {
 	w.value(reflect.ValueOf(o.Biomes))
 }
 
+// seasons writes the seasons of a map.
+func (w *mapWriter) seasons(s *Seasons) {
+	w.value(reflect.ValueOf(s.Temperature))
+	w.value(reflect.ValueOf(s.Precipitation))
+}
+
 // land writes what landOf gives of a map.
 func (w *mapWriter) land(m *Map) {
 	w.value(reflect.ValueOf(m.Elevation))
@@ -331,6 +337,12 @@ func (r *mapReader) overview(o *Overview) {
 	r.value(reflect.ValueOf(&o.Rivers).Elem())
 	r.value(reflect.ValueOf(&o.Highways).Elem())
 	r.value(reflect.ValueOf(&o.Biomes).Elem())
+}
+
+// seasons reads the seasons of a map into s.
+func (r *mapReader) seasons(s *Seasons) {
+	r.value(reflect.ValueOf(&s.Temperature).Elem())
+	r.value(reflect.ValueOf(&s.Precipitation).Elem())
 }
 
 // land reads what landOf gave of a map into m.

@@ -91,7 +91,8 @@ func TestTiming(t *testing.T) {
 	levels := gen.CoarseLevels(&params)
 	c.NotEqual(0, len(levels))
 	for _, kind := range []string{
-		"world's map", "continent's map", "region's map", "overview", "coarse map of level " + strconv.Itoa(levels[0]),
+		"world's map", "continent's map", "region's map", "region's seasons", "overview",
+		"coarse map of level " + strconv.Itoa(levels[0]),
 	} {
 		c.NotEqual("", rows["cache\t"+kind+"\tread: mean"], kind)
 		c.NotEqual("", rows["cache\t"+kind+"\tdisk"], kind)

@@ -52,7 +52,8 @@ type Map struct {
 	Closing []float64
 	// Elevation holds the height of each cell above sea level, in meters. It is negative under the sea.
 	Elevation []float64
-	// Temperature holds each cell's average air temperature in each season, in degrees Celsius.
+	// Temperature holds each cell's average air temperature in each season, in degrees Celsius. The map of a region
+	// holds neither it nor Precipitation once its stages have run: Atlas.Seasons gives them.
 	Temperature [SeasonCount][]float64
 	// MeanTemperature holds each cell's average air temperature over the year, in degrees Celsius.
 	MeanTemperature []float64
@@ -167,6 +168,28 @@ func (m *Map) patch(path spec.Path, meshLevel int) *sphere.Mesh {
 		return nil
 	}
 	return m.Mesh.Refine(cells, patchHalo, meshLevel-m.Mesh.Level)
+}
+
+// Seasons is the climate of a map in each season of the year.
+type Seasons struct {
+	// Temperature holds each cell's average air temperature in each season, in degrees Celsius.
+	Temperature [SeasonCount][]float64
+	// Precipitation holds the rain and snow that falls on each cell in each season, in millimeters of water.
+	Precipitation [SeasonCount][]float64
+}
+
+// shedsSeasons returns whether the map of the node at path goes without the layers of each season once the stages
+// that make its land have run. Those of the world and of a continent keep them for the maps below, whose climate is
+// brought down from them.
+func shedsSeasons(path spec.Path) bool {
+	return path.Level() >= level.Region
+}
+
+// shed takes the layers of each season out of the map and returns them.
+func (m *Map) shed() *Seasons {
+	seasons := &Seasons{Temperature: m.Temperature, Precipitation: m.Precipitation}
+	m.Temperature, m.Precipitation = [SeasonCount][]float64{}, [SeasonCount][]float64{}
+	return seasons
 }
 
 // The seasons climate is worked out for, named for what the northern hemisphere has. The southern hemisphere has the

@@ -105,13 +105,28 @@ func (t *timing) kept(p *pass) error {
 			return err
 		}
 	}
-	for _, path := range p.stored {
+	seasons := &keeping{key: "region's seasons", name: i18n.Text("Region's seasons")}
+	for i, path := range p.stored {
 		if err := node(regions, path); err != nil {
 			return err
 		}
+		// The map of a region comes without its seasons, which are read when they are asked for.
+		var got *gen.Seasons
+		took, err := t.read(path, func(progress gen.Progress) (err error) {
+			got, err = atlas.Seasons(t.ctx, path, progress)
+			return err
+		})
+		if err != nil {
+			return err
+		}
+		seasons.count++
+		seasons.cells += len(got.Temperature[0])
+		seasons.memory += got.Size()
+		seasons.read = append(seasons.read, took)
+		seasons.kept(p.seasons[i])
 		atlas.Forget(path)
 	}
-	kinds := []*keeping{world, continents, regions}
+	kinds := []*keeping{world, continents, regions, seasons}
 
 	for at, meshLevel := range p.levels {
 		kind := &keeping{

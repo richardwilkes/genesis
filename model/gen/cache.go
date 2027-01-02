@@ -35,11 +35,13 @@ import (
 )
 
 const (
-	// cacheMagic starts each file of a cache that holds a map, overviewMagic each that holds an overview and
-	// coarseMagic each that holds the land of a coarse map. They change whenever the form of the files does.
-	cacheMagic    = "genesis map 3\n"
+	// cacheMagic starts each file of a cache that holds a map, overviewMagic each that holds an overview, coarseMagic
+	// each that holds the land of a coarse map and seasonsMagic each that holds the seasons of a map that goes without
+	// them. They change whenever the form of the files does.
+	cacheMagic    = "genesis map 4\n"
 	overviewMagic = "genesis overview 2\n"
 	coarseMagic   = "genesis coarse 2\n"
+	seasonsMagic  = "genesis seasons 1\n"
 	// cacheTemp starts the name of a file that is still being written.
 	cacheTemp = "new-"
 	// cacheTempAge is how old a file that was being written has to be for it to be taken as abandoned.
@@ -384,7 +386,7 @@ func (c *Cache) loadOverview(ctx context.Context, s *spec.Spec, key string) (o *
 
 // storeOverview keeps an overview under a key, along with what the stages that made the region's map were told.
 func (c *Cache) storeOverview(key string, list []told, o *Overview) {
-	c.storeCut(key, list, overviewMagic, func(w *mapWriter) { w.overview(o) })
+	c.storeCut(key, list, overviewMagic, false, func(w *mapWriter) { w.overview(o) })
 }
 
 // loadCoarse returns what landOf gave of the map of a region, as it was kept under a key for a spec that says of the
@@ -400,7 +402,23 @@ func (c *Cache) loadCoarse(ctx context.Context, s *spec.Spec, key string) (land 
 // storeCoarse keeps what landOf gives of the map of a region under a key, along with what the stages that made the
 // map were told. It asks for the land only if it has none under the key.
 func (c *Cache) storeCoarse(key string, list []told, land func() *Map) {
-	c.storeCut(key, list, coarseMagic, func(w *mapWriter) { w.land(land()) })
+	c.storeCut(key, list, coarseMagic, false, func(w *mapWriter) { w.land(land()) })
+}
+
+// loadSeasons returns the seasons that were kept under a key for a spec that says of the world all that the stages
+// which made them were told. ok is false if none are kept.
+func (c *Cache) loadSeasons(ctx context.Context, s *spec.Spec, key string) (seasons *Seasons, ok bool) {
+	_, ok = c.loadCut(ctx, s, key, seasonsMagic, func(r *mapReader) {
+		seasons = &Seasons{}
+		r.seasons(seasons)
+	})
+	return seasons, ok
+}
+
+// storeSeasons keeps the seasons of a map under a key, along with what the stages that made them were told. The file
+// is spare, as that of the map is.
+func (c *Cache) storeSeasons(key string, list []told, seasons *Seasons) {
+	c.storeCut(key, list, seasonsMagic, true, func(w *mapWriter) { w.seasons(seasons) })
 }
 
 // has reports whether anything is kept under a key.
@@ -450,13 +468,14 @@ func (c *Cache) loadCut(ctx context.Context, s *spec.Spec, key, magic string, fi
 }
 
 // storeCut keeps what was cut from the map of a region under a key, in a file that starts with magic and what the
-// stages that made the map were told, by having fields write what follows. It does nothing if such a file is there.
-func (c *Cache) storeCut(key string, list []told, magic string, fields func(w *mapWriter)) {
+// stages that made the map were told, by having fields write what follows. The file is spare if spare is true. It
+// does nothing if such a file is there.
+func (c *Cache) storeCut(key string, list []told, magic string, spare bool, fields func(w *mapWriter)) {
 	folder := c.folder(key)
 	if folder == "" {
 		return
 	}
-	file := filepath.Join(folder, c.fileName(identify(key, list), false))
+	file := filepath.Join(folder, c.fileName(identify(key, list), spare))
 	if _, err := os.Stat(file); err == nil {
 		return
 	}

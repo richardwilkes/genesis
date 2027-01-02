@@ -98,9 +98,11 @@ type pass struct {
 	levels     []int
 	continents []mapTime
 	regions    []mapTime
-	// overviews and coarse hold what the cache took to keep what is cut from the map of each region that was taken.
+	// overviews and coarse hold what the cache took to keep what is cut from the map of each region that was taken,
+	// and seasons what it took to keep the seasons of each region whose map it was given.
 	overviews []gen.Kept
 	coarse    [][]gen.Kept
+	seasons   []gen.Kept
 	// parts holds the memory that each part of the maps of the regions takes, all of them together, and partCells how
 	// many cells those maps have.
 	parts     []gen.Part
@@ -126,7 +128,14 @@ func (t *timing) timed(atlas *gen.Atlas, path spec.Path) (*gen.Map, mapTime, err
 	took.cells = len(m.Mesh.Pos)
 	took.memory = atlas.Size(path)
 	if t.digests {
-		took.digest = m.Digest()
+		// The digest is of the map with its seasons, which that of a region goes without.
+		seasons, seasonsErr := atlas.Seasons(t.ctx, path, nil)
+		if seasonsErr != nil {
+			return nil, took, seasonsErr
+		}
+		whole := *m
+		whole.Temperature, whole.Precipitation = seasons.Temperature, seasons.Precipitation
+		took.digest = whole.Digest()
 	}
 	return m, took, nil
 }
@@ -162,6 +171,8 @@ func (t *timing) generate(which parts) (*pass, error) {
 	var world *gen.Map
 	for i := range worldRuns {
 		one := gen.NewAtlas(t.spec)
+		// The seasons of a region are wanted after its map is generated, for its digest and for the cache.
+		one.HoldSeasons()
 		m, took, err := t.timed(one, spec.WorldPath)
 		if err != nil {
 			return nil, err
@@ -240,6 +251,11 @@ func (t *timing) generate(which parts) (*pass, error) {
 				if err = keep(atlas, path); err != nil {
 					return nil, err
 				}
+				var seasons gen.Kept
+				if seasons, err = atlas.KeepSeasons(t.cache, path); err != nil {
+					return nil, err
+				}
+				p.seasons = append(p.seasons, seasons)
 				p.stored = append(p.stored, path)
 			}
 		}

@@ -45,6 +45,8 @@ type Atlas struct {
 	coarser map[spec.Path]*coarse
 	// cache keeps on disk what the atlas generates, and is where it looks before it generates anything. It may be nil.
 	cache *Cache
+	// holds is whether the seasons that a map sheds stay with its making, which HoldSeasons has them do.
+	holds bool
 	// lock guards the nodes, and what changes of a making other than its progress. The atlases that were revised from
 	// this one share it, as do those that it was revised from, since they share their makings.
 	lock *sync.Mutex
@@ -99,6 +101,9 @@ type making struct {
 	// holds is how many nodes hold the making, and stopped is true once it was stopped for want of any.
 	holds   int
 	stopped bool
+	// seasons holds the seasons that the map shed, from when the making is done until the cache has been given them,
+	// or for as long as the making lasts if the atlas that made it holds them.
+	seasons *Seasons
 	// wanted is true once the map has been asked for other than to have something cut from it, which is when the
 	// cache is to keep it. kept is true once the cache has been given it, or was where it came from, or there is
 	// nothing of it to keep.
@@ -283,6 +288,7 @@ func (a *Atlas) Revise(s *spec.Spec) *Atlas {
 	revised := newAtlas(s, a.pipelines)
 	revised.lock = a.lock
 	revised.cache = a.cache
+	revised.holds = a.holds
 	a.lock.Lock()
 	defer a.lock.Unlock()
 	// A making may serve the revised atlas if the spec says what its stages were told, and if what it was made from
@@ -627,8 +633,13 @@ func identify(key string, list []told) string {
 func (a *Atlas) run(ctx context.Context, one *making, stages []Stage, at tier) {
 	base := one.base()
 	list, id, found := a.cache.load(ctx, a.spec, one.key, one.m, base)
+	var seasons *Seasons
 	if !found {
 		a.generate(ctx, one, stages, at)
+		// Nothing reads the seasons of such a map but through Seasons, and they are two fifths of what is left of it.
+		if one.err == nil && at == terrainTier && shedsSeasons(one.m.Path) {
+			seasons = one.m.shed()
+		}
 	}
 	a.lock.Lock()
 	if found {
@@ -639,6 +650,9 @@ func (a *Atlas) run(ctx context.Context, one *making, stages []Stage, at tier) {
 	list = one.told
 	keep := !found && one.err == nil && a.cache != nil && one.wanted
 	one.kept = found || keep
+	if keep || a.holds {
+		one.seasons = seasons
+	}
 	a.lock.Unlock()
 	if keep {
 		a.cache.pending.Add(1)
@@ -649,7 +663,78 @@ func (a *Atlas) run(ctx context.Context, one *making, stages []Stage, at tier) {
 	// The map is written once nothing is waiting for it.
 	if keep {
 		a.cache.store(one.key, one.id, list, one.m, base)
+		if seasons != nil {
+			a.cache.storeSeasons(seasonsKey(one.key), list, seasons)
+			if !a.holds {
+				a.lock.Lock()
+				one.seasons = nil
+				a.lock.Unlock()
+			}
+		}
 	}
+}
+
+// seasonsKey returns what stands for all that the seasons of a map are made from, given the key of the making of its
+// first tier.
+func seasonsKey(key string) string {
+	return digestOf("seasons", key)
+}
+
+// Seasons returns the climate of each season of the map of the node at path, whose map is generated if need be, along
+// with those of the nodes that hold it, and kept by the cache as Node has it kept. The maps of the world and of a
+// continent hold their seasons, which are returned as they are there and are to be left so. That of a region does
+// not: they are read from the cache, which has them if it was given the region's map when that was generated, and are
+// otherwise generated again, which takes as long as the region's land does, and given to the cache. The region's map
+// is let go again unless it has been asked for through Node and not forgotten since. progress may be nil. Canceling
+// ctx returns its error at once.
+func (a *Atlas) Seasons(ctx context.Context, path spec.Path, progress Progress) (*Seasons, error) {
+	if !shedsSeasons(path) {
+		m, err := a.Node(ctx, path, progress)
+		if err != nil {
+			return nil, err
+		}
+		return &Seasons{Temperature: m.Temperature, Precipitation: m.Precipitation}, nil
+	}
+	if err := path.Validate(); err != nil {
+		return nil, err
+	}
+	if len(a.pipelines[path.Level()]) == 0 {
+		return nil, errs.New(i18n.Text("%s maps cannot be generated yet", path.Level().String()))
+	}
+	node := a.working(path)
+	got, err := a.resolve(ctx, node, progress, false)
+	a.worked(node)
+	if err != nil {
+		return nil, err
+	}
+	land := got[terrainTier]
+	m := land.m
+	a.lock.Lock()
+	list := slices.Clone(land.told)
+	seasons := land.seasons
+	a.lock.Unlock()
+	if seasons != nil {
+		return seasons, nil
+	}
+	key := seasonsKey(land.key)
+	if kept, found := a.cache.loadSeasons(ctx, a.spec, key); found {
+		return kept, nil
+	}
+	if err = ctx.Err(); err != nil {
+		return nil, err
+	}
+	again := &making{m: &Map{Parent: land.parent, Path: path, Params: m.Params, Seed: m.Seed}, parent: land.parent}
+	stop := again.watched(progress)
+	a.generate(ctx, again, a.pipelines[path.Level()], terrainTier)
+	stop()
+	if again.err != nil {
+		return nil, again.err
+	}
+	seasons = again.m.shed()
+	if a.cache != nil {
+		a.cache.pending.Go(func() { a.cache.storeSeasons(key, list, seasons) })
+	}
+	return seasons, nil
 }
 
 // generate has the stages of a making's tier make its map.

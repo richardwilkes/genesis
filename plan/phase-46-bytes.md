@@ -1,6 +1,6 @@
 # Phase 46: fewer bytes to a cell, in memory and on disk
 
-Status: not started
+Status: in progress
 
 Goal: the map of a region takes less memory and less room in the cache than 216 bytes a cell, with its seasonal
 layers kept.
@@ -43,9 +43,14 @@ On disk only:
 - The temperature and the precipitation of the year, which are the sum of the seasons but for the cells that a
   region's map takes from its continent's.
 
+Asked for by Rich on 2027-01-02, when the phase began:
+
+- Whether a file compressed by something fast is after all the sooner read, as it was when disks turned.
+- Whether a slice to each field, and not a record of them to each cell, would be the better for what reads them.
+
 ## Tasks
 
-- [ ] What each of these saves for "demo", in bytes a cell, and what it costs in time to generate, to read and to
+- [x] What each of these saves for "demo", in bytes a cell, and what it costs in time to generate, to read and to
       draw.
 - [ ] The choices that trade one thing for another put to Rich with those figures.
 - [ ] What is a clear win, or chosen, done.
@@ -59,6 +64,196 @@ On disk only:
   after.
 - Tests pin that a map read from the cache is the map that was kept, for whatever is left out of its file.
 
+## What was found
+
+On 2027-01-02, for "demo". What a region's map takes to begin with is from `./genesis -timing generation,cache -seed
+demo`. The rest is from tests and a program that were not kept, over the ten regions that the command reads back,
+which have 1.47 M cells and 285 MB each on average, with the best of several runs taken. The world has 189 regions
+and 242 M cells between them, so a byte a cell is 0.24 GB of its cache.
+
+### Where it starts
+
+| A region's map | In memory | On disk  | To write | Most   | To read | Most  |
+| -------------- | --------- | -------- | -------- | ------ | ------- | ----- |
+| Mean of ten    | 285.0 MB  | 285.0 MB | 61 ms    | 151 ms | 42 ms   | 94 ms |
+| A cell         | 203.5 B   | 203.4 B  |          |        |         |       |
+
+The parts are those of [phase 40](phase-40-timings.md), less the room to spare that [phase 42](phase-42-refining.md)
+took from the mesh: the mesh 98 bytes a cell, the seasons 64, the other layers of real numbers 32, the way down and
+the lake 4 each, the biome 1 and the rest 0.3. A region takes 364 ms to generate on average, and its mesh 6.6 ms to
+read against 8.9 ms to refine again, 22 ms against 24 ms for the largest.
+
+### Most of a file's time is its checksum
+
+The three files of a region written and read back in other forms, none of which the program has. A file is written
+without waiting for the disk, as the cache writes it.
+
+| The form of the files                      | Bytes a cell | To write | To read | Of which the mesh made again |
+| ------------------------------------------ | ------------ | -------- | ------- | ---------------------------- |
+| As they are                                | 203.4        | 48.9 ms  | 40.4 ms |                              |
+| With no checksum                           | 203.4        | 28.3 ms  | 15.3 ms |                              |
+| The checksum in parts, among the cores     | 203.4        | 28.7 ms  | 18.5 ms |                              |
+| No mesh                                    | 105.4        | 25.1 ms  | 30.5 ms | 9.4 ms                       |
+| No mesh, the checksum in parts             | 105.4        | 15.6 ms  | 19.4 ms | 9.4 ms                       |
+| No seasons                                 | 139.4        | 34.1 ms  | 28.0 ms |                              |
+| No seasons, the checksum in parts          | 139.4        | 20.0 ms  | 12.8 ms |                              |
+| No mesh, no seasons                        | 41.4         | 10.5 ms  | 18.0 ms | 9.3 ms                       |
+| No mesh, no seasons, the checksum in parts | 41.4         | 6.9 ms   | 13.8 ms | 9.4 ms                       |
+
+- The checksum is 25 ms of the 40 ms that a region takes to read and 21 ms of the 49 ms that it takes to write. It
+  is a CRC of the whole file, which one core works out at 11 GB a second, while the system hands over a file that
+  it holds in memory at 20 GB a second.
+- Cut every megabyte, with a CRC to each part and the checksum the CRC of those, the parts of a layer can be
+  shared among the cores. It is the same work, and finds the same damage.
+- With the mesh left out and refined again, a region is read in 30.5 ms and not 40.4 ms as things are: the 98
+  bytes a cell that are not read and summed cost more than the 9.4 ms of refining. Once the checksum is in parts it
+  is 19.4 ms against 18.5 ms.
+- Refining is shared among the cores, so it costs more when they are busy. The ten regions read several at once,
+  by the clock:
+
+| The form of the files          | 1 at once | 2      | 4      | 8      |
+| ------------------------------ | --------- | ------ | ------ | ------ |
+| As they are                    | 404 ms    | 231 ms | 147 ms | 105 ms |
+| No mesh                        | 317 ms    | 183 ms | 124 ms | 127 ms |
+| The checksum in parts          | 190 ms    | 110 ms | 75 ms  | 56 ms  |
+| No mesh, the checksum in parts | 202 ms    | 126 ms | 100 ms | 94 ms  |
+
+- By the clock a mesh is made again as soon as it is read, since every core works on it. It is the work that is
+  more, four times what reading and summing it is, or some 50 ms of one core for each region that is read: a
+  twentieth of the work of generating the region. On all 16 cores, and then on one:
+
+| The mesh of           | Cells   | Read and summed | Its work | Made again | Its work | On one core, read | Made again |
+| --------------------- | ------- | --------------- | -------- | ---------- | -------- | ----------------- | ---------- |
+| The world             | 163,842 | 1.5 ms          | 2.3 ms   | 1.4 ms     | 8.8 ms   | 1.9 ms            | 7.0 ms     |
+| A continent, of four  | 1.26 M  | 8.6 ms          | 20 ms    | 8.0 ms     | 74 ms    | 16 ms             | 57 ms      |
+| A region, of the ten  | 1.47 M  | 9.7 ms          | 23 ms    | 9.3 ms     | 89 ms    | 19 ms             | 70 ms      |
+| The largest region    | 3.38 M  | 21 ms           | 53 ms    | 20 ms      | 206 ms   | 45 ms             | 162 ms     |
+
+### The disk, and a file that is compressed
+
+The machine's own disk writes 5.4 GB a second and reads a file that the system does not hold at 6.3 GB a second,
+which is 41 ms for a region. One that it holds is read at 20 GB a second, 14 ms.
+
+| Compressed by       | Share of the size | To pack | To unpack |
+| ------------------- | ----------------- | ------- | --------- |
+| lz4, one core       | 0.864             | 120 ms  | 27 ms     |
+| lz4, all cores      | 0.864             | 21 ms   | 11 ms     |
+| s2, one core        | 0.864             | 126 ms  | 61 ms     |
+| s2, all cores       | 0.864             | 19 ms   | 26 ms     |
+| zstd at its fastest | 0.802             | 266 ms  | 85 ms     |
+| The same, all cores | 0.802             | 199 ms  | 55 ms     |
+
+- A file that is an eighth smaller is read from the disk 6 ms sooner at the most, and then takes 11 to 27 ms to
+  unpack. Compression loses time whether or not the system holds the file, as Rich supposed: the disk is as fast as
+  one core unpacks.
+- What it saves is the mesh's tables of indexes and little else. By layer, with lz4: the triangles 0.63 of their
+  size, the neighbors 0.74, the edges 0.59, the way down 0.82, the lake and the biome next to nothing, the heights
+  0.93, the flows 0.89, and the positions, the areas, the IDs and every layer of climate 1.00. With the mesh out of
+  the file there would be 7 bytes a cell in it.
+- With the bytes of each number put together first, the first of every number and then the second, lz4 gets the
+  whole to 0.65 and zstd to 0.62, at the cost of a pass over the file that was not timed.
+
+### A file that is mapped
+
+| A region's file, 285 MB              | Held by the system | Not held |
+| ------------------------------------ | ------------------ | -------- |
+| Read into memory, with no checksum   | 14 ms              | 41 ms    |
+| Mapped, and a byte of each page read | 6.7 ms             | 237 ms   |
+| Mapped, and all of it read           | 19 ms              | 324 ms   |
+| All of it read, once it is in memory | 8.7 ms             |          |
+
+- Mapping costs nothing until a page is read, and a page that is never read takes no memory: drawing reads about
+  half of a map, and no seasons.
+- A page that the system does not hold comes in at a sixth of the speed that the file is read at.
+- A mapped file is not checked against its checksum unless all of it is read, which is what mapping was to spare.
+- Memory that is mapped is no part of what Go keeps track of. A map would have to be unmapped once nothing holds
+  it or any slice of its layers, and a slice that outlives that stops the program. The maps that are generated and
+  not read would stay as they are unless each is written and then mapped in its place.
+- On Windows a file that is mapped cannot be deleted, so the cache could not make room from the maps in use.
+
+### The layers in 32 bits
+
+Every layer of real numbers rounded to what 32 bits hold once the stage that makes it is done, in the world's map,
+the continents' and 40 regions of 55.5 M cells, against the same maps as they are:
+
+| What differs in the 40 regions  | Count | Of     |
+| ------------------------------- | ----- | ------ |
+| The biome of a cell             | 1,970 | 55.5 M |
+| The way down from a cell        | 6,243 | 55.5 M |
+| The course of a river           | 64    | 15,938 |
+| A lake, or the cells of one     | 0     | 17     |
+| The cell of a city or a village | 0     | 2,454  |
+| The cells of a road             | 0     | 4,282  |
+
+- No stage is thrown by it. The tests that fail are the golden world and those that work a value out again in 64
+  bits and expect the very same: a height at the edge from the parent's, the year as the sum of its seasons, a
+  temperature and a rainfall from their formulas. Those of the water where maps meet, of the roads, of the places,
+  of the pictures and of the app pass.
+- Generation took 21.0 s against 20.7 s with the rounding as an extra pass over each layer, which is within the
+  spread.
+- It is 48 bytes a cell, in memory and on disk. 232 lines of the program and 221 of its tests name a layer that
+  would hold other numbers, since Go converts nothing by itself.
+
+### The lesser ones
+
+- The way down from a cell is always one of its neighbors: all 12.9 M of those of the ten regions. A byte would do,
+  for 3 bytes a cell less, and each reading of it would then read the cell's neighbors too.
+- The precipitation of the year is the sum of the seasons at every cell of the ten regions, to the last bit. The
+  temperature of the year is not at 6% of them, since a lake cools a cell's year and its seasons each by itself. So
+  8 bytes a cell could be left out of a file as things are and 16 only with other maps, and either has the seasons
+  read whenever a map is.
+- The mesh's positions and areas in 32 bits are 16 bytes a cell and the neighbors in three bytes each 6 more. A
+  position that is rounded moves every vertex below it, so every map is another, and 747 lines name a position.
+- What only generation reads of a mesh, its IDs, its edges and its areas, is 24 bytes a cell that a map which is
+  only looked at holds for nothing. They come back with the mesh refined again, 9 ms.
+
+### A slice to a layer or a record to a cell
+
+A map already has a slice to each layer and not a record to each cell. A region of 1.32 M cells read both ways,
+with the record 112 bytes of every layer of a cell, in nanoseconds a cell:
+
+| What is read                                       | A slice to a layer | A record to a cell |
+| -------------------------------------------------- | ------------------ | ------------------ |
+| One layer of every cell in turn                    | 0.57               | 0.89               |
+| Seven layers of every cell in turn, as the biomes  | 1.44               | 1.09               |
+| Every layer of every cell in turn                  | 3.64               | 1.29               |
+| One layer of the cells in no order                 | 0.61               | 2.89               |
+| Four layers of the cells in no order, as a picture | 2.78               | 9.14               |
+| The height of each neighbor, the cells in no order | 8.60               | 27.43              |
+| The height of each neighbor, the cells in turn     | 3.44               | 7.59               |
+
+- Slices are the sooner read wherever a few layers are, in turn or not: a layer of a region is 10 MB, which the
+  processor keeps near, and the records are 148 MB. Records win only where most of the layers of every cell are
+  read in turn, which is what writing a file does and no stage.
+- The differences are a millisecond or two of a region that takes 364 ms. Where the layout did count it was found
+  and dealt with: [phase 44](phase-44-routing.md) gave the search for a road a record to a cell of all that it
+  reads there, for 12% of the stage.
+- A slice to a layer is also what lets a tier share the layers of the one before, a coarse map be the start of
+  each layer, a file hold a layer as its bytes, and the seasons be left out of any of these.
+
+## What could be done about each
+
+| What could be done                        | What it saves                          | What it costs                  |
+| ----------------------------------------- | -------------------------------------- | ------------------------------ |
+| The checksum in parts, among the cores    | To read 22 ms of 40, to write 20 of 49 | Nothing                        |
+| The mesh left out of the files            | 98 bytes a cell of disk, 13 ms a write | 1 to 4 ms more to read         |
+| A region's seasons left in its file       | 64 bytes a cell of memory, 6 ms a read | A read when they are asked for |
+| A file mapped and not read                | The read, and the pages never read     | No check, slow from the disk   |
+| The layers in 32 bits                     | 48 bytes a cell, of memory and of disk | Other maps, and 450 lines      |
+| Only the seasons in 32 bits               | 32 bytes a cell                        | Other maps, and some 40 lines  |
+| The way down as a byte                    | 3 bytes a cell                         | The neighbors read with it     |
+| The year's precipitation out of a file    | 8 bytes a cell of disk                 | The seasons read with each map |
+| The mesh's positions and areas in 32 bits | 16 bytes a cell of memory              | Other maps, and 750 lines      |
+| The neighbors in three bytes each         | 6 bytes a cell of memory               | Every call that asks for them  |
+| The mesh's IDs, edges and areas let go    | 24 bytes a cell of memory              | 9 ms when a stage wants them   |
+| The files compressed                      | 14% of the disk, 20% at the most       | 11 to 85 ms more to read       |
+| A record to a cell                        | Nothing                                | Time, if few layers are read   |
+
+The first is a clear win. The next five are what [phase 40](phase-40-timings.md) has put to Rich: each trades one
+thing for another, or makes other maps. The rest save less than a tenth, or lose.
+
 ## Notes and deviations
 
-None yet.
+- Rich added two things to explore when he began the phase: compression, and a slice to each field. Both are under
+  "What was found".
+- The checksum was not among what the phase set out to explore. It was found in telling what a file costs to read.

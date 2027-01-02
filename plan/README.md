@@ -58,7 +58,7 @@ checklist, and [backlog.md](backlog.md) holds ideas that are not yet scheduled.
 | [43](phase-43-draining.md)  | The water of a region's map worked out in less time             | done        |
 | [44](phase-44-routing.md)   | Roads and highways laid in less time                            | done        |
 | [45](phase-45-stages.md)    | The other stages of generation in less time                     | done        |
-| [46](phase-46-bytes.md)     | Fewer bytes to a cell, in memory and on disk                    | not started |
+| [46](phase-46-bytes.md)     | Fewer bytes to a cell, in memory and on disk                    | in progress |
 | [47](phase-47-mixed.md)     | Lines drawn sooner on the flat map between its projections      | not started |
 | [48](phase-48-first.md)     | The first picture of a new map drawn sooner                     | not started |
 | [49](phase-49-redraw.md)    | The land and the lines of a picture drawn sooner                | not started |

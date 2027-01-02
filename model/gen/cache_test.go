@@ -75,7 +75,7 @@ func (w *cacheWorld) generate(s *spec.Spec, cache *Cache, count int) (*Atlas, []
 		}
 	}
 	if cache != nil {
-		cache.wait()
+		cache.Wait()
 	}
 	return a, all
 }
@@ -212,7 +212,7 @@ func TestCacheOfLentMaps(t *testing.T) {
 		a := NewAtlas(w.spec)
 		a.SetCache(cache)
 		c.NoError(cut.from(a))
-		cache.wait()
+		cache.Wait()
 		w.generate(w.spec, cache, 3)
 		c.Equal(w.stages(2), w.ran, "with the cache of an atlas that cut %s", cut.what)
 	}
@@ -250,7 +250,7 @@ func TestCacheOfLentMaps(t *testing.T) {
 	close(held)
 	c.NoError(<-failed)
 	c.NoError(<-failed)
-	cache.wait()
+	cache.Wait()
 	w.generate(w.spec, cache, 3)
 	c.Equal(0, len(w.ran), "%v ran though the map was asked for while an overview was cut from it", w.ran)
 }
@@ -315,7 +315,7 @@ func TestCacheLimit(t *testing.T) {
 	}
 	c.True(len(used) != 0 && len(used) < len(all), "%d of the %d files count as used", len(used), len(all))
 	cache.SetLimit(room)
-	cache.wait()
+	cache.Wait()
 	left := files(t, dir)
 	delete(left, other)
 	c.Equal(used, left)
@@ -323,7 +323,7 @@ func TestCacheLimit(t *testing.T) {
 	c.Equal(0, len(w.ran))
 
 	cache.SetLimit(0)
-	cache.wait()
+	cache.Wait()
 	w.generate(w.spec, cache, 3)
 	c.Equal(w.stages(0), w.ran)
 	c.Equal(map[string]int64{other: int64(len("not a map"))}, files(t, dir))
@@ -354,6 +354,6 @@ func TestCacheLimit(t *testing.T) {
 	}
 	c.True(len(lasting) != 0 && len(lasting) < len(all)-2, "%d of the %d files are to be left", len(lasting), len(all))
 	cache.SetLimit(room)
-	cache.wait()
+	cache.Wait()
 	c.Equal(lasting, files(t, shared))
 }

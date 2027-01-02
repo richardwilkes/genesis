@@ -11,7 +11,6 @@ package render
 
 import (
 	"context"
-	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -77,7 +76,7 @@ func newRenderRunMode(flagSet *flag.FlagSet) runmode.Mode {
 		keys[i] = one.Key()
 	}
 	flagSet.StringVar(&opts.Output, "render", "", i18n.Text("Write a map of a world to the PNG `file` and exit. The world is the one in the %s file named on the command line, or the one -seed generates", spec.Extension))
-	flagSet.StringVar(&opts.Seed, "seed", "", i18n.Text("The seed `text` of the world -render generates when no file is named"))
+	seed := runmode.SeedFlag(flagSet)
 	flagSet.StringVar(&opts.Node, "node", "", i18n.Text("The `path` of the part of the world -render draws, such as c2 for its second largest continent or c2/r1 for the largest region of that. The whole world is drawn when this is empty"))
 	flagSet.StringVar(&opts.Style, "style", style.DefaultStyle.Key(), i18n.Text("The style -render draws the map in. Valid values are: %s", strings.Join(keys, ", ")))
 	keys = make([]string, len(overlay.Overlays))
@@ -92,37 +91,13 @@ func newRenderRunMode(flagSet *flag.FlagSet) runmode.Mode {
 		Name:      "render",
 		Requested: func() bool { return opts.Output != "" },
 		Start: func(files []string) {
+			opts.Seed = seed()
 			if err := Render(&opts, files, os.Stdout); err != nil {
-				xos.ExitWithMsg(plainMessage(err))
+				xos.ExitWithMsg(runmode.PlainMessage(err))
 			}
 			xos.Exit(0)
 		},
 	}
-}
-
-// plainMessage returns the message of err and of each error that caused it, one to a line. It leaves out the stack
-// traces an errs.Error carries, which are of no use to someone at a command line.
-func plainMessage(err error) string {
-	var lines []string
-	for err != nil {
-		text := err.Error()
-		var cause error
-		if detailed, ok := errors.AsType[*errs.Error](err); ok {
-			// The text of an error that wraps an errs.Error usually includes that one's, stack trace and all.
-			text = strings.Replace(text, detailed.Error(), detailed.Message(), 1)
-			if strings.Contains(text, detailed.Message()) {
-				cause = detailed.Unwrap()
-			} else {
-				cause = detailed
-			}
-		}
-		// The message of an error made by errs.Wrap is that of its cause.
-		if len(lines) == 0 || lines[len(lines)-1] != text {
-			lines = append(lines, text)
-		}
-		err = cause
-	}
-	return strings.Join(lines, "\n  ")
 }
 
 // stageTime is how long a stage of the generation took.

@@ -11,8 +11,6 @@ package render_test
 
 import (
 	"bytes"
-	"errors"
-	"fmt"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -25,7 +23,6 @@ import (
 	"github.com/richardwilkes/genesis/model/render"
 	"github.com/richardwilkes/genesis/model/spec"
 	"github.com/richardwilkes/toolbox/v3/check"
-	"github.com/richardwilkes/toolbox/v3/errs"
 	"github.com/richardwilkes/toolbox/v3/i18n"
 )
 
@@ -164,32 +161,4 @@ func TestStageTimes(t *testing.T) {
 		{"c1", "names"},
 		{"c1", ""},
 	}))
-}
-
-func TestPlainMessage(t *testing.T) {
-	for _, tc := range []struct {
-		err  error
-		name string
-		want string
-	}{
-		{
-			name: "causes",
-			err:  errs.NewWithCause("outer", errs.NewWithCause("middle", errors.New("inner"))),
-			want: "outer\n  middle\n  inner",
-		},
-		{
-			name: "wrapped cause",
-			err:  errs.NewWithCause("outer", errs.Wrap(errors.New("inner"))),
-			want: "outer\n  inner",
-		},
-		{
-			name: "cause that wraps another",
-			err:  errs.NewWithCause("outer", fmt.Errorf("middle: %w", errs.NewWithCause("inner", errors.New("last")))),
-			want: "outer\n  middle: inner\n  last",
-		},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			check.New(t).Equal(tc.want, render.PlainMessage(tc.err))
-		})
-	}
 }

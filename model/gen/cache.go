@@ -189,8 +189,8 @@ func (c *Cache) SetLimit(limit int64) {
 	c.pending.Go(c.trim)
 }
 
-// wait returns once nothing is being written or deleted.
-func (c *Cache) wait() {
+// Wait returns once nothing is being written or deleted.
+func (c *Cache) Wait() {
 	c.pending.Wait()
 }
 

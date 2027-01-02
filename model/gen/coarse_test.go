@@ -152,7 +152,7 @@ func TestAtlasCoarse(t *testing.T) {
 	cutter.SetCache(cache)
 	_, err = cutter.Overview(t.Context(), path, nil)
 	c.NoError(err)
-	cache.wait()
+	cache.Wait()
 	alone := t.TempDir()
 	root, err := os.OpenRoot(alone)
 	c.NoError(err)

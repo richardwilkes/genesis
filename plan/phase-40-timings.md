@@ -79,7 +79,7 @@ genesis -timing all|generation|cache|drawing[,...] [-seed text | file.genesis] [
 ## Tasks
 
 - [x] The form of it, agreed with Rich.
-- [ ] Generation: the stages of each level, the regions one at a time and the pass over all of them.
+- [x] Generation: the stages of each level, the regions one at a time and the pass over all of them.
 - [ ] The cache and the sizes.
 - [ ] Drawing: the ladder of views.
 - [ ] The figures below measured again with it, and what differs accounted for.

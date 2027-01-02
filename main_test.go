@@ -41,8 +41,9 @@ func TestExclusiveModeMsg(t *testing.T) {
 }
 
 // TestRunModeFactories verifies that each registered runmode.Factory registers a flag named after the Mode it returns,
-// along with the Mode's hidden flags, and that the Mode reports being requested only after that flag is parsed. Each
-// factory gets its own flag set, leaving flag.CommandLine undisturbed.
+// along with the Mode's hidden flags, that the Mode reports being requested only after that flag is parsed, and that
+// the factories can all register their flags on one flag set. Each factory gets its own flag set for the rest, and
+// flag.CommandLine is left undisturbed.
 func TestRunModeFactories(t *testing.T) {
 	c := check.New(t)
 	c.NotEqual(0, len(runmode.Factories))
@@ -67,6 +68,12 @@ func TestRunModeFactories(t *testing.T) {
 		c.False(m.Requested(), m.Name)
 		c.NoError(flagSet.Parse([]string{"-" + m.Name + "=" + requestValueFor(f)}), m.Name)
 		c.True(m.Requested(), m.Name)
+	}
+
+	// main gives them all the one flag set, which panics if two of them register a flag of the same name.
+	shared := flag.NewFlagSet("genesis", flag.ContinueOnError)
+	for _, factory := range runmode.Factories {
+		factory(shared)
 	}
 }
 

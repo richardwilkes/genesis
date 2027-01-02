@@ -126,9 +126,6 @@ func ShowsTriangle(s *Scene, m *gen.Map) func(tri int32) bool {
 // Hillshade returns how brightly each cell of a map is lit.
 var Hillshade = hillshade
 
-// PlainMessage returns the text that a failure of the render run mode is reported with.
-var PlainMessage = plainMessage
-
 // StageTimes returns how long each stage took, given the progress reported at the end of each second.
 func StageTimes(reports [][2]string) map[string]time.Duration {
 	var now time.Time

@@ -225,7 +225,7 @@ func TestAtlasOverview(t *testing.T) {
 	c.True(a.ReadyOverview(path) == first)
 	c.True(overview(a) == first, "the atlas cut another overview")
 	c.Equal(0, len(ran), "%v ran for an overview that the atlas has", ran)
-	cache.wait()
+	cache.Wait()
 
 	// An atlas whose cache has the overview and no map generates nothing of the region.
 	alone := t.TempDir()

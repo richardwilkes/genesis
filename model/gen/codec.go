@@ -41,6 +41,9 @@ var (
 type mapWriter struct {
 	out io.Writer
 	err error
+	// exact has a value written a field at a time wherever the bytes that hold it in memory include some that are no
+	// part of it, so that what is written is the same for any two maps that hold the same.
+	exact bool
 }
 
 func (w *mapWriter) write(p []byte) {
@@ -150,7 +153,7 @@ func (w *mapWriter) value(v reflect.Value) {
 		switch elem := v.Type().Elem(); {
 		case v.IsNil():
 			w.number(0)
-		case refers(elem):
+		case refers(elem) || w.exact && padded(elem):
 			w.number(uint64(v.Len()) + 1)
 			for i := range v.Len() {
 				w.value(v.Index(i))
@@ -189,6 +192,26 @@ func (w *mapWriter) value(v reflect.Value) {
 		}
 	default:
 		w.err = errors.New("a map cannot be kept that holds a " + v.Type().String())
+	}
+}
+
+// padded returns whether the bytes that hold a value of the type in memory include some that are no part of it, which
+// is so of a struct whose fields do not fill it.
+func padded(t reflect.Type) bool {
+	switch t.Kind() {
+	case reflect.Array:
+		return padded(t.Elem())
+	case reflect.Struct:
+		var end uintptr
+		for field := range t.Fields() {
+			if field.Offset != end || padded(field.Type) {
+				return true
+			}
+			end += field.Type.Size()
+		}
+		return end != t.Size()
+	default:
+		return false
 	}
 }
 

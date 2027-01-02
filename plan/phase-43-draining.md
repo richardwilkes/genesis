@@ -226,7 +226,7 @@ With 16 at once the pass takes 22.5 s and 19.94 GB.
 - A search that heads for its end. Where two ways cost the same it may take the other, which is another map.
 - The land that each of a continent's cells drains, kept for all of its regions: 2.5 s of the 35 s, for 8 bytes a
   cell of the continent's map, 10 MB for a continent of "demo". It cannot be worked out for a part of the continent,
-  since the sums go by the order of all of its cells. It is a trade, and Rich's to make.
+  since the sums go by the order of all of its cells. It is a trade, which Rich chose on 2027-01-01 to leave.
 - The lineage kept from one stage of a map to the next: see [phase 45](phase-45-stages.md).
 - The branch in the noise on whether a corner is within reach of the point. Without it a corner out of reach would
   add a zero that may be negative.

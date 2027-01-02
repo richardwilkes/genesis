@@ -1,6 +1,6 @@
 # Phase 46: fewer bytes to a cell, in memory and on disk
 
-Status: in progress
+Status: done
 
 Goal: the map of a region takes less memory and less room in the cache than 216 bytes a cell, with its seasonal
 layers kept.
@@ -57,7 +57,7 @@ Asked for by Rich on 2027-01-02, when the phase began:
 - [x] What was chosen, done: the mesh left out of every map's file and made again when it is read.
 - [x] What was chosen, done: the seasons of a region's map left in a file, for the atlas to give when asked.
 - [x] The estimate of what a map takes, which the limit on memory goes by, brought up to date.
-- [ ] `plan/design.md`: "Pipeline and atlas", and "Sphere mesh and refinement" if the mesh changes.
+- [x] `plan/design.md`: "Pipeline and atlas", and "Sphere mesh and refinement" if the mesh changes.
 
 ## Done when
 
@@ -252,7 +252,9 @@ with the record 112 bytes of every layer of a cell, in nanoseconds a cell:
 | A record to a cell                        | Nothing                                | Time, if few layers are read   |
 
 The first is a clear win. The next five are what [phase 40](phase-40-timings.md) has put to Rich: each trades one
-thing for another, or makes other maps. The rest save less than a tenth, or lose.
+thing for another, or makes other maps. Of the rest, the mesh's IDs, edges and areas are 24 of a region's 203.5
+bytes, which is over a tenth, and were wrongly counted here with those that are under it: they were put to Rich
+when the phase was closed. The others save less than a tenth, or lose.
 
 ## What Rich chose
 
@@ -268,6 +270,12 @@ On 2027-01-02, through the dialog, with the figures above:
   offered.
 - The layers stay in 64 bits, so no map changes. It can be taken up later.
 - One commit to a task, on main.
+
+When the phase was closed, through the dialog again:
+
+- The mesh's IDs, edges and areas let go by a region that is finished go to the [backlog](backlog.md), with the
+  figures under "What was looked at and left". It would change what a mesh is for every stage, so it is better
+  agreed as work of its own.
 
 ## What was done
 
@@ -365,6 +373,37 @@ with the seasons that the atlas gives for it, and all 194 maps are the same to t
   counts for has not either. A continent that is on its way counts for half as much again, as before.
 - A coarse map is still taken to need 160 bytes a cell. It takes 127.8, which this phase did not change.
 
+### The pictures
+
+`./genesis -timing drawing -seed demo` by the build from before the phase and by this one: all 13 pictures are the
+same to the last bit, and so are those of the land alone. Each view is first drawn and drawn again in what it took,
+to within the spread: the view of ten regions first in 255 ms where it was 263 ms, and that of 57 maps of level 11
+in 520 ms where it was 531 ms.
+
+## What was looked at and left
+
+- The files compressed, which Rich asked after. It loses time whether or not the system holds the file, and most
+  of what it saved was the mesh's tables, which are no longer in a file: some 7 of the 105 bytes a cell are left
+  to it.
+- A record to a cell in place of a slice to a layer, which Rich asked after. A map has had a slice to each layer
+  from the first, and that is the sooner read by all but a pass over every layer of every cell.
+- A file mapped and not read. The seasons are most of what a map that is only drawn never reads, and left in a
+  file they give that memory with the map's file still checked, and with none of what mapping costs: a page a
+  sixth as fast from the disk, memory that Go keeps no track of, and on Windows files that cannot be deleted.
+- The layers in 32 bits, all of them or the seasons alone. Rich kept 64 bits, so that no map changes. With the
+  seasons out of a region's map it would now be 16 bytes a cell of a region in memory and 48 on disk, and 48 of
+  a continent's in both. It is in the [backlog](backlog.md).
+- The mesh's IDs, edges and areas let go by a region that is finished, 24 of its 139.5 bytes a cell: the region
+  of the mean size would take 162 MB and not 195 MB. Every tier reads them, so a region whose pins or names are
+  changed would make its mesh again first, 9 ms by the clock and 80 ms of work, and a mesh would be whole only
+  at times. Rich put it in the [backlog](backlog.md).
+- The way down as a byte, 3 bytes a cell, and the neighbors in three bytes each, 6. Each is under a tenth, and has
+  every reading of it do more.
+- The year's precipitation left out of a file, 8 bytes a cell. A map's file would then want the seasons read with
+  it, which are in a file of their own so that they need not be.
+- The mesh's positions and areas in 32 bits, 16 bytes a cell. Every map would be another, and 747 lines name a
+  position.
+
 ## Notes and deviations
 
 - Rich added two things to explore when he began the phase: compression, and a slice to each field. Both are under
@@ -401,3 +440,5 @@ with the seasons that the atlas gives for it, and all 194 maps are the same to t
 - The mark that starts a map's file went to 4, and a file of seasons starts with a mark of its own.
 - `TestMapsAreGeneratedSeveralAtOnce` holds what a region on its way counts for. With a region counted as a
   continent is, the test fails.
+- The mesh's IDs, edges and areas were counted in "What could be done about each" with what saves under a tenth,
+  which they do not. That was found when the phase was closed, and Rich was asked then.

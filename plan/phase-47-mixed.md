@@ -32,7 +32,7 @@ rules that it goes by, and [phase 31](phase-31-flat.md), which made the flat map
 ## Tasks
 
 - [x] The steps counted, for the rivers and the roads of the two views.
-- [ ] What could be done, and what it would save.
+- [x] What could be done, and what it would save.
 - [ ] What is a clear win, done, with the pictures of the ladder compared before and after.
 - [ ] `plan/design.md`: "Rendering".
 
@@ -75,6 +75,25 @@ with the position, which is what a step takes.
 - Every view from 16 km to a point to 10 km is as slow, and not the two of the ladder alone: with a ladder across
   the handover in place of the other, the picture takes 192 to 206 ms all the way, against 116 ms at 17 km, where
   the map is still the equirectangular, and 134 ms at 9.5 km, where it is Lambert's.
+
+## What could be done
+
+| What could be done                                          | What it saves                                               |
+| ----------------------------------------------------------- | ----------------------------------------------------------- |
+| A chart of where the points of a grid fall, and no steps    | Rivers 127 to 38 ms and 83 to 32 ms, a picture 196 to 116   |
+| One step from the point before, and no second to end on     | Rivers 127 to 84 ms and 83 to 42 ms, a picture 196 to 152   |
+| A nearer first guess for a point that is looked for afresh  | Little: one point in eleven, and one in thirty of those     |
+| The point before taken on every line                        | Nothing: it is already, on all but the first of a stretch   |
+| Lines out of the view passed over before a point is sought  | At most one point in twelve, which with the chart is 3 ms   |
+| A chart of 128 cells each way, good to 0.001 pixel          | Fewer pixels that differ, for 22 ms more to a new view      |
+
+- Of the rivers' points that are looked for afresh at 12 km, 2,548 of 84,651 are shown: the rest fall outside the
+  part of the plane that is used, and it is giving up on them that takes the placings.
+- One step was timed with the search told to stop at two pixels. Nothing then says how near a point is but how far
+  apart the points of a line are, so it was not taken further.
+- Nothing that finds a point sooner leaves the two pictures the same to the last bit. Where a point is found to
+  fall by steps depends, in its last bits, on where the steps start, which is the point before. So passing over a
+  line moves the next one too.
 
 ## Notes and deviations
 

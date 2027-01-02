@@ -10,19 +10,13 @@
 package timing
 
 import (
-	"bufio"
 	"cmp"
-	"errors"
-	"io"
-	"os"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"time"
 
 	"github.com/richardwilkes/genesis/model/gen"
 	"github.com/richardwilkes/genesis/model/spec"
-	"github.com/richardwilkes/genesis/model/sphere"
 	"github.com/richardwilkes/toolbox/v3/errs"
 	"github.com/richardwilkes/toolbox/v3/i18n"
 )
@@ -86,11 +80,10 @@ func (c *stageClock) note(path spec.Path, stage string, _ float64) {
 	c.stage, c.started, c.cpu = stage, now, cpu
 }
 
-// meshTime is what the mesh of a region's map takes by itself.
+// meshTime is what the mesh of a region's map takes to make again, by the clock and by the processor.
 type meshTime struct {
-	read    time.Duration
 	refined time.Duration
-	bytes   int64
+	work    time.Duration
 	cells   int
 }
 
@@ -255,41 +248,15 @@ func (t *timing) generate(which parts) (*pass, error) {
 	return p, nil
 }
 
-// mesh measures the mesh of a region's map by itself: what it takes in a file as a cache keeps it, how long that
-// takes to read, and how long the mesh takes to make again from the continent's.
-func (t *timing) mesh(m *gen.Map) (one meshTime, err error) {
-	one.cells = len(m.Mesh.Pos)
-	name := filepath.Join(t.dir, "mesh")
-	defer func() { err = errors.Join(err, os.Remove(name)) }()
-	f, err := os.Create(name)
-	if err != nil {
-		return one, errs.Wrap(err)
-	}
-	buffered := bufio.NewWriter(f)
-	err = m.Mesh.Save(buffered)
-	if err == nil {
-		err = buffered.Flush()
-	}
-	if err == nil {
-		one.bytes, err = f.Seek(0, io.SeekCurrent)
-	}
-	if err = errors.Join(err, f.Close()); err != nil {
-		return one, errs.Wrap(err)
-	}
-	start := time.Now()
-	if f, err = os.Open(name); err != nil {
-		return one, errs.Wrap(err)
-	}
-	_, err = sphere.LoadMesh(bufio.NewReader(f), one.bytes)
-	if err = errors.Join(err, f.Close()); err != nil {
-		return one, errs.Wrap(err)
-	}
-	one.read = time.Since(start)
-	start = time.Now()
+// mesh measures how long the mesh of a region's map takes to make again from the continent's, which is what reading
+// the map from a cache does.
+func (t *timing) mesh(m *gen.Map) (meshTime, error) {
+	one := meshTime{cells: len(m.Mesh.Pos)}
+	start, cpu := time.Now(), processorTime()
 	if m.Refined() == nil {
 		return one, errs.New(i18n.Text("unable to make the mesh of %q again", string(m.Path)))
 	}
-	one.refined = time.Since(start)
+	one.refined, one.work = time.Since(start), processorTime()-cpu
 	return one, nil
 }
 

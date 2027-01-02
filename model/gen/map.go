@@ -15,6 +15,7 @@ import (
 
 	"github.com/richardwilkes/genesis/model/enums/biome"
 	"github.com/richardwilkes/genesis/model/enums/boundary"
+	"github.com/richardwilkes/genesis/model/enums/level"
 	"github.com/richardwilkes/genesis/model/seed"
 	"github.com/richardwilkes/genesis/model/spec"
 	"github.com/richardwilkes/genesis/model/sphere"
@@ -132,6 +133,40 @@ func (m *Map) next(parent *Map) *Map {
 	next.Roads = slices.Clone(m.Roads)
 	next.Dropped = slices.Clone(m.Dropped)
 	return &next
+}
+
+// remade returns the mesh of the map of the node at path as its stages make it, given the map of the node that holds
+// it, which is nil for the world, and the world's parameters. It returns nil if that map has no such node.
+func remade(parent *Map, path spec.Path, params *spec.Params) *sphere.Mesh {
+	switch {
+	case parent == nil:
+		return sphere.NewIcosphere(params.WorldMeshLevel)
+	case path.Level() == level.Continent:
+		return parent.patch(path, params.ContinentMeshLevel)
+	default:
+		return parent.patch(path, params.RegionMeshLevel)
+	}
+}
+
+// patch returns the mesh that the map of the node at path has at a mesh level: the cells of this map that are the
+// node's own and a halo of the cells around them, subdivided that far. It returns nil if the map has no such node.
+func (m *Map) patch(path spec.Path, meshLevel int) *sphere.Mesh {
+	var cells []int32
+	switch path.Level() {
+	case level.Continent:
+		if i := slices.IndexFunc(m.Continents, func(one Continent) bool { return one.ID == path.ID() }); i >= 0 {
+			cells = m.Continents[i].Cells
+		}
+	case level.Region:
+		if i := slices.IndexFunc(m.Regions, func(one Region) bool { return one.ID == path.ID() }); i >= 0 {
+			cells = m.Regions[i].Cells
+		}
+	default:
+	}
+	if cells == nil {
+		return nil
+	}
+	return m.Mesh.Refine(cells, patchHalo, meshLevel-m.Mesh.Level)
 }
 
 // The seasons climate is worked out for, named for what the northern hemisphere has. The southern hemisphere has the

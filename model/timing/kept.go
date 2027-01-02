@@ -218,34 +218,28 @@ func (t *timing) kept(p *pass) error {
 	}
 
 	if len(p.meshes) != 0 {
-		var read, refined spread
-		var bytes int64
-		var cells int
+		var refined, work spread
 		largest := &p.meshes[0]
 		for i := range p.meshes {
 			one := &p.meshes[i]
-			read = append(read, one.read)
 			refined = append(refined, one.refined)
-			bytes += one.bytes
-			cells += one.cells
+			work = append(work, one.work)
 			if one.cells > largest.cells {
 				largest = one
 			}
 		}
-		each := float64(bytes) / float64(cells)
-		r.figure(partCache, "region's mesh", "disk a cell", each, unitCellBytes)
-		r.time(partCache, "region's mesh", "read: mean", read.mean())
-		r.time(partCache, "region's mesh", "read: largest", largest.read)
 		r.time(partCache, "region's mesh", "refined again: mean", refined.mean())
 		r.time(partCache, "region's mesh", "refined again: largest", largest.refined)
+		r.time(partCache, "region's mesh", "refined again: work, mean", work.mean())
+		r.time(partCache, "region's mesh", "refined again: work, largest", largest.work)
 		r.line("")
 		r.line(i18n.Text("The mesh of a region, over %d regions, the largest of %s cells", len(p.meshes),
 			cellCount(float64(largest.cells))))
 		r.line("")
 		shown = table{}
-		shown.add(i18n.Text("How the mesh is had"), i18n.Text("Bytes a cell on disk"), i18n.Text("Mean"), i18n.Text("Largest"))
-		shown.add(i18n.Text("Read as it is kept"), formatted(each, unitCellBytes), seconds(read.mean()), seconds(largest.read))
-		shown.add(i18n.Text("Refined again from the continent's"), "0", seconds(refined.mean()), seconds(largest.refined))
+		shown.add(i18n.Text("Made again from the continent's"), i18n.Text("Mean"), i18n.Text("Largest"))
+		shown.add(i18n.Text("By the clock"), seconds(refined.mean()), seconds(largest.refined))
+		shown.add(i18n.Text("Of work"), seconds(work.mean()), seconds(largest.work))
 		shown.write(r.out)
 	}
 	r.line("")

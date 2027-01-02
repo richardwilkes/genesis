@@ -376,12 +376,10 @@ func TestPartSum(t *testing.T) {
 			if len(sizes) != 0 {
 				take = min(take, sizes[at%len(sizes)])
 			}
-			n, err := sum.Write(data[:take])
-			c.NoError(err)
-			c.Equal(take, n)
+			sum.add(data[:take])
 			data = data[take:]
 		}
-		return sum.Sum32()
+		return sum.sum()
 	}
 	for _, length := range []int{0, 1, sumPart - 1, sumPart, sumPart + 1, 2 * sumPart, len(data)} {
 		whole := sumOf(data[:length])

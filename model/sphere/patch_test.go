@@ -141,7 +141,7 @@ func TestSubdivisionIsPinned(t *testing.T) {
 	} {
 		digest := func() string {
 			hash := sha256.New()
-			c.NoError(one.mesh().Save(hash))
+			c.NoError(one.mesh().WriteAll(hash))
 			return hex.EncodeToString(hash.Sum(nil)[:8])
 		}
 		got := digest()

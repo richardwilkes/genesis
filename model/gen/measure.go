@@ -85,26 +85,10 @@ func (o *Overview) Size() int64 {
 // it, or as Atlas.Coarse does for a coarse map. It returns nil for the map of a world, and for one whose parent's map
 // no longer has its node.
 func (m *Map) Refined() *sphere.Mesh {
-	parent := m.Parent
-	if parent == nil {
+	if m.Parent == nil {
 		return nil
 	}
-	var cells []int32
-	switch m.Path.Level() {
-	case level.Continent:
-		if i := slices.IndexFunc(parent.Continents, func(one Continent) bool { return one.ID == m.Path.ID() }); i >= 0 {
-			cells = parent.Continents[i].Cells
-		}
-	case level.Region:
-		if i := slices.IndexFunc(parent.Regions, func(one Region) bool { return one.ID == m.Path.ID() }); i >= 0 {
-			cells = parent.Regions[i].Cells
-		}
-	default:
-	}
-	if cells == nil {
-		return nil
-	}
-	return parent.Mesh.Refine(cells, patchHalo, m.Mesh.Level-parent.Mesh.Level)
+	return m.Parent.patch(m.Path, m.Mesh.Level)
 }
 
 // Kept is what it took to have a cache keep something.

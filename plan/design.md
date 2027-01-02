@@ -218,15 +218,17 @@ an `id` of `p` and a number, a `lat` and `lon`, and optionally a `name`, a `type
   its stages and what it is told to begin with, and an identity, which stands for the key and all that its stages were
   told. The file of a tier is named for its identity, in a folder named for its key and for a hash of the program's
   file, so only the build that wrote a map reads it. A file is taken if the spec gives the answers it records. It holds
-  a layer as the bytes that hold it in memory, and only says so where a tier shares a layer with the one before. It ends
-  with a checksum: the CRC of the CRCs of its megabytes, which the cores share out, where a CRC of all its bytes is one
-  core's work and was most of what a file took to read. A file's name goes on to mark the program that wrote it and to
-  say whether it is spare, which the map of a region is: it takes much room for what it saves. Once the files take more
-  than the cache's limit, those that another program wrote are deleted first, then the program's spare ones, then the
-  rest, and of each kind those that were used the longest ago. So the maps of the world and of its continents, and what
-  was cut from the maps of its regions, outlast the maps of the regions themselves. A region's map that is generated
-  only to be cut from, for an overview or a coarse map, is not kept at all: the cache is given what was cut, and the map
-  once `Atlas.Node` is asked for it.
+  a layer as the bytes that hold it in memory, and only says so where a tier shares a layer with the one before. Of a
+  mesh it holds nothing: the mesh of a map is made again from the parent's map while the layers are read, which takes no
+  longer than reading it would, though four times the work, and it was half of a file. A file ends with a checksum: the
+  CRC of the CRCs of its megabytes, which the cores work out between them while the file is read or written further,
+  where a CRC of all its bytes is one core's work and was most of what a file took to read. A file's name goes on to
+  mark the program that wrote it and to say whether it is spare, which the map of a region is: it takes much room for
+  what it saves. Once the files take more than the cache's limit, those that another program wrote are deleted first,
+  then the program's spare ones, then the rest, and of each kind those that were used the longest ago. So the maps of
+  the world and of its continents, and what was cut from the maps of its regions, outlast the maps of the regions
+  themselves. A region's map that is generated only to be cut from, for an overview or a coarse map, is not kept at all:
+  the cache is given what was cut, and the map once `Atlas.Node` is asked for it.
 - `Atlas.Overview(ctx, path)` gives the overview of a region: what the region's finished map has otherwise than its
   continent's map does of what a view from far out shows. That is where the continent's cities stand, the way that each
   of the continent's rivers and highways takes from one of the continent's cells to the next, less the points that the
@@ -520,10 +522,10 @@ genesis -timing all|generation|cache|drawing|pass[,...] [-seed text | file.genes
   keeps busy. From the map of each region the overview and the coarse maps are then cut and written as the app's
   pass over a world leaves them, and the map is let go. `-regions` takes that many regions, spread evenly over all
   that the world has.
-- Cache: the maps of the world, of the continents and of ten of the regions are written too, and a second atlas,
-  which has the cache, reads all of it back as the app does. The report has what each kind takes in memory and on
-  disk, by the cell, and to write and to read, then what each field of a region's map takes, and what the mesh of a
-  region takes to read by itself and to refine again from the continent's.
+- Cache: the maps of the world, of the continents and of ten of the regions are written too, and a second atlas, which
+  has the cache, reads all of it back as the app does. The report has what each kind takes in memory and on disk, by the
+  cell, and to write and to read, then what each field of a region's map takes, and what the mesh of a region takes to
+  make again from the continent's, which reading its map does, by the clock and in work.
 - Drawing: the world as a flat map and as a globe, the largest continent, and ten views about that continent's
   largest city, from 12 km to a point down to 0.3, each a picture of 2,200 by 1,400 pixels at two to a point in the
   Biome style. The scene of each is what the app's is once all that the view calls for has arrived: the maps that
@@ -712,19 +714,19 @@ Each test pins a stated guarantee:
   an atlas revised for an edit runs only the stages the edit bears on and has the maps that a new atlas generates; a
   stage that is running when an atlas is revised goes on if the edit does not bear on it; going back to the spec before
   the last change generates nothing; an atlas counts once the memory that a node's maps share; maps taken from a cache
-  are those that are generated, and only what a change to the spec bears on is generated again; the overview of a region
-  has its cities where the region's map has them, a way for each step of a river or of a highway of the continent's that
-  leaves one of the region's cells, by way of the cells that the region's map has the line in, and what covers each cell
-  that the region's map has another biome for; an overview read from the cache is the one that was cut, and a revised
-  atlas keeps one that the change does not bear on; a coarse map has at each of its cells what the region's map has
-  there, on the mesh of its level, one read from the cache is the one that was cut, cutting an overview leaves the
-  coarse maps in the cache, and a revised atlas keeps a coarse map that the change does not bear on; a cache is not
-  given the map of a region that is generated only to be cut from, is given one that is asked for meanwhile, and
-  deletes what another program kept and then the maps of regions before the rest; what `Keep` and `KeepCuts` write
-  is read in place of being generated; the parts of a map take all of its memory; cells of the same value are taken
-  in the order of their indexes when they are sorted by their values, a zero of either sign among them; a layer that
-  only the cells carried over have anything of is smoothed at those cells as it is when the whole of the parent's map
-  is.
+  are those that are generated, mesh and all, and only what a change to the spec bears on is generated again; the
+  checksum of a file goes by its bytes however they are handed over; the overview of a region has its cities where the
+  region's map has them, a way for each step of a river or of a highway of the continent's that leaves one of the
+  region's cells, by way of the cells that the region's map has the line in, and what covers each cell that the region's
+  map has another biome for; an overview read from the cache is the one that was cut, and a revised atlas keeps one that
+  the change does not bear on; a coarse map has at each of its cells what the region's map has there, on the mesh of its
+  level, one read from the cache is the one that was cut, cutting an overview leaves the coarse maps in the cache, and a
+  revised atlas keeps a coarse map that the change does not bear on; a cache is not given the map of a region that is
+  generated only to be cut from, is given one that is asked for meanwhile, and deletes what another program kept and
+  then the maps of regions before the rest; what `Keep` and `KeepCuts` write is read in place of being generated; the
+  parts of a map take all of its memory; cells of the same value are taken in the order of their indexes when they are
+  sorted by their values, a zero of either sign among them; a layer that only the cells carried over have anything of is
+  smoothed at those cells as it is when the whole of the parent's map is.
 - `timing`: the report of a small world has a row for each stage of each level, for each kind of thing that the cache
   keeps and for each view; a second run has the maps and the pictures of the first; a map whose digest is another is
   named.

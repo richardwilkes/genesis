@@ -27,7 +27,9 @@ import (
 // A map is kept in a file as what its stages were told of the spec, then its fields in order, less the map of the node
 // that holds it. A slice of values that refer to nothing is kept as the bytes that hold it in memory, which is what
 // makes a map of hundreds of megabytes quick to write and to read, and is why a file is only of use to the program
-// that wrote it. Where a map shares a layer or a mesh with the map of the tier before it, the file only says so.
+// that wrote it. Where a map shares a layer or a mesh with the map of the tier before it, the file only says so. Of
+// a mesh of the map's own it says no more than that there is one, which is made again from the parent's map when the
+// file is read: that takes no longer than reading it would, and the mesh would be half of the file.
 
 var (
 	mapType      = reflect.TypeFor[*Map]()
@@ -41,13 +43,20 @@ var (
 type mapWriter struct {
 	out io.Writer
 	err error
-	// exact has a value written a field at a time wherever the bytes that hold it in memory include some that are no
-	// part of it, so that what is written is the same for any two maps that hold the same.
+	// sum takes in all that is written, if it is not nil.
+	sum *partSum
+	// exact has all that a map holds written, and nothing else, so that what is written is the same for any two maps
+	// that hold the same and for no others: its mesh, which a file leaves out, and a value a field at a time wherever
+	// the bytes that hold it in memory include some that are no part of it.
 	exact bool
 }
 
+// write writes bytes that stay as they are until the checksum has been taken.
 func (w *mapWriter) write(p []byte) {
 	if w.err == nil {
+		if w.sum != nil {
+			w.sum.add(p)
+		}
 		_, w.err = w.out.Write(p)
 	}
 }
@@ -178,8 +187,8 @@ func (w *mapWriter) value(v reflect.Value) {
 			w.number(0)
 		case v.Type() == meshType:
 			w.number(1)
-			if mesh, ok := reflect.TypeAssert[*sphere.Mesh](v); ok && w.err == nil {
-				w.err = mesh.Save(w.out)
+			if mesh, ok := reflect.TypeAssert[*sphere.Mesh](v); ok && w.exact && w.err == nil {
+				w.err = mesh.WriteAll(w.out)
 			}
 		case v.Type() == languageType:
 			// A language is the one that its seed gives.
@@ -217,24 +226,27 @@ func padded(t reflect.Type) bool {
 
 // mapReader reads a map from in until an error, which it keeps. It does not read past the bytes that are left.
 type mapReader struct {
-	in   io.Reader
-	err  error
+	in  io.Reader
+	err error
+	// sum takes in all that is read.
+	sum *partSum
+	// m is the map whose fields are being read, and mesh gives the mesh that is being made again for it, if it has
+	// one of its own.
+	m    *Map
+	mesh chan *sphere.Mesh
 	left int64
 }
 
-// Read implements io.Reader.
-func (r *mapReader) Read(p []byte) (int, error) {
-	n, err := r.in.Read(p)
-	r.left -= int64(n)
-	return n, err
-}
-
+// read fills p, which is to stay as it is read until the checksum has been taken.
 func (r *mapReader) read(p []byte) {
 	if r.err == nil && !r.has(uint64(len(p)), 1) {
 		r.err = errDamaged
 	}
 	if r.err == nil {
-		_, r.err = io.ReadFull(r, p)
+		var n int
+		n, r.err = io.ReadFull(r.in, p)
+		r.left -= int64(n)
+		r.sum.add(p[:n])
 	}
 }
 
@@ -283,9 +295,11 @@ func (r *mapReader) told() []told {
 	return list
 }
 
-// fields reads the fields of a map into m, given the map of the tier before it, which is nil if there is none. It
-// gives up once ctx is done.
+// fields reads the fields of a map into m, given the map of the tier before it, which is nil if there is none. A mesh
+// of the map's own is made again from the map of the node that holds it, which m must already have, while the fields
+// that follow it are read. It gives up once ctx is done.
 func (r *mapReader) fields(ctx context.Context, m, base *Map) {
+	r.m = m
 	v := reflect.ValueOf(m).Elem()
 	var from reflect.Value
 	if base != nil {
@@ -301,6 +315,12 @@ func (r *mapReader) fields(ctx context.Context, m, base *Map) {
 				was = from.Field(i)
 			}
 			r.shared(field, was)
+		}
+	}
+	if r.mesh != nil {
+		// A mesh of other cells than the layers are of is not the one that the map was kept with.
+		if m.Mesh = <-r.mesh; r.err == nil && (m.Mesh == nil || len(m.Elevation) != len(m.Mesh.Pos)) {
+			r.err = errDamaged
 		}
 	}
 }
@@ -405,11 +425,11 @@ func (r *mapReader) value(v reflect.Value) {
 		switch {
 		case r.number() == 0 || r.err != nil:
 			v.SetZero()
-		case v.Type() == meshType:
-			var mesh *sphere.Mesh
-			if mesh, r.err = sphere.LoadMesh(r, r.left); r.err == nil {
-				v.Set(reflect.ValueOf(mesh))
-			}
+		case v.Type() == meshType && r.m != nil && r.mesh == nil:
+			// The fields that a mesh is made from come before it.
+			parent, path, params := r.m.Parent, r.m.Path, r.m.Params
+			r.mesh = make(chan *sphere.Mesh, 1)
+			go func() { r.mesh <- remade(parent, path, &params) }()
 		case v.Type() == languageType:
 			v.Set(reflect.ValueOf(naming.New(seed.Seed(r.number()))))
 		default:

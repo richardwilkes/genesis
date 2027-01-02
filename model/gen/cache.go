@@ -37,7 +37,7 @@ import (
 const (
 	// cacheMagic starts each file of a cache that holds a map, overviewMagic each that holds an overview and
 	// coarseMagic each that holds the land of a coarse map. They change whenever the form of the files does.
-	cacheMagic    = "genesis map 2\n"
+	cacheMagic    = "genesis map 3\n"
 	overviewMagic = "genesis overview 2\n"
 	coarseMagic   = "genesis coarse 2\n"
 	// cacheTemp starts the name of a file that is still being written.
@@ -266,7 +266,7 @@ func readKept(ctx context.Context, s *spec.Spec, key, file, magic string, fields
 	var sum partSum
 	buffered := bufio.NewReader(f)
 	var trailer [4]byte
-	r := mapReader{in: io.TeeReader(buffered, &sum), left: info.Size() - int64(len(trailer))}
+	r := mapReader{in: buffered, sum: &sum, left: info.Size() - int64(len(trailer))}
 	start := make([]byte, len(magic))
 	r.read(start)
 	if r.err == nil && string(start) != magic {
@@ -290,7 +290,7 @@ func readKept(ctx context.Context, s *spec.Spec, key, file, magic string, fields
 	if r.err == nil {
 		_, r.err = io.ReadFull(buffered, trailer[:])
 	}
-	if r.err == nil && binary.LittleEndian.Uint32(trailer[:]) != sum.Sum32() {
+	if r.err == nil && binary.LittleEndian.Uint32(trailer[:]) != sum.sum() {
 		r.err = errDamaged
 	}
 	switch {
@@ -347,13 +347,13 @@ func writeKept(folder, file, magic string, list []told, fields func(w *mapWriter
 	}
 	var sum partSum
 	buffered := bufio.NewWriter(f)
-	w := mapWriter{out: io.MultiWriter(buffered, &sum)}
+	w := mapWriter{out: buffered, sum: &sum}
 	w.write([]byte(magic))
 	w.told(list)
 	fields(&w)
 	err = w.err
 	if err == nil {
-		_, err = buffered.Write(binary.LittleEndian.AppendUint32(nil, sum.Sum32()))
+		_, err = buffered.Write(binary.LittleEndian.AppendUint32(nil, sum.sum()))
 	}
 	if err == nil {
 		err = buffered.Flush()

@@ -54,7 +54,7 @@ Asked for by Rich on 2027-01-02, when the phase began:
       draw.
 - [x] The choices that trade one thing for another put to Rich with those figures.
 - [x] What is a clear win, done: the checksum of a file worked out in parts, among the cores.
-- [ ] What was chosen, done: the mesh left out of every map's file and made again when it is read.
+- [x] What was chosen, done: the mesh left out of every map's file and made again when it is read.
 - [ ] What was chosen, done: the seasons of a region's map left in a file, for the atlas to give when asked.
 - [ ] The estimate of what a map takes, which the limit on memory goes by, brought up to date.
 - [ ] `plan/design.md`: "Pipeline and atlas", and "Sphere mesh and refinement" if the mesh changes.
@@ -287,6 +287,36 @@ the last bit:
 A coarse map and an overview take what they took, to within the spread. A write waits for the parts of each layer
 before it goes on to the next, which is 4 ms of the 25 that a region takes to read.
 
+### The mesh left out of the files
+
+The file of a map says that the map has a mesh of its own and no more. Reading it makes the mesh again from the
+parent's map, as the stage that refines it does, on a goroutine of its own while the layers are read, so the two
+take the longer of them and not their sum. A mesh with other cells than the layers are of has the file taken for
+damaged. With the mesh gone, nothing but the map's own reader and writer touch a file, so the parts of a checksum
+are now summed while the file is read or written further, and are only waited for at its end: a region is read in
+14 ms, where it is 17 ms if each layer waits for its parts.
+
+With the same command, against the figures that the phase began with, all 194 maps the same to the last bit:
+
+| Kept            | A cell on disk, was | Is    | To write, was | Is     | Most, was | Is     |
+| --------------- | ------------------- | ----- | ------------- | ------ | --------- | ------ |
+| World's map     | 327.1               | 229.1 | 10 ms         | 5.6 ms | 10 ms     | 5.6 ms |
+| Continent's map | 215.3               | 117.4 | 48 ms         | 18 ms  | 77 ms     | 28 ms  |
+| Region's map    | 203.4               | 105.4 | 61 ms         | 19 ms  | 151 ms    | 40 ms  |
+
+| Kept            | To read, was | Is     | Most, was | Is     |
+| --------------- | ------------ | ------ | --------- | ------ |
+| World's map     | 7.8 ms       | 5.5 ms | 7.8 ms    | 5.5 ms |
+| Continent's map | 39 ms        | 15 ms  | 62 ms     | 25 ms  |
+| Region's map    | 42 ms        | 14 ms  | 94 ms     | 32 ms  |
+
+- The 189 regions of "demo" would take 25.5 GB in the cache, where they took 49.2 GB.
+- The mesh of a region is made again in 8.8 ms by the clock and 80 ms of work on average, and that of the largest
+  in 23 ms and 215 ms, which the command now reports in place of what the mesh took to read.
+- Ten regions read through an atlas several at once, by the clock: 122 ms one at a time, 95 ms with two, 89 ms
+  with four and 88 ms with eight. Read as they were, with nothing of the atlas's timed, they took 404, 231, 147
+  and 105 ms.
+
 ## Notes and deviations
 
 - Rich added two things to explore when he began the phase: compression, and a slice to each field. Both are under
@@ -294,4 +324,11 @@ before it goes on to the next, which is 4 ms of the 25 that a region takes to re
 - The checksum was not among what the phase set out to explore. It was found in telling what a file costs to read.
 - `TestPartSum` pins that the checksum goes by the bytes alone. With a part cut from where a call's bytes start,
   and with every part of a call given the sum of its first, the test fails.
-- The marks that start a file of the cache went from 1 to 2, for the checksum.
+- The marks that start a file of the cache went from 1 to 2, for the checksum, and that of a map's file to 3, for
+  the mesh.
+- `sphere.LoadMesh` and its test are gone, since nothing reads a mesh. `Mesh.Save` is `Mesh.WriteAll`, which the
+  digest of a map and the pinned digests of the meshes are taken of, so both are what they were.
+- `TestCache` already held a map that is read against the one that was generated, mesh and all. With the mesh of a
+  region made a level coarser than it was, the test fails.
+- The timing command no longer writes a mesh to a file of its own to time it read, which is a form of file that
+  the program no longer has. It gives the work of making a mesh again beside the time.

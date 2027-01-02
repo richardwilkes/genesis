@@ -148,7 +148,8 @@ an `id` of `p` and a number, a `lat` and `lon`, and optionally a `name`, a `type
   within six parent cells of it. Only in the outermost ring of its halo does a map differ, where the detail fades out
   so that a patch meets its parent's map at its edge.
 - Every vertex of a patch knows its lineage: the parent triangle that holds it and its weights there, which follow
-  from the subdivision alone.
+  from the subdivision alone. A vertex has them from the two that it lies between, so the vertices of a level are
+  shared among the cores once the levels before are done.
 - A patch is divided a level at a time, and the vertices that each level adds come after those of the levels before.
   The patch that the same cells and halo give when divided fewer times is therefore the start of this one, vertex for
   vertex, which is what makes a coarse map of a region the start of each layer of the region's own.
@@ -304,6 +305,16 @@ backlog.
   map shows whole. A lake that spills is given what reaches it from beyond the edge, less what it loses to the air
   there, in the same way. A river that rises beyond a region therefore carries what it should within it. A river may
   also leave by the edge of the map, or end in a hollow that the parent's map has as dry.
+- The courses are laid in order, the rivers first, and a course goes by those laid before it. But it is sought only
+  among the cells between its two ends, and laying it changes only those, its ends and the lake that it leaves, so
+  two courses with neither an end nor such a lake in common have nothing to do with each other. The courses are
+  therefore taken in waves, each in the wave after the last course before it that it has one in common with. Those of
+  a wave are sought at once, shared among the cores, and then laid in their order, which gives the map that seeking
+  and laying each in turn would.
+- The flood that fills the hollows takes the lowest cell it has reached, and is never given one lower than the last
+  it took. Its queue sorts the cells by height into 65,536 bands, from the sea to the highest land of the map, and
+  keeps only those of the lowest band that has any in order, by height and then by index. The order in which a flood
+  takes its cells is the order in which the flows are summed, so a queue must give them up in that order exactly.
 - Regions: each grows from one place over the land around it until it meets its neighbors, by distances that count high
   ground, climbs, lakes and the crossing of a large river as further than they are, so that the borders settle on ridges
   and rivers. The largest is `r1`. Islands too small for a region of their own join the nearest. A region has a cap for
@@ -578,7 +589,7 @@ One workspace window, as in `../gcs/ux/workspace.go`: a navigator, a document do
 - The open worlds generate as many maps at once between them as half of the machine's cores, counting the world's own
   and those that overviews are cut from. The maps of regions do not depend on one another, but the stages that share
   their own work out among the cores wait for one another past that: with 8 at once on 16 cores the 189 regions of
-  "demo" take 34.5 s where one at a time takes 201 s, and with 16 at once 29.0 s for twice the memory. The places go
+  "demo" take 23.8 s where one at a time takes 117 s, and with 16 at once 22.5 s for 20 GB in place of 12. The places go
   first to the maps that the views in front call for, in the order above, and what is left to the overviews, so no
   overview is begun while such a map waits for a place. A map that a view no longer keeps is let go while it is on its
   way as once it is there, which stops it.

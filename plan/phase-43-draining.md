@@ -1,6 +1,6 @@
 # Phase 43: the water of a region's map worked out in less time
 
-Status: in progress
+Status: done
 
 Goal: the stage that drains a map takes a fraction of the time that it does, and gives the same lakes, rivers and
 flows.
@@ -33,7 +33,7 @@ rules that it goes by.
 - [x] The time of each part of the stage, for the regions and the continents of "demo".
 - [x] What could be done about each, and what it would save.
 - [x] What is a clear win, done, with the maps of "demo" shown to be the same.
-- [ ] `plan/design.md`: "Continent and region stages".
+- [x] `plan/design.md`: "Continent and region stages".
 
 ## Done when
 

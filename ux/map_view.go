@@ -37,9 +37,6 @@ const (
 	maxWheelZoom = 2.0
 	// hoverReach is how near to a place the mouse has to be for the place to be taken as what is under it, in points.
 	hoverReach = 6
-	// turningPixels is the most pixels a picture of a globe has while the globe is being turned, when it matters more
-	// that the picture is soon ready than that it is sharp.
-	turningPixels = 1000000
 	// movedSide is how far from the middle of the last picture of the flat map of a world the points lie that say how
 	// the map has turned and grown since, as a part of half of the picture's shorter side.
 	movedSide = 0.5
@@ -407,8 +404,9 @@ func (v *MapView) FaceNorth() {
 	}
 }
 
-// shown returns what a picture of the map has to show to match the panel. While a globe is being turned, that is a
-// picture of fewer pixels, which is stretched to fit.
+// shown returns what a picture of the map has to show to match the panel. It has every pixel of the panel while the
+// map is dragged or a globe is turned too: a picture that is sharper once the mouse is let go draws the eye to the
+// change and away from the map.
 func (v *MapView) shown() picturing {
 	p := v.wanted
 	port := &v.port
@@ -417,13 +415,6 @@ func (v *MapView) shown() picturing {
 	}
 	p.view = port.view
 	p.view.Density = port.density
-	if shrink := math.Ceil(math.Sqrt(float64(p.view.Width*p.view.Height) / turningPixels)); shrink > 1 && v.dragging &&
-		isGlobe(p.view.Projection) {
-		p.view.Width = int(math.Ceil(float64(p.view.Width) / shrink))
-		p.view.Height = int(math.Ceil(float64(p.view.Height) / shrink))
-		p.view.Scale /= shrink
-		p.view.Density /= shrink
-	}
 	return p
 }
 
@@ -503,7 +494,6 @@ func (v *MapView) mouseUp(_ geom.Point, _ int, _ mod.Modifiers) bool {
 	}
 	v.dragging = false
 	v.UpdateCursorNow()
-	v.MarkForRedraw() // A globe that was turned has yet to be drawn at its full size
 	return true
 }
 

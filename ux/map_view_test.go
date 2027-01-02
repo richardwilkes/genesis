@@ -23,33 +23,22 @@ import (
 	"github.com/richardwilkes/toolbox/v3/check"
 )
 
-// TestTurningGlobeIsPicturedWithFewerPixels pins that the picture wanted of a globe while it is dragged is small enough
-// to draw quickly and covers what the panel shows, and that a flat map, whose picture is only moved, is wanted whole.
-func TestTurningGlobeIsPicturedWithFewerPixels(t *testing.T) {
+// TestDraggedMapIsPicturedWhole pins that the picture wanted of a map while it is dragged has every pixel that the
+// panel shows, whether that moves a flat map or turns a globe.
+func TestDraggedMapIsPicturedWhole(t *testing.T) {
 	c := check.New(t)
-	v := NewMapView(&MapFrames{
-		Flat:  render.Fit(render.Equirectangular{}, 2048, 1024),
-		Globe: render.Globe(sphere.Vec3{X: 1}, math.Pi/2, 1024),
-	}, true, style.Biome, 0)
-	v.port.resize(4000, 3000, 2)
-	whole := v.shown().view
-	c.Equal(4000, whole.Width)
-	c.Equal(3000, whole.Height)
-
-	v.dragging = true
-	small := v.shown().view
-	c.True(small.Width*small.Height <= turningPixels, "%d by %d", small.Width, small.Height)
-	c.True(small.Width*small.Height > turningPixels/4, "%d by %d is smaller than it need be", small.Width, small.Height)
-	// Its corners are within one of its pixels of the panel's.
-	for _, corner := range [][2]float64{{0, 0}, {1, 1}} {
-		x, y := whole.Plane(corner[0]*float64(whole.Width), corner[1]*float64(whole.Height))
-		smallX, smallY := small.Plane(corner[0]*float64(small.Width), corner[1]*float64(small.Height))
-		c.True(math.Hypot(smallX-x, smallY-y) < 1.5/small.Scale, "%v, %v is not %v, %v", smallX, smallY, x, y)
+	for _, globe := range []bool{true, false} {
+		v := NewMapView(&MapFrames{
+			Flat:  render.Fit(render.Equirectangular{}, 2048, 1024),
+			Globe: render.Globe(sphere.Vec3{X: 1}, math.Pi/2, 1024),
+		}, globe, style.Biome, 0)
+		v.port.resize(4000, 3000, 2)
+		whole := v.shown().view
+		c.Equal(4000, whole.Width)
+		c.Equal(3000, whole.Height)
+		v.dragging = true
+		c.Equal(whole, v.shown().view, "globe %v", globe)
 	}
-
-	v.SetGlobe(false)
-	v.port.resize(4000, 3000, 2)
-	c.Equal(4000, v.shown().view.Width)
 }
 
 // TestMapViewNamesAndOffersWhatItMarks pins that a map view names a place, and offers to add one of a kind, only where

@@ -1,6 +1,6 @@
 # Phase 42: a mesh refined from its parent's in less time
 
-Status: not started
+Status: in progress
 
 Goal: the mesh of a continent's or a region's map is made from its parent's in a fraction of the time, and is the
 same mesh.
@@ -32,7 +32,7 @@ rules that it goes by.
 
 ## Tasks
 
-- [ ] The time of each part of `Refine`, for the regions of "demo".
+- [x] The time of each part of `Refine`, for the regions of "demo".
 - [ ] What is a clear win, done, with the mesh of every continent and region of "demo" shown to be the same.
 - [ ] The figures of [phase 40](phase-40-timings.md) for the mesh, measured again.
 - [ ] `plan/design.md`: "Sphere mesh and refinement".
@@ -45,6 +45,43 @@ rules that it goes by.
 - The time to refine the mesh of each region of "demo" is recorded here, before and after, and so is the time of
   the refine stage and of reading a coarse map.
 
+## What was found
+
+On 2027-01-01, by a test that was not kept. It had `Refine` as it was say how long each of its parts took for the
+mesh of each of the 189 regions of "demo", which are 1.28 M cells on average and 3.38 M at the most, each divided
+three times from some 20,000 cells of a continent's 1.26 M. `Refine` ran on one core.
+
+| Part of `Refine` as it was                      | Mean    | Largest region | All 189 |
+| ----------------------------------------------- | ------- | -------------- | ------- |
+| The cells and their halo                        | 0.12 ms | 0.29 ms        | 0.02 s  |
+| The part of the continent's mesh                | 3.55 ms | 5.74 ms        | 0.67 s  |
+| The first level                                 | 2.40 ms | 7.65 ms        | 0.45 s  |
+| The second level                                | 10.1 ms | 31.2 ms        | 1.92 s  |
+| The third level                                 | 58.4 ms | 201 ms         | 11.0 s  |
+| `finish`: the areas of the triangles            | 34.2 ms | 88.4 ms        | 6.46 s  |
+| `finish`: each triangle given to its corners    | 11.2 ms | 29.0 ms        | 2.12 s  |
+| `finish`: the neighbors and the area of a cell  | 52.4 ms | 137 ms         | 9.89 s  |
+| All                                             | 172 ms  | 500 ms         | 32.6 s  |
+
+- The three levels are 71 ms of the 172, and nearly all of that is the hash map, which is asked for each edge of
+  each triangle: without it the vertices and the triangles of all three take 15 ms on one core.
+- Much of what was left was branches that go by an ID. An ID is a hash, so a branch that compares two is guessed
+  wrong half the time: in putting the corners of a triangle in order for its area, in finding which neighbor of a
+  cell has the lowest, and in ordering the ends of an edge. With none of the three, the patch of the table of cores
+  below, which then took 107 ms on one core, took 77.
+- The rest of a cell's time is memory. A walk around a vertex through the triangles of the finished mesh reads six
+  of them from 60 MB, and each read waits for the one before. Three vertices in four were added by the last level,
+  and the cell of one of those is the three triangles on either side of its edge, which are known without a walk.
+  The others can be walked around in the triangles as they were before the last level, which are a quarter as many.
+  That took the 77 ms to 62.
+- To pick the part of the continent's mesh, every triangle that the continent has is looked at, 2.5 M of them, for
+  3.5 ms. That is 2% of the 172, but three tenths of what the mesh of a coarse map of level 11 takes, and it would
+  have been a quarter of what was left.
+- Nothing is lost to allocation: making the slices of the finished mesh takes 0.3 ms.
+- The areas are what is left that one core cannot do sooner: some 18 ms of the 62, of which 7 are the arctangent.
+  They are the same areas only if they are worked out in the same way.
+
 ## Notes and deviations
 
-None yet.
+- The time of each part of `Refine` is not a figure of the command. It was had from a copy of the old code and from
+  timers in the new, neither of which was kept.

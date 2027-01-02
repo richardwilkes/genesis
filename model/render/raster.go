@@ -47,10 +47,13 @@ type shader func(s *sample) color.RGBA
 func Raster(s *Scene, look style.Style, view *View) *image.RGBA {
 	img := image.NewRGBA(image.Rect(0, 0, view.Width, view.Height))
 	s = s.drawnFrom(look)
-	shades := make([]shader, len(s.maps))
+	// What a map is shaded by is worked out the first time that it is drawn, so the maps are seen to at once.
+	shade := shaders[look.EnsureValid()].shade
+	jobs := make([]func() shader, len(s.maps))
 	for i, one := range s.maps {
-		shades[i] = shaders[look.EnsureValid()].shade(one, s.fars[i])
+		jobs[i] = func() shader { return shade(one, s.fars[i]) }
 	}
+	shades := apart(jobs)()
 	rows := func(find *finder, start, end int) {
 		for py := start; py < end; py++ {
 			// Every row starts its search afresh, so that no pixel depends on how the rows were shared out.

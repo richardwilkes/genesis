@@ -147,14 +147,16 @@ func reach(m *gen.Map) []uint8 {
 				frontier = append(frontier, at)
 			}
 		}
+		// A cell that m has the whole of is joined to each of the cells that border it in the map above.
+		first, joined := mesh.Joined()
 		for steps := uint8(1); len(frontier) != 0 && steps < unreached; steps++ {
 			var next []int32
 			for _, at := range frontier {
 				if !mesh.Complete(at) {
 					continue
 				}
-				for _, neighbor := range above.Mesh.Neighbors(mesh.Source[at]) {
-					if to := mesh.Carried(neighbor); to != sphere.NoVertex && s.reach[to] == unreached {
+				for _, to := range joined[first[at]:first[at+1]] {
+					if s.reach[to] == unreached {
 						s.reach[to] = steps
 						next = append(next, to)
 					}

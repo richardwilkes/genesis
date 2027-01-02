@@ -36,7 +36,7 @@ rules that it goes by.
 - [x] What could be done, and what it would save.
 - [x] A continent's slopes worked out only at the cells that the mesh of a map below it started with.
 - [x] The rows of the base layer handed out a band at a time.
-- [ ] The maps of a scene shaded at once, and how far each reaches found along the edges of its own mesh.
+- [x] The maps of a scene shaded at once, and how far each reaches found along the edges of its own mesh.
 - [ ] `plan/design.md`: "Rendering", and "App" if maps are made ready as they arrive.
 
 ## Done when
@@ -170,6 +170,38 @@ once it is done with one. A core that is slower than the others, or has a scene'
 to do as well, then holds up a band and not a sixteenth of the image. Every row starts its search afresh, as it did,
 so no pixel depends on which goroutine drew it.
 
+The maps of a scene are shaded at once, each on a goroutine of its own, where they were shaded one after another.
+How far a map reaches over its parent's cells is found along the edges that joined the cells its mesh started with,
+which `sphere.Mesh.Joined` gives from the cells that the first subdivision put midway between them. A cell that the
+map has the whole of is joined to each cell that borders it in the map above, so the reach is what it was, and
+nothing is looked up by a search.
+
+The ladder by the build before and the build after, with `./genesis -timing drawing -seed demo`, the second run
+against the rows of the first. In milliseconds:
+
+| View                  | New maps | First, was | Is  | Again, was | Is  | Land, was | Is |
+| --------------------- | -------- | ---------- | --- | ---------- | --- | --------- | -- |
+| World, flat           | 5        | 169        | 157 | 123        | 117 | 50        | 39 |
+| World, globe          | 0        | 96         | 88  | 83         | 76  | 32        | 26 |
+| Continent c1          | 0        | 143        | 128 | 129        | 118 | 49        | 43 |
+| Vibosu, 12 km a point | 0        | 128        | 127 | 115        | 103 | 44        | 41 |
+| 9.9 km                | 57       | 511        | 163 | 139        | 131 | 70        | 64 |
+| 7 km                  | 0        | 142        | 131 | 112        | 108 | 57        | 53 |
+| 4.9 km                | 25       | 330        | 166 | 109        | 102 | 62        | 55 |
+| 3.5 km                | 0        | 125        | 102 | 87         | 88  | 47        | 44 |
+| 2.6 km                | 0        | 92         | 85  | 75         | 73  | 43        | 41 |
+| 2.4 km                | 10       | 260        | 189 | 98         | 92  | 53        | 49 |
+| 1.2 km                | 0        | 101        | 93  | 76         | 73  | 40        | 37 |
+| 0.6 km                | 0        | 75         | 65  | 55         | 52  | 34        | 31 |
+| 0.3 km                | 0        | 72         | 57  | 47         | 41  | 30        | 30 |
+
+- The first picture with new maps takes 163, 166 and 189 ms where it took 511, 330 and 260, which is 32, 64 and 97
+  ms more than the one after it where it was 372, 221 and 162 more. What is left is the light of the new maps, 35,
+  59 and 82 ms of work, and what the scene works out.
+- A second run of the build after had each first picture within 7 ms of the first run's and each picture after it
+  within 3 ms.
+- All 13 pictures of the ladder are the same to the last bit, and so is the land of all 13.
+
 ## Notes and deviations
 
 - The task "What is a clear win, done" became three, one to a change, so that each is a commit of its own.
@@ -177,3 +209,11 @@ so no pixel depends on which goroutine drew it.
 - The rows in bands take time off every picture, which is the subject of [phase 49](phase-49-redraw.md). It was done
   here because it is what keeps a new scene's work from holding up the scene's first picture. That phase starts from
   the figures above.
+- `Mesh.Joined` has the case of a mesh that was never subdivided, which no map's mesh is: a map is at least a level
+  finer than the one above it. It is there so that the method is true of any mesh.
+- A map is not made ready as it arrives. Rich was asked through the dialog on 2027-01-02 with the figures under "What
+  could be done", and left it: the work only moves from the picture to what reads or generates the map, and the app
+  seldom has a picture with ten new regions in it.
+- Nothing was done about what a scene works out afresh when a map is added to it. It is 60 ms of one core for a
+  scene of 38 coarse maps, it no longer holds the rows up by more than a band, and the first picture of a new scene
+  takes 12 to 23 ms more than the one after it, where it took 17 to 38.

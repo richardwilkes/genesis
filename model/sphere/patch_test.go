@@ -156,6 +156,30 @@ func TestSubdivisionIsPinned(t *testing.T) {
 	}
 }
 
+func TestJoined(t *testing.T) {
+	c := check.New(t)
+	whole := sphere.NewIcosphere(4)
+	for _, levels := range []int{0, 2} {
+		patch := whole.Refine([]int32{0, 300, 301}, 1, levels)
+		first, joined := patch.Joined()
+		c.Equal(len(patch.Source)+1, len(first))
+		complete := 0
+		for i, source := range patch.Source {
+			if !patch.Complete(int32(i)) {
+				continue
+			}
+			complete++
+			beside := slices.Clone(joined[first[i]:first[i+1]])
+			for k, to := range beside {
+				beside[k] = patch.Source[to]
+			}
+			slices.Sort(beside)
+			c.Equal(slices.Sorted(slices.Values(whole.Neighbors(source))), beside, "vertex %d, %d levels", i, levels)
+		}
+		c.True(complete > 0)
+	}
+}
+
 func TestLineage(t *testing.T) {
 	c := check.New(t)
 	whole := sphere.NewIcosphere(4)

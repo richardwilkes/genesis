@@ -130,6 +130,43 @@ func (m *Mesh) Roots() (roots [][3]int32, each int) {
 	return roots, each
 }
 
+// Joined returns which of the vertices that the mesh started with an edge joined each of them to then: those of vertex
+// i are joined[first[i]:first[i+1]]. In a mesh made by Refine, those of a vertex whose cell is whole are the vertices
+// carried over from the cells that border its own in the mesh it was made from.
+func (m *Mesh) Joined() (first, joined []int32) {
+	count := int(m.ends[0])
+	first = make([]int32, count+1)
+	if len(m.ends) == 1 {
+		// The mesh was never subdivided, so it has only the vertices that it started with.
+		for i := range count {
+			first[i+1] = first[i] + int32(m.degree[i])
+		}
+		joined = make([]int32, first[count])
+		for i := range count {
+			copy(joined[first[i]:], m.Neighbors(int32(i)))
+		}
+		return first, joined
+	}
+	// The first subdivision put a vertex midway between each two that an edge joined.
+	midway := m.Edge[m.ends[0]:m.ends[1]]
+	for _, ends := range midway {
+		first[ends[0]+1]++
+		first[ends[1]+1]++
+	}
+	for i := range count {
+		first[i+1] += first[i]
+	}
+	joined = make([]int32, first[count])
+	next := slices.Clone(first[:count])
+	for _, ends := range midway {
+		joined[next[ends[0]]] = ends[1]
+		next[ends[0]]++
+		joined[next[ends[1]]] = ends[0]
+		next[ends[1]]++
+	}
+	return first, joined
+}
+
 // Carried returns the vertex of a mesh made by Refine that was carried over from the given vertex of the mesh it was
 // made from, or NoVertex if that one was left out.
 func (m *Mesh) Carried(source int32) int32 {

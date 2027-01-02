@@ -81,7 +81,7 @@ genesis -timing all|generation|cache|drawing[,...] [-seed text | file.genesis] [
 - [x] The form of it, agreed with Rich.
 - [x] Generation: the stages of each level, the regions one at a time and the pass over all of them.
 - [x] The cache and the sizes.
-- [ ] Drawing: the ladder of views.
+- [x] Drawing: the ladder of views.
 - [ ] The figures below measured again with it, and what differs accounted for.
 - [ ] `plan/design.md`: "Command line".
 

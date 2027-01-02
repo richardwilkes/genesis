@@ -120,14 +120,16 @@ func partsOf(list string) (parts, error) {
 	for name := range strings.SplitSeq(list, ",") {
 		switch strings.TrimSpace(name) {
 		case partAll:
-			which = parts{generation: true, cache: true}
+			which = parts{generation: true, cache: true, drawing: true}
 		case partGeneration:
 			which.generation = true
 		case partCache:
 			which.cache = true
+		case partDrawing:
+			which.drawing = true
 		default:
-			return which, errs.New(i18n.Text("unknown part %q: the parts are %s, %s and %s", strings.TrimSpace(name),
-				partGeneration, partCache, partAll))
+			return which, errs.New(i18n.Text("unknown part %q: the parts are %s, %s, %s and %s", strings.TrimSpace(name),
+				partGeneration, partCache, partDrawing, partAll))
 		}
 	}
 	return which, nil
@@ -214,6 +216,11 @@ func Run(ctx context.Context, opts *Options, files []string, out io.Writer) (err
 			if err = t.kept(first); err != nil {
 				return err
 			}
+		}
+	}
+	if which.drawing {
+		if err = t.draw(); err != nil {
+			return err
 		}
 	}
 	if was != nil {

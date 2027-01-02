@@ -42,9 +42,9 @@ func rowsOf(t *testing.T, file string) map[string]string {
 	return rows
 }
 
-// TestTiming checks that the report of a small world has a row for each stage of each level and for each kind of
-// thing that the cache keeps, that a second run has the maps of the first, and that a comparison names a map whose
-// digest is another.
+// TestTiming checks that the report of a small world has a row for each stage of each level, for each kind of thing
+// that the cache keeps and for each view, that a second run has the maps and the pictures of the first, and that a
+// comparison names a map whose digest is another.
 func TestTiming(t *testing.T) {
 	c := check.New(t)
 	dir := t.TempDir()
@@ -56,7 +56,8 @@ func TestTiming(t *testing.T) {
 	file := filepath.Join(dir, "world"+spec.Extension)
 	c.NoError(s.Save(file))
 	first := filepath.Join(dir, "first.tsv")
-	opts := timing.Options{Parts: "all", Rows: first, Regions: 3}
+	pictures := filepath.Join(dir, "pictures")
+	opts := timing.Options{Parts: "all", Rows: first, Pictures: pictures, Regions: 3, Width: 220, Height: 140, Repeats: 1}
 	var out bytes.Buffer
 	c.NoError(timing.Run(t.Context(), &opts, []string{file}, &out))
 	rows := rowsOf(t, first)
@@ -94,13 +95,28 @@ func TestTiming(t *testing.T) {
 		c.NotEqual("", rows["cache\t"+kind+"\tdisk"], kind)
 	}
 
-	// A second run generates the same.
+	views := []string{
+		"world flat", "world globe", "continent", "12 km", "9.9 km", "7 km", "4.9 km", "3.5 km", "2.6 km", "2.4 km",
+		"1.2 km", "0.6 km", "0.3 km",
+	}
+	for _, view := range views {
+		for _, measure := range []string{"first", "again", "land", "coast", "rivers", "regions", "roads", "cities", "picture"} {
+			c.NotEqual("", rows["drawing\t"+view+"\t"+measure], "%s: %s", view, measure)
+		}
+	}
+	written, err := os.ReadDir(pictures)
+	c.NoError(err)
+	c.Equal(len(views), len(written))
+
+	// A second run generates and draws the same.
 	second := filepath.Join(dir, "second.tsv")
 	opts.Rows = second
 	opts.Against = first
+	opts.Pictures = ""
 	out.Reset()
 	c.NoError(timing.Run(t.Context(), &opts, []string{file}, &out))
 	c.Contains(out.String(), "Maps: all ")
+	c.Contains(out.String(), "Pictures: all ")
 	c.NotContains(out.String(), " differ")
 	c.Contains(out.String(), "generation  regions: refine")
 
